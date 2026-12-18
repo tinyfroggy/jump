@@ -90,7 +90,7 @@ test('map resize: doors are kept while their wall stands and dropped when it goe
   // Shrinking the height loses the lower row: the wall still stands (shorter), so the door is
   // kept but starts again at the default place; its size is kept.
   const r = resizeRoom(data, RECTS, 'A9', 1, 1);
-  assert.deepEqual(r, { ok: true, dropped: [], kept: ['A10'], cutOff: [], removedScenery: { tiles: 0, items: 0, moved: 0, reanchored: 0 }, droppedParams: {}, droppedEntries: [], droppedTraps: 0, movedItems: 0, reanchoredItems: 0, oldW: 1, oldH: 2 });
+  assert.deepEqual(r, { ok: true, dropped: [], kept: ['A10'], cutOff: [], removedScenery: { tiles: 0, items: 0, moved: 0, reanchored: 0 }, droppedParams: {}, droppedFoeTunings: {}, droppedEntries: [], droppedTraps: 0, movedItems: 0, reanchoredItems: 0, oldW: 1, oldH: 2 });
   assert.deepEqual(data.rooms.A9.rects, [[0, 20, 1, 1]]);
   assert.equal(data.rooms.A9.map.length, CH);
   assert.deepEqual(data.doors, [['A9', 'A10', { size: 3 }]]);

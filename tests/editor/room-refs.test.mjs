@@ -46,7 +46,7 @@ test('the game\'s own editor data uses only sorted room fields', () => {
 // field of ROOM_FIELDS (checked below), so a field added to the list is exercised here too.
 const kitchenSink = ref => ({
   name: 'Theirs', rects: [[30, 2, 1, 1]], map: ['#j.u.l#'], world: undefined, start: undefined, worldName: undefined,
-  boss: undefined, traps: undefined, music: 'rest',
+  boss: undefined, traps: undefined, music: 'rest', foeParams: { '2': [{ hp: 9 }] },
   like: ref, ambience: ref,
   entries: { [ref]: [1, 0], A7: [2, 0] },
   params: { j: [{ to: ref }], u: [{ to: ref }], l: [`shutter:${ref}`, 'lift:C7'], S: ['B9 is a word on a sign'] },

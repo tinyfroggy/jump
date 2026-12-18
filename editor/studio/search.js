@@ -10,7 +10,7 @@ import { VIEWS, WORKSPACES } from './workspaces.js';
 import { roomLabel, humanSpriteName } from '../shared/words.js'; // plain words first (BEG-6)
 import { foeTier } from '../shared/foe-core.js'; // enemy / mini-boss / boss (ADR-1)
 
-export const KIND_LABEL = { action: 'Do', view: 'Go to', room: 'Room', drawing: 'Drawing', enemy: 'Enemy', boss: 'Boss' };
+export const KIND_LABEL = { action: 'Do', view: 'Go to', room: 'Room', drawing: 'Drawing', enemy: 'Enemy', boss: 'Boss', block: 'Block' };
 
 // Things to do, in plain words, with other words people may type for them.
 export const ACTIONS = [
@@ -54,6 +54,12 @@ export function buildIndex(data = {}, rooms = {}) {
     const frames = s && s.frames ? s.frames.length : 0;
     out.push({ kind: 'drawing', id: n, label: n, sub: [s && s.kind, size, frames > 1 ? `${frames} frames` : ''].filter(Boolean).join(' · '), words: `${n} ${s && s.kind || ''}`, view: 'art', inner: `sprite=${encodeURIComponent(n)}`, sprite: n });
   }
+  // Your blocks (V2-content-3): definitions like foes and drawings — findable, openable in the Library.
+  for (const [n, b] of Object.entries(data.blocks || {}).sort(([a], [b]) => a.localeCompare(b))) {
+    if (!b) continue;
+    const baseName = { '#': 'solid rock', '=': 'plank', X: 'cracked', Y: 'reinforced', '^': 'spikes up', v: 'spikes down', '<': 'spikes left', '>': 'spikes right', '~': 'slag', '.': 'decoration' }[b.base] || b.base || '';
+    out.push({ kind: 'block', id: n, label: n, sub: `Your block · behaves like ${baseName}`, words: `${n} block ${b.art || ''} ${baseName} mine yours`, view: 'library', inner: `block=${encodeURIComponent(n)}`, sprite: b.art });
+  }
   for (const [gl, f] of Object.entries(data.foes || {}).sort(([a], [b]) => a.localeCompare(b))) {
     if (!f) continue;
     const tier = foeTier(f), boss = tier !== 'enemy';
@@ -89,7 +95,7 @@ export function score(entry, query) {
     if (!s) return 0;
     total += s;
   }
-  const kindBonus = { action: 6, view: 5, room: 3, drawing: 2, enemy: 2, boss: 2 }[entry.kind] || 0;
+  const kindBonus = { action: 6, view: 5, room: 3, drawing: 2, enemy: 2, boss: 2, block: 2 }[entry.kind] || 0;
   return total + kindBonus - Math.min(8, label.length / 12);
 }
 const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

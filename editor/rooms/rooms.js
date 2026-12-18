@@ -289,7 +289,7 @@ function paintTile(g, ch, x, y, c, r) {
 function brushSwatch(ch) {
   const c = h('canvas', { width: T, height: T });
   const g = c.getContext('2d');
-  if (ch.startsWith('blk:')) { const b = data.blocks[ch.slice(4)], img = b && artCanvas(b.art); if (img) { g.imageSmoothingEnabled = false; g.drawImage(img, 0, 0, T, T); } return c; }
+  if (ch.startsWith('blk:')) { const b = data.blocks[ch.slice(4)], img = b && artCanvas(b.art, thumbFrameIndex(data.sprites[b.art])); if (img) { g.imageSmoothingEnabled = false; g.drawImage(img, 0, 0, T, T); } return c; } // V2-content-5: idle-first like every thumb
   const saved = cur; cur = { grid: [[ch]] };
   paintTile(g, ch, 0, 0, 0, 0);
   cur = saved;
@@ -303,7 +303,7 @@ function brushTileCanvas(ch) {
   const S = 34, c = h('canvas', { width: S, height: S }), g = c.getContext('2d');
   g.imageSmoothingEnabled = false;
   let img = null;
-  if (ch.startsWith('blk:')) { const b = data.blocks[ch.slice(4)]; img = b && artCanvas(b.art); }
+  if (ch.startsWith('blk:')) { const b = data.blocks[ch.slice(4)]; img = b && artCanvas(b.art, thumbFrameIndex(data.sprites[b.art])); } // V2-content-5: idle-first like foe thumbs
   else {
     const foe = data.foes[ch], sprName = glyphSpriteName(ch, foe && foe.sprite);
     const spr = sprName && ((Object.hasOwn(data.sprites, sprName) && data.sprites[sprName]) || (Object.hasOwn(SPR, sprName) && SPR[sprName]));
@@ -387,7 +387,8 @@ function commit() {
     const r = data.rooms[cur.id];
     r.map = map;
     r.params = syncPieceParams(r.params, map).params; // one setting per NPC, gun, module and lore plate
-    r.foeParams = syncFoeParams(r.foeParams, map, Object.keys(data.foes)).foeParams; // one tuning slot per placed foe (ENT-7)
+    { const fp = syncFoeParams(r.foeParams, map, Object.keys(data.foes)).foeParams; // one tuning slot per placed foe (ENT-7)
+      if (Object.keys(fp).length) r.foeParams = fp; else delete r.foeParams; } // never a slot with no placement (V2-content-1)
   } else {
     // A shipped room back at the shipped map has no change to store: drop the map claim (keeping
     // any params-only override), so undo leaves no redundant override behind (ROOMDATA-2).

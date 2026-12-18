@@ -317,3 +317,123 @@ test('ENT-7: the author gate and share gate judge foeParams shape, ranges and co
   const bad = structuredClone(shareBase); bad.rooms.A9.foeParams.C = [{ hp: 0 }];
   assert.ok(validateShareData(bad, { shippedRooms: [], knownRooms: ['A9'] }).some(e => /enemy C/.test(e)), 'bad foeParam refused at share');
 });
+
+// --- Wave 4 (V2-content verifier) ---------------------------------------------------------------
+
+test('V2-content-1: erase-and-delete a TUNED foe clears its foeParams slots everywhere (gate stays clean)', async () => {
+  const { deleteFoeWithErase: del, syncFoeParams: syncFP } = await import('../../editor/shared/foe-core.js');
+  const data = {
+    version: 1,
+    rooms: { A9: { name: 'R', rects: [[0, 0, 1, 1]], map: ['....', '.2..', '####'], params: {}, foeParams: { '2': [{ hp: 9, speed: 1.5 }] } } },
+    overrides: { A1: { map: ['....', '.2..', '####'], foeParams: { '2': [{ damage: 3 }] } } },
+    doors: [], foes: { '2': { name: 'Tuned', base: 'crawler', hp: 5, size: 1 } },
+    sprites: {}, scenery: {}, blocks: {}, reskins: {},
+  };
+  del(data, '2', { A1: ['....', '.2..', '####'] });
+  assert.equal(data.foes['2'], undefined);
+  for (const [id, def] of Object.entries({ ...data.rooms, ...data.overrides })) {
+    assert.ok(!def.foeParams || !('2' in def.foeParams), `${id} foeParams cleared for the erased glyph`);
+    assert.deepEqual(syncFP(def.foeParams, def.map, Object.keys(data.foes)).foeParams, def.foeParams || {}, `${id} foeParams in sync with its map`);
+  }
+  const errs = validateShareData(data, { knownRooms: ['A1', 'A9'], shippedRooms: ['A1'] });
+  assert.deepEqual(errs.filter(e => /foeParam|places no|enemy 2/.test(e)), [], `gate clean: ${errs.join('; ')}`);
+});
+
+test('V2-content-2: legacy plain foes (saved hp 100-999 pre-contract) keep their authored health dormant', () => {
+  const legacy = { name: 'Legacy', base: 'crawler', hp: 100, sprite: 'x', size: 1 };
+  const n = normalizeFoe(legacy);
+  assert.equal(n.hp, 99); assert.equal(n.hpDormant, 100);
+  const saved = foeToSave(legacy, { ...n });
+  assert.equal(saved.hp, 99);
+  assert.equal(saved.hpDormant, 100, 'first editor save keeps the authored 100 dormant (was lost as 99)');
+  const savedFresh = foeToSave({}, { ...n });
+  assert.equal(savedFresh.hpDormant, 100, 'even with no old entry');
+  const promoted = foeToSave(saved, { ...normalizeFoe(saved), tier: 'mini', boss: true });
+  assert.equal(promoted.hp, 100, 'promoting to mini resurfaces the authored 100, not 99');
+  // An explicit typed edit still replaces it.
+  const edited = foeToSave(saved, { ...normalizeFoe(saved), hp: 40 });
+  assert.equal(edited.hp, 40);
+  assert.ok(!('hpDormant' in edited));
+});
+
+test('V2-content-1: resize remaps foeParams positionally (survivors keep theirs, cut slots go)', async () => {
+  const { resizeRoom, remapFoeParams } = await import('../../editor/rooms/room-resize.js');
+  const m = remapFoeParams(['C..C', '....'], ['C...'], { C: [{ hp: 9 }, { hp: 20 }] });
+  assert.deepEqual(m.foeParams, { C: [{ hp: 9 }] }, 'first placement keeps its tuning, cut second goes');
+  assert.deepEqual(m.dropped, { C: 1 });
+  assert.deepEqual(remapFoeParams(['C...'], ['C..C'], { C: [{ hp: 9 }] }).foeParams, { C: [{ hp: 9 }, {}] }, 'grown placements start untuned');
+  assert.deepEqual(remapFoeParams(['C...'], ['....'], { C: [{ hp: 9 }] }).foeParams, {}, 'glyph gone entirely: no slot left');
+  // End to end through resizeRoom on a 1-screen room shrunk is impossible (min 1 screen), so grow/shrink
+  // a 2-wide room to 1 wide: the C at col 40 is cut, its tuning must go with it.
+  const row = inner => inner.padEnd(60, '.');
+  const map = Array.from({ length: 34 }, (_, r) => '#'.repeat(60));
+  map[5] = row('#.C' + '.'.repeat(37) + 'C'); // second C at col 40: cut by a 1-screen (30-col) resize
+  const data = { rooms: { A9: { name: 'R', rects: [[0, 0, 2, 2]], map, foeParams: { C: [{ hp: 9 }, { hp: 20 }] } } }, overrides: {}, doors: [], scenery: {} };
+  const r = resizeRoom(data, {}, 'A9', 1, 2);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(data.rooms.A9.foeParams, { C: [{ hp: 9 }] }, 'survivor keeps its tuning, cut slot gone');
+  assert.deepEqual(r.droppedFoeTunings, { C: 1 });
+});
+
+test('V2-content-1: room duplicate carries foeParams validly; room delete removes them with the room', async () => {
+  const { duplicateRoomData } = await import('../../editor/rooms/room-duplicate.js');
+  const { deleteRoomData } = await import('../../editor/rooms/room-move.js');
+  const { syncFoeParams: syncFP } = await import('../../editor/shared/foe-core.js');
+  const data = {
+    rooms: { A9: { name: 'R', rects: [[0, 0, 1, 1]], map: ['.2..', '####'], foeParams: { '2': [{ hp: 9 }] } } },
+    overrides: {}, scenery: {}, doors: [], foes: { '2': { name: 'T', base: 'crawler', hp: 3 } }, sprites: {},
+  };
+  const dup = duplicateRoomData(data, 'A9', 'B9', { x: 3, y: 3 });
+  assert.equal(dup.ok, true, JSON.stringify(dup));
+  assert.deepEqual(data.rooms.B9.foeParams, { '2': [{ hp: 9 }] }, 'copy carries the tunings with its identical map');
+  assert.deepEqual(syncFP(data.rooms.B9.foeParams, data.rooms.B9.map, ['2']).foeParams, data.rooms.B9.foeParams);
+  deleteRoomData(data, 'A9');
+  assert.equal(data.rooms.A9, undefined, 'deleted room (and its foeParams) gone');
+  assert.deepEqual(syncFP(data.rooms.B9.foeParams, data.rooms.B9.map, ['2']).foeParams, data.rooms.B9.foeParams, 'surviving copy still in sync');
+});
+
+test('V2-content-1 property: after any sequence of placement edits, foeParams is the sync fixed point', async () => {
+  const { syncFoeParams: syncFP, deleteFoeWithErase: del } = await import('../../editor/shared/foe-core.js');
+  const { remapFoeParams } = await import('../../editor/rooms/room-resize.js');
+  // Deterministic mini-scene over ops mirroring commit/erase/cut/resize in foe-core terms:
+  // paint/erase a tile or a rect (rows are strings, the real data shape), then sync (what
+  // rooms.js commit does); erase a foe wholesale; resize-remap. Invariant after every op:
+  // foeParams === syncFoeParams(foeParams, map, glyphs) — never a slot with no placement.
+  let seed = 1234567;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const glyphs = ['1', '2', 'C'];
+  const data = {
+    rooms: { A9: { name: 'R', map: Array.from({ length: 8 }, () => '.'.repeat(12)) } },
+    overrides: {}, foes: { '1': { name: 'a', base: 'crawler', hp: 3 }, '2': { name: 'b', base: 'crawler', hp: 3 }, C: { name: 'c', base: 'crawler', hp: 3 } },
+  };
+  const invariant = (step, op) => {
+    const synced = syncFP(data.rooms.A9.foeParams, data.rooms.A9.map, Object.keys(data.foes)).foeParams;
+    assert.deepEqual(data.rooms.A9.foeParams || {}, synced, `step ${step} after ${op}: foeParams in sync`);
+  };
+  const commit = () => {
+    const fp = syncFP(data.rooms.A9.foeParams, data.rooms.A9.map, Object.keys(data.foes)).foeParams;
+    if (Object.keys(fp).length) data.rooms.A9.foeParams = fp; else delete data.rooms.A9.foeParams;
+  };
+  const setTile = (r, c, ch) => { const row = data.rooms.A9.map[r]; data.rooms.A9.map[r] = row.slice(0, c) + ch + row.slice(c + 1); };
+  for (let step = 0; step < 160; step++) {
+    const g = glyphs[Math.floor(rnd() * glyphs.length)];
+    const r = Math.floor(rnd() * 8), c = Math.floor(rnd() * 12), op = Math.floor(rnd() * 5);
+    if (!data.foes[g] && op !== 4) continue;
+    if (op === 0) setTile(r, c, g); // paint
+    else if (op === 1) setTile(r, c, '.'); // erase one tile
+    else if (op === 2) { for (let y = r; y < Math.min(8, r + 2); y++) for (let x = c; x < Math.min(12, c + 3); x++) setTile(y, x, '.'); } // cut a rect
+    else if (op === 3) { const list = data.rooms.A9.foeParams?.[g]; if (list?.length) list[0] = { hp: 5 + Math.floor(rnd() * 90) }; } // tune
+    else { // resize: crop to 9 cols (tunings remap positionally), then pad back with plain air
+      const oldMap = data.rooms.A9.map;
+      const cropped = oldMap.map(row => row.slice(0, 9));
+      const remapped = remapFoeParams(oldMap, cropped, data.rooms.A9.foeParams || {});
+      data.rooms.A9.map = cropped.map(row => row.padEnd(12, '.'));
+      if (Object.keys(remapped.foeParams).length) data.rooms.A9.foeParams = remapped.foeParams; else delete data.rooms.A9.foeParams;
+      invariant(step, 'resize-crop');
+      continue;
+    }
+    commit();
+    invariant(step, `op${op}`);
+    if (rnd() < 0.06 && data.foes[g]) { del(data, g, {}); invariant(step, 'eraseDelete'); }
+  }
+});

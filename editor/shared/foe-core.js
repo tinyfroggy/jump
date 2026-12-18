@@ -73,8 +73,14 @@ export function foeToSave(old, f) {
   // an unchanged hp (a tier/name edit) keeps the old authored value — above the new tier's cap
   // it saves as hpDormant beside the capped effective hp, and resurfaces when the tier allows.
   const rawHp = roundOr(f && f.hp), oldHp = roundOr(old && old.hp);
-  const explicitHp = rawHp !== null && (oldHp === null || rawHp !== oldHp);
-  const authoredHp = explicitHp ? rawHp : Math.max(oldHp ?? 0, roundOr(old && old.hpDormant) ?? 0, roundOr(f && f.hpDormant) ?? 0) || null;
+  const oldDormant = roundOr(old && old.hpDormant), fDormant = roundOr(f && f.hpDormant);
+  const oldAuthored = Math.max(oldHp ?? 0, oldDormant ?? 0);
+  // V2-content-2: normalize() of a legacy plain foe (hp 100 saved pre-contract) yields hp 99 +
+  // hpDormant 100; that carry is NOT an explicit edit. An explicit edit is a typed value that
+  // differs from the old hp, the old dormant value, and the normalize-carry (99 from 100).
+  const carried = fDormant !== null && rawHp !== null && rawHp === Math.min(fDormant, foeHpCap({ tier: foeTier(f) }));
+  const explicitHp = rawHp !== null && oldAuthored > 0 && !carried && rawHp !== oldHp && rawHp !== oldDormant;
+  const authoredHp = explicitHp ? rawHp : Math.max(oldAuthored, fDormant ?? 0, rawHp ?? 0) || null;
   const cap = foeHpCap({ tier: n.tier });
   out.hp = clampHealth(authoredHp ?? f.hp, n.tier);
   if (authoredHp && authoredHp > cap) out.hpDormant = Math.min(999, authoredHp); else delete out.hpDormant;
@@ -139,11 +145,21 @@ export function eraseFoeFromRooms(data, glyph, shipped) {
   const where = foePlacement(data, glyph, shipped);
   const blank = rows => (rows || []).map(r => String(r).split(glyph).join('.'));
   for (const id of where) {
-    if (data.rooms && data.rooms[id] && Array.isArray(data.rooms[id].map)) data.rooms[id].map = blank(data.rooms[id].map);
-    else if (data.overrides && data.overrides[id] && Array.isArray(data.overrides[id].map)) data.overrides[id].map = blank(data.overrides[id].map);
+    let def = null;
+    if (data.rooms && data.rooms[id] && Array.isArray(data.rooms[id].map)) { data.rooms[id].map = blank(data.rooms[id].map); def = data.rooms[id]; }
+    else if (data.overrides && data.overrides[id] && Array.isArray(data.overrides[id].map)) { data.overrides[id].map = blank(data.overrides[id].map); def = data.overrides[id]; }
     else if (shipped && shipped[id]) {
       data.overrides = data.overrides || {};
       data.overrides[id] = { ...(data.overrides[id] || {}), map: blank(shipped[id]) };
+      def = data.overrides[id];
+    }
+    // V2-content-1: the per-placement tunings for this glyph go with its placements — a stale
+    // foeParams[glyph] slot (the Room editor syncs one per placement on every commit) made the
+    // author/share gates refuse the erase save ("the room places no X to tune"). Other glyphs'
+    // lists are per-glyph, so their indices do not shift.
+    if (def && def.foeParams && typeof def.foeParams === 'object') {
+      delete def.foeParams[glyph];
+      if (!Object.keys(def.foeParams).length) delete def.foeParams;
     }
   }
   return where;

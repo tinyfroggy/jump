@@ -22,13 +22,13 @@ export const REF = { ROOM: 'room', ROOM_KEYS: 'room-keys', PARAMS: 'params', FLA
 
 export const ROOM_FIELDS = {
   name: null, rects: null, map: null, world: null, start: null, worldName: null,
-  boss: null, traps: null, music: null,
+  boss: null, traps: null, music: null, foeParams: null,
   like: REF.ROOM, ambience: REF.ROOM,
   entries: REF.ROOM_KEYS,
   params: REF.PARAMS,
   cond: REF.FLAGS,
 };
-export const OVERRIDE_FIELDS = { map: null, params: REF.PARAMS };
+export const OVERRIDE_FIELDS = { map: null, params: REF.PARAMS, foeParams: null };
 export const SCENERY_FIELDS = { hideSky: null, hideWall: null, sky: null, edgeShadows: null, likeWall: REF.ROOM, likeWallFit: null, items: null, tiles: null };
 // params glyphs that hold room references; every other glyph's settings (signs, lore, NPCs,
 // guns, modules) never name a room.

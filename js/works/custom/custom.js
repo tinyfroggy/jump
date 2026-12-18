@@ -2,7 +2,10 @@
 // map author tool. Data lives in ./custom-data.js; with it empty, the game is exactly as shipped.
 //
 //   rooms     { [id]: { name, rects: [[x, y, w, h]] (world cells), map: [rows], params?, entries?,
-//               cond?, like?, music?, ambience?, world?, start?, worldName? } }   new rooms. id = district
+//               cond?, like?, music?, ambience?, world?, start?, worldName?, foeParams? } }   new rooms. id = district
+//               `foeParams`: per-placement tunings for your own foes (ENT-7): { [glyph]: [{hp?, speed?,
+//               damage?}] } with one entry per placement of that glyph in reading order; the Room editor
+//               keeps it synced to the map on every commit, and erasing a foe clears its slots.
 //               letter + number (A9, B12, C10...). `like`: the shipped room whose ambience the new room
 //               borrows (default per district). `music` / `ambience`: the room's own sound, overriding
 //               the district's music and the borrowed ambience (./room-sound.js lists the choices;
@@ -19,7 +22,8 @@
 //               shape: [{ kind: 'metronome', c, r, row, bands: [[c0, c1], ...] } |
 //               { kind: 'lantern', c, r, panes: { c0, c1, r, w } } | { kind: 'bell', c, r }].
 //               The Room editor's Traps settings write these; without them a new room has none.
-//   overrides { [id]: { map: [rows], params? } }   a shipped room repainted in the editor (same size).
+//   overrides { [id]: { map: [rows], params?, foeParams? } }   a shipped room repainted in the editor (same size);
+//               `foeParams` as on rooms above (per-placement tunings, reading order).
 //   doors     [[a, b, { cell?, off?, size?, orient? }]]  extra doors (at least one room is new); orient 'V'|'H' picks the shared wall when both kinds exist; the author
 //               tool carves them like the shipped ones (tools/works/author-works.mjs).
 //   foes      { [glyph]: { name, base, hp, sprite, air } }   new enemy types; glyph is one of
