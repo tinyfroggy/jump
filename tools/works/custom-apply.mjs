@@ -260,15 +260,9 @@ export function applyOverrides(R, table, errors, warnings = errors) {
       // exactly like plain rock (RDA-4). Both break or open in the game, and a repaint with
       // one behind a door saved before they counted as rock: warn, never refuse.
       if (!t.deep) for (const { ic, ir } of rowsInfo) if (SOLID_TILE_SET.has(g.at(ic, ir))) ('YH'.includes(g.at(ic, ir)) ? warnings : errors).push(`${id}: rock behind door ${t.side}->${t.to} at ${ic},${ir}`);
-      // Depth over 6 on some rows only pockets those rows when another row tunnels
-      // through (a warning); when no row gets through, the door leads into rock with
-      // no passage — the room cannot be played through it (hard error).
-      if (t.deep) {
-        const cand = rowsInfo.filter(x => !(vert && x.k === t.b));
-        const through = (cand.length ? cand : rowsInfo).some(x => x.depth <= 6);
-        for (const x of rowsInfo) if (x.depth > 6 && !(vert && x.k === t.b))
-          (through ? warnings : errors).push(`${id}: rock behind door ${t.side}->${t.to} at ${x.ic},${x.ir} is ${x.depth} tiles thick; a door tunnels through at most 6`);
-      }
+      // Rock thicker than the tunnel: a warning (--strict refuses it), like the main pass.
+      if (t.deep) for (const x of rowsInfo) if (x.depth > 6 && !(vert && x.k === t.b))
+        warnings.push(`${id}: rock behind door ${t.side}->${t.to} at ${x.ic},${x.ir} is ${x.depth} tiles thick; a door tunnels through at most 6`);
     }
   }
 }

@@ -352,15 +352,47 @@ test('rooms-world: the checklist says of a doorway gate what the door rules say 
   }
 });
 
-test('rooms-world: the author refuses a door tunnel thicker than 6 tiles, pocket and all (RDA-5)', () => {
+test('rooms-world: rock thicker than 6 behind a door warns, and only --strict refuses it (RDA-5, V5-persistence-2)', async () => {
   const extra = [];
   for (let c = CW - 8; c < CW - 1; c++) for (const r of [12, 13, 14, 15]) extra.push({ c, r, ch: '#' });
   const s = sandbox({ ...EMPTY, rooms: { A9: A9(extra) }, doors: [['A9', 'A6', {}]] });
   try {
-    const r = s.author('--check');
-    assert.equal(r.ok, false, 'a 7-deep pocket must not pass');
-    assert.match(r.out, /rock behind door R->A6[^\n]*thick/);
+    const r = s.author();
+    assert.ok(r.ok, `older work with a thick wall still builds:\n${r.out}`);
+    assert.match(r.out, /warning: A9: rock behind door R->A6[^\n]*7 tiles thick/);
+    // Built as before the quality rules: the tunnel goes 6 deep and stops.
+    const { MAPS } = await s.maps();
+    for (const row of [12, 13, 14]) assert.equal(MAPS.A9[row].slice(CW - 8, CW - 1), '#......', `row ${row}`);
+    const strict = s.author('--check', '--strict');
+    assert.equal(strict.ok, false, 'check, share and merge refuse it');
+    assert.match(strict.out, /rock behind door R->A6[^\n]*thick/);
   } finally { s.done(); }
+});
+
+test('rooms-world: a floor-to-ceiling wall under an up/down door builds instead of crashing the author (V5-persistence-1)', async () => {
+  const wall = col => Array.from({ length: CH }, (_, r) => ({ c: col, r, ch: '#' }));
+  const data = overrides => ({
+    ...EMPTY,
+    rooms: { A12: { name: 'Above', rects: [[1, 9, 1, 1]], map: blank(1, 1, wall(15)), params: {} } },
+    doors: [['A1', 'A12', {}]],
+    overrides,
+  });
+  const { MAPS } = await import('../../js/works/room-maps.js');
+  const painted = MAPS.A1.map(row => [...String(row).replaceAll('1', '.')]);
+  for (const r of painted) r[15] = '#';
+  // The new room below the door, and a repainted shipped room above it.
+  for (const [name, d] of [['new room', data({})], ['repainted room', data({ A1: { map: painted.map(r => r.join('')) } })]]) {
+    const s = sandbox(d);
+    try {
+      const r = s.author();
+      assert.ok(r.ok, `${name}: ${r.out.slice(0, 600)}`);
+      const gen = await s.maps();
+      // A12's bottom door (rows CH-1 up): 6 tiles of the wall are carved, the rest stays.
+      for (let k = 1; k <= 6; k++) assert.equal(gen.MAPS.A12[CH - 1 - k][15], '.', `${name}: carved ${k} deep`);
+      assert.equal(gen.MAPS.A12[CH - 8][15], '#', `${name}: the wall beyond the tunnel stays`);
+      assert.match(r.out, /warning: A12: rock behind door[^\n]*tiles thick/, name);
+    } finally { s.done(); }
+  }
 });
 
 test('rooms-world: a tunnelling door into a REPAINTED shipped room is carved by the author, not refused (V4-ROOMS-1)', async () => {
@@ -398,15 +430,17 @@ test('rooms-world: a tunnelling door into a REPAINTED shipped room is carved by 
       }
     } finally { s.done(); }
   }
-  // Depth 7: editor and author refuse together.
+  // Depth 7: the editor refuses to place the door; the build warns (older work must still
+  // load) and refuses it only when strict.
   const overrideMap = withDepth(7);
   const inward7 = (step, i) => overrideMap[step] && overrideMap[step][13 + i];
   assert.equal(checkDoor({ cell: 0, off: 13, size: 4 }, { orient: 'H', cells: [9] }, { inward: [inward7] }).code, 'rock', 'editor refuses depth 7');
   const s7 = sandbox(dataFor(7));
   try {
     const r = s7.author('--check');
-    assert.equal(r.ok, false, 'author refuses depth 7 with an override too');
-    assert.match(r.out, /rock behind door T->A12[^\n]*tiles thick/);
+    assert.ok(r.ok, `author builds depth 7 with an override too:\n${r.out}`);
+    assert.match(r.out, /warning: A1: rock behind door T->A12[^\n]*tiles thick/);
+    assert.equal(s7.author('--check', '--strict').ok, false, 'strict refuses depth 7');
   } finally { s7.done(); }
 });
 

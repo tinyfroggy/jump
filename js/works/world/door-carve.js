@@ -10,7 +10,7 @@ export const CARVE_DEPTH = 6; // tiles of rock a deep door tunnels through
 export const tunnels = ch => SOLID_TILE_SET.has(ch) && ch !== 'G' && ch !== 'H';
 
 // Opens one doorway and, for a deep door, the tunnel behind it.
-//   g     { at(c, r), set(c, r, ch) }
+//   g     { at(c, r), set(c, r, ch) }; at() answers undefined off the grid
 //   door  { side, wall, a, b, shutter, deep }
 // A boss gate painted in the doorway itself stays there. Returns one { k, depth, ic, ir } per
 // opening tile: how much rock was behind it and the first tile inside.

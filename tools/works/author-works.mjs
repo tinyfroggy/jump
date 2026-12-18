@@ -138,24 +138,16 @@ for (const d of doors) {
     const vert = side === 'L' || side === 'R';
     const a = d.from - (vert ? bx.oy : bx.ox), b = d.to - (vert ? bx.oy : bx.ox);
     // An editor door (deep) tunnels in up to 6 tiles until it meets air; a shipped one must
-    // not need to. The tunnel's depth is counted as the editor's checkDoor counts it: rock
-    // thicker than the tunnel leaves a dead-end pocket behind the opening, which used to pass
-    // the author while the editor's canvas path refused it (RDA-5). The bottom lane of a side
-    // door is the walking surface (checkDoor exempts it too): the floor row under the whole
-    // room is not tunnel rock, or no floor-level door — not even the default placement — could
-    // ever pass.
+    // not need to. Rock thicker than the tunnel leaves a dead-end pocket behind the opening
+    // (RDA-5): a warning, which --strict makes an error. Older work holds such walls, so it
+    // must still build (V5-persistence-2). The bottom lane of a side door is the walking
+    // surface (checkDoor exempts it too): the floor row under the whole room is not tunnel
+    // rock, or no floor-level door — not even the default placement — could ever pass.
     const rowsInfo = carveDoor(g, { side, wall, a, b, shutter: d.shutter, deep: d.deep });
     // Reinforced rock and shutters break or open in the game, so they only warn (LEAD-2).
     if (!d.deep) for (const { ic, ir } of rowsInfo) if (ROCKY.has(g.at(ic, ir))) ('YH'.includes(g.at(ic, ir)) ? warnings : errors).push(`${id}: rock behind door ${side}->${other} at ${ic},${ir}`);
-    // Depth over 6 on some rows only pockets those rows when another row tunnels
-    // through (a warning); when no row gets through, the door leads into rock with
-    // no passage — the room cannot be played through it (hard error).
-    if (d.deep) {
-      const cand = rowsInfo.filter(x => !(vert && x.k === b));
-      const through = (cand.length ? cand : rowsInfo).some(x => x.depth <= 6);
-      for (const x of rowsInfo) if (x.depth > 6 && !(vert && x.k === b))
-        (through ? warnings : errors).push(`${id}: rock behind door ${side}->${other} at ${x.ic},${x.ir} is ${x.depth} tiles thick; a door tunnels through at most 6`);
-    }
+    if (d.deep) for (const x of rowsInfo) if (x.depth > 6 && !(vert && x.k === b))
+      warnings.push(`${id}: rock behind door ${side}->${other} at ${x.ic},${x.ir} is ${x.depth} tiles thick; a door tunnels through at most 6`);
     (TABLE[id] || (TABLE[id] = [])).push({ to: other, side, wall, a, b, shutter: d.shutter, deep: d.deep });
   }
 }

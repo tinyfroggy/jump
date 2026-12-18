@@ -338,8 +338,8 @@ test('share-ready LEAD-2: legacy work with every quality issue boots intact, sav
   const dataText = readFileSync(join(ROOT, 'js/works/custom-data.js'), 'utf8');
   const base = JSON.parse(dataText.slice(dataText.indexOf('{', dataText.indexOf('export default')), dataText.lastIndexOf('}') + 1));
   const { MAPS } = await import('../../js/works/room-maps.js');
-  const [gateId, boxId] = freshIds(2);
-  const legacy = legacyWork(base, MAPS, [gateId, boxId]);
+  const ids = freshIds(4), [gateId, boxId, , lowerId] = ids;
+  const legacy = legacyWork(base, MAPS, ids);
 
   const dir = mkdtempSync(join(tmpdir(), 'jump-legacy-boot-'));
   const work = mkdtempSync(join(tmpdir(), 'jump-legacy-work-'));
@@ -359,7 +359,8 @@ test('share-ready LEAD-2: legacy work with every quality issue boots intact, sav
     const kept = JSON.parse(served.slice(served.indexOf('{', served.indexOf('export default')), served.lastIndexOf('}') + 1));
     for (const [section, value] of Object.entries(legacy)) assert.deepEqual(kept[section], value, `${section}: nothing dropped or changed`);
     const servedMaps = await (await http(started.port, '/js/works/room-maps.js')).text();
-    assert.ok(servedMaps.includes(gateId) && servedMaps.includes(boxId), 'both legacy rooms are built into the served maps');
+    for (const id of ids) assert.ok(servedMaps.includes(id), `legacy room ${id} is built into the served maps`);
+    for (const id of [boxId, lowerId]) assert.match(bootLog, new RegExp(`${id}: rock behind door[^\\n]*tiles thick`), `${id}: the thick wall warns`);
 
     // Saving it from an editor succeeds, with the warnings in the answer.
     const post = body => http(started.port, '/__dev/custom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
