@@ -8,7 +8,7 @@ import { basename, dirname, extname, isAbsolute, join, normalize, relative, reso
 import { fileURLToPath } from 'node:url';
 import { DRAWING_NAME_RE, RENAME_LOG_NAME, aliasLogJson, composeRenames, continuedNames, nextAliasHistory, parseAliasLog, resolvedAliases, sameAliasHistory } from './works/rename-log.mjs';
 import { checkSave, createGens, currentGens, gensAfterSave, gensJson, parseGens, syncGens } from './works/name-gens.mjs';
-import { WORK_SECTIONS, authorUnfinished, changedEntries, entryName, setAsideClashes, unseenChanges } from './works/work-keeping.mjs';
+import { WORK_SECTIONS, advanceRecovered, authorUnfinished, changedEntries, entryName, setAsideClashes, unseenChanges } from './works/work-keeping.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 // An invalid PORT is one plain line and an exit, never a stack trace (and never a silent
@@ -335,7 +335,12 @@ async function keepRenameLog(next) {
     return `The rename history could not be written (${publicError(e)}): it is kept in memory and written again on the next save.`;
   }
 }
-async function loadRenameLog() {
+// keepCurrentGens (V6-persistence-2): a re-read inside this process (loading held work) must not
+// throw away the generations already handed to open editors when the log holds none — starting
+// again from the clock made the next save look "replaced in another editor" when nothing had
+// happened. A fresh start keeps the clock restart, so a rebuilt state after a lost log never
+// hands out a generation a stale editor from before the restart may hold.
+async function loadRenameLog(keepCurrentGens = false) {
   let file = renameLogFile();
   // R-ART-20: an app-copy log from before JUMP_WORK kept the history beside my-work.json is
   // migrated into JUMP_WORK at once. Reading it only as a fallback left the work log absent until
@@ -360,7 +365,8 @@ async function loadRenameLog() {
   // Generations from the log, brought up to the data as it is now (changed while stopped: new
   // generations). A log without them (older, lost, unreadable) starts fresh from the clock.
   const savedGens = saved && typeof saved === 'object' ? parseGens(saved.identity) : null;
-  NAME_GENS = savedGens ? syncGens(savedGens, existing || {}) : createGens(existing || {});
+  NAME_GENS = savedGens ? syncGens(savedGens, existing || {})
+    : keepCurrentGens ? syncGens(NAME_GENS, existing || {}) : createGens(existing || {});
   const gensChanged = !savedGens || JSON.stringify(gensJson(NAME_GENS)) !== JSON.stringify(saved.identity);
   // R-ROOMDATA-14: links dropped on load (a target replaced while the server was stopped) are
   // written back at once, so the stale link cannot return.
@@ -873,7 +879,7 @@ async function loadHeldWork() {
   await loadWork();
   if (held) return;
   recovered.push(...changedEntries(before, parseData(await readFile(CUSTOM_FILE, 'utf8'))));
-  try { await loadRenameLog(); } catch { /* unreadable history: keep what is loaded */ }
+  try { await loadRenameLog(true); } catch { /* unreadable history: keep what is loaded */ }
 }
 const HELD_NOTICE = 'Your saved work has not been loaded: the game could not finish checking it. It is safe and unchanged. Close the game window and start it again.';
 const ASIDE_NOTICE = 'Some of your earlier work does not fit this version of the game, so it is not shown here. It is kept safe in a file that saving never changes (my-work-set-aside.json).';
@@ -1107,6 +1113,10 @@ async function devApi(req, res) {
       if (held) return { ok: false, saved: false, errors: [`Nothing was saved. ${HELD_NOTICE}`, ...held.errors] };
     }
     if (recovered.length && !body.check) {
+      // V6-persistence-1: advance the recovered baseline to what is saved now, so an up-to-date
+      // page editing the work a second time is not refused for the rest of the session. If the
+      // read fails, keep the as-recovered values (refuse rather than lose unseen work).
+      try { recovered = advanceRecovered(recovered, parseData(await readFile(CUSTOM_FILE, 'utf8'))); } catch { /* keep as recovered */ }
       const unseen = unseenChanges(recovered, mergedReq ? body.sections : data, mergedReq ? body.base : null, { whole: !mergedReq });
       if (unseen.length) return { ok: false, saved: false, errors: [`Your earlier work has just been loaded, and this save would replace part of it that this page has not seen (${unseen.slice(0, 5).map(entryName).join(', ')}). Nothing was saved. Reload the editor, then make your change again.`] };
     }

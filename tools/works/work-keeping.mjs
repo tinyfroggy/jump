@@ -39,6 +39,27 @@ export function changedEntries(before, after) {
   return out;
 }
 
+// Bring recovered entries up to what is on disk now (V6-persistence-1). The guard compares a
+// save's base against the value as recovered; once an editor that had seen the work has saved a
+// new form of it, that value is stale, and the next up-to-date save looks exactly like one that
+// never saw it — refused until the server restarted, reload or not. Advancing the baseline to
+// the saved value keeps the protection aimed at what is actually on disk: a page whose base
+// holds the current form may change it, a page that never saw the current form still may not
+// replace it. An entry no longer on disk (deleted by a page that had seen it) drops out: there
+// is nothing left to protect.
+export function advanceRecovered(recovered, disk) {
+  const out = [];
+  for (const x of recovered) {
+    if (x.section === 'doors') {
+      if (doorsOf(disk).some(d => sameEntry(d, x.value))) out.push(x);
+      continue;
+    }
+    const now = entry(disk, x.section, x.key);
+    if (now !== undefined) out.push({ ...x, value: now });
+  }
+  return out;
+}
+
 // Of the entries brought in while editors were open, those a save would replace or remove although
 // its editor never saw them. ours: the sections sent; base: what that editor had loaded (null when
 // the save carries no base); whole: the save replaces all the data, so a missing section is empty.

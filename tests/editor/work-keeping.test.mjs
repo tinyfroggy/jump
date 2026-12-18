@@ -9,7 +9,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gameSandbox, startServe } from '../support/serve-kit.mjs';
-import { authorUnfinished, changedEntries, entryName, setAsideClashes, unseenChanges } from '../../tools/works/work-keeping.mjs';
+import { advanceRecovered, authorUnfinished, changedEntries, entryName, setAsideClashes, unseenChanges } from '../../tools/works/work-keeping.mjs';
 
 test('a stopped, killed or starved map builder is unfinished; a refusal of the work is not', () => {
   assert.equal(authorUnfinished(null), false);
@@ -40,6 +40,30 @@ test('a save may not replace or remove recovered work its editor never saw', () 
   // An editor that loaded it may change or remove it.
   const loadedIt = { foes: { 2: foe('Mine') }, doors: [['A1', 'A9']] };
   assert.deepEqual(unseenChanges(recovered, { foes: {}, doors: [] }, loadedIt), []);
+});
+
+test('V6-persistence-1: advancing recovered entries to what is saved now keeps repeats saveable and unseen slots kept', () => {
+  const recovered = changedEntries(
+    { foes: {}, sprites: {}, doors: [] },
+    { foes: { 2: foe('Mine') }, sprites: { mine_draw: { v: 1 } }, doors: [['A1', 'A9']], });
+  const savedOnce = { foes: { 2: foe('EditedOnce') }, sprites: { mine_draw: { v: 1 } }, doors: [['A1', 'A9']] };
+  const advanced = advanceRecovered(recovered, savedOnce);
+  // The baseline follows the saved form, so a page holding exactly that may edit it again ...
+  assert.deepEqual(
+    unseenChanges(advanced, { foes: { 2: foe('EditedTwice') } }, savedOnce), []);
+  // ... while a page that never saw any form of it may still not take the slot.
+  assert.deepEqual(
+    unseenChanges(advanced, { foes: { 2: foe('Sneaky') } }, { foes: {} }).map(e => e.key), ['2']);
+  // Against the stale baseline the up-to-date second edit was (wrongly) unseen:
+  assert.equal(unseenChanges(recovered, { foes: { 2: foe('EditedTwice') } }, savedOnce).length, 1);
+  // Deleted from disk by a page that had seen it: nothing left to protect.
+  assert.deepEqual(
+    advanceRecovered(recovered, { foes: {}, sprites: {}, doors: [] }).map(e => e.section),
+    []);
+  // Untouched on disk: the baseline is unchanged.
+  assert.deepEqual(advanceRecovered(recovered, {
+    foes: { 2: foe('Mine') }, sprites: { mine_draw: { v: 1 } }, doors: [['A1', 'A9']],
+  }), recovered);
 });
 
 test('set-aside work goes back in only when nothing made since would be replaced', () => {
@@ -95,6 +119,9 @@ function busyGame(mine) {
       const body = { sections: { foes: { ...loaded.foes, [glyph]: foe(name) } }, base: { foes: loaded.foes }, check: false };
       return JSON.parse(await http(`${url}/__dev/custom`, body));
     },
+    // The drawing generations an editor opening now would send with its save.
+    gens: async () => JSON.parse(await http(`${url}/__dev/names`)).gens,
+    post: async body => JSON.parse(await http(`${url}/__dev/custom`, body)),
     async done() { await kill(); for (const d of [dir, work]) rmSync(d, { recursive: true, force: true }); },
   };
 }
@@ -141,6 +168,53 @@ test('the save that loads held work may not overwrite it unseen', async () => {
     const again = await game.saveFoe(2, 'Other', await game.data());
     assert.equal(again.saved, true, (again.errors || []).join(' | '));
     assert.deepEqual(game.names(), ['Other']);
+  } finally { await game.done(); }
+});
+
+test('V6-persistence-1: recovered work can be edited again and again from an up-to-date page', async () => {
+  const game = busyGame(MINE);
+  try {
+    game.busy(true);
+    await game.start();
+    const loadedEmpty = await game.data();
+    game.busy(false);
+    // The save that loads it, from a page that never saw it, may add beside it but not replace it.
+    const first = await game.saveFoe(3, 'New', loadedEmpty);
+    assert.equal(first.saved, true, (first.errors || []).join(' | '));
+    assert.deepEqual(game.names(), ['Mine', 'New']);
+    // A page that never saw it still may not put its own enemy in the recovered slot.
+    const sneaky = await game.saveFoe(2, 'Sneaky', loadedEmpty);
+    assert.equal(sneaky.saved, false, 'an unseen page still cannot replace the recovered enemy');
+    assert.deepEqual(game.names(), ['Mine', 'New']);
+    // But a reloaded page that has it may edit it — more than once (the second edit was refused
+    // for the whole session before, and reloading did not help).
+    const once = await game.saveFoe(2, 'EditedOnce', await game.data());
+    assert.equal(once.saved, true, (once.errors || []).join(' | '));
+    const twice = await game.saveFoe(2, 'EditedTwice', await game.data());
+    assert.equal(twice.saved, true, `second edit of recovered work must save: ${(twice.errors || []).join(' | ')}`);
+    assert.deepEqual(game.names(), ['EditedTwice', 'New']);
+    // And one that never saw any version of it still cannot take the slot afterwards.
+    const late = await game.saveFoe(2, 'Late', loadedEmpty);
+    assert.equal(late.saved, false);
+    assert.deepEqual(game.names(), ['EditedTwice', 'New']);
+  } finally { await game.done(); }
+});
+
+test('V6-persistence-2: the save that loads held work is not refused as replaced by another editor when no rename history exists', async () => {
+  const game = busyGame(MINE);
+  try {
+    game.busy(true);
+    const log = await game.start();
+    assert.match(log(), /could not be loaded this time/, 'the start is held');
+    const loaded = await game.data();
+    const gens = await game.gens(); // what an already-open editor sends
+    game.busy(false);
+    const r = await game.post({
+      sections: { foes: { ...loaded.foes, 1: { ...loaded.foes[1], name: 'Renamed' } }, sprites: loaded.sprites },
+      base: { foes: loaded.foes, sprites: loaded.sprites }, gens, check: false,
+    });
+    assert.equal(r.saved, true, `no other editor did anything: ${(r.errors || []).join(' | ')}`);
+    assert.doesNotMatch((r.errors || []).join(' '), /replaced by another one in another editor/);
   } finally { await game.done(); }
 });
 

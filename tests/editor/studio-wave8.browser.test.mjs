@@ -60,13 +60,19 @@ async function studio(t, path, { auto = false, seed = SEED } = {}) {
     await page.locator(ready).first().waitFor();
     await page.waitForTimeout(500);
   };
-  // Run `act`, then wait for the saved file to change and the editor's answer to arrive.
-  const saving = async (page, act) => {
+  // Run `act`, then wait for the specific save it made: `settled(savedData)` must hold, not just
+  // "the file changed" (V6-PER-3: an auto-save landing a partial name, or any other save, used
+  // to satisfy the wait and the assertions then ran against the wrong save). Every caller passes
+  // the condition its following assertions check, so the wait is at least as strict as they are.
+  const saving = async (page, act, settled) => {
+    assert.equal(typeof settled, 'function', 'saving() needs the expected saved condition');
     const before = read();
+    const isSettled = () => { try { return settled(saved()); } catch { return false; } };
     await act();
-    for (let i = 0; i < SAVE_TRIES && read() === before; i++) await page.waitForTimeout(100);
+    for (let i = 0; i < SAVE_TRIES && (read() === before || !isSettled()); i++) await page.waitForTimeout(100);
     assert.notEqual(read(), before, 'the save reached the file');
-    await page.waitForTimeout(1500);
+    assert.ok(isSettled(), 'the expected save reached the file');
+    await page.waitForTimeout(1500); // let the editor's answer (toast/state) arrive
   };
   const toast = page => page.evaluate(() => document.querySelector('#toast')?.textContent || '');
   return { page: await open(path[0], path[1]), open, reload, saving, saved, toast };
@@ -91,12 +97,12 @@ for (const e of EDITORS) {
         await page.keyboard.press('Backspace');
         if (how === 'Ctrl+S') await page.keyboard.press('Control+s');
         else if (how === 'the Save button') await page.locator('#save').click();
-      });
+      }, d => d.foes?.[e.key]?.name === e.stand);
       assert.equal(s.saved().foes[e.key].name, e.stand);
       assert.equal(await name.inputValue(), e.stand);
       assert.match(await s.toast(page), new RegExp(`this ${e.noun} is called “${e.stand}”`));
       if (how === 'auto-save') { // the box keeps the focus: typing on replaces the stand-in
-        await s.saving(page, () => page.keyboard.type('Ogre'));
+        await s.saving(page, () => page.keyboard.type('Ogre'), d => d.foes?.[e.key]?.name === 'Ogre');
         assert.equal(await name.inputValue(), 'Ogre');
         assert.equal(s.saved().foes[e.key].name, 'Ogre');
       }
@@ -117,7 +123,7 @@ for (const e of EDITORS) {
     await name.click();
     await page.keyboard.press('Control+A');
     await page.keyboard.press('Backspace');
-    await s.saving(page, () => page.locator('#save').click());
+    await s.saving(page, () => page.locator('#save').click(), d => d.foes?.[e.key]?.name === e.stand);
     assert.equal(s.saved().foes[e.key].name, e.stand);
     assert.match(await s.toast(page), new RegExp(`this ${e.noun} is called “${e.stand}”`));
   });
@@ -135,7 +141,7 @@ test('NEW-studio-4: the empty-name notice does not come back after a real name i
   await name.click();
   await page.keyboard.press('Control+A');
   await page.keyboard.type('Ogre');
-  await s.saving(page, () => page.keyboard.press('Control+s'));
+  await s.saving(page, () => page.keyboard.press('Control+s'), d => d.foes?.['1']?.name === 'Ogre');
   assert.doesNotMatch(await s.toast(page), /is called “Enemy”/);
 });
 
@@ -151,7 +157,8 @@ test('V5-content-3: Texts, a reload keeps your own copy of shipped words editabl
   await s.reload(page, '#list .txtItem');
   assert.equal(await words.inputValue(), 'Wave eight words');
   assert.equal(await words.getAttribute('readonly'), null);
-  await s.saving(page, () => page.keyboard.press('Control+s'));
+  await s.saving(page, () => page.keyboard.press('Control+s'),
+    d => JSON.stringify(d.overrides).includes('Wave eight words'));
   assert.ok(JSON.stringify(s.saved().overrides).includes('Wave eight words'), 'the copy and its words are saved');
 });
 
@@ -163,12 +170,13 @@ test('NEW-studio-2: Art, a drawing deleted before a reload stays deleted', { ski
   await page.keyboard.press('Control+A');
   await page.keyboard.type('w8_spare');
   await page.keyboard.press('Enter');
-  await s.saving(page, () => page.keyboard.press('Control+s'));
+  await s.saving(page, () => page.keyboard.press('Control+s'), d => !!d.sprites?.w8_spare);
   assert.ok(s.saved().sprites.w8_spare);
   await page.locator('#del').click();
   await page.locator('dialog[open] button', { hasText: 'Delete' }).click();
   await s.reload(page, DRAWN);
-  await s.saving(page, () => page.keyboard.press('Control+s'));
+  await s.saving(page, () => page.keyboard.press('Control+s'),
+    d => JSON.stringify(Object.keys(d.sprites || {})) === JSON.stringify(['w8_seed']));
   assert.deepEqual(Object.keys(s.saved().sprites), ['w8_seed']);
 });
 
@@ -180,7 +188,9 @@ test('NEW-studio-3: Art, a drawing renamed before a reload is not saved twice', 
   await page.keyboard.type('w8_renamed');
   await page.keyboard.press('Enter');
   await s.reload(page, '.ae-drawing[title^="w8_renamed"]');
-  await s.saving(page, () => page.keyboard.press('Control+s'));
+  await s.saving(page, () => page.keyboard.press('Control+s'),
+    d => JSON.stringify(Object.keys(d.sprites || {})) === JSON.stringify(['w8_renamed'])
+      && Object.values(d.foes || {}).every(f => f.sprite === 'w8_renamed'));
   assert.deepEqual(Object.keys(s.saved().sprites), ['w8_renamed']);
   assert.deepEqual(Object.values(s.saved().foes).map(f => f.sprite), ['w8_renamed', 'w8_renamed']);
 });
@@ -193,7 +203,10 @@ test('NEW-studio-1: Enemies, a copy whose save failed says so, and saves with it
   await page.getByText(/is made but not saved yet/).waitFor();
   await s.reload(page, '#enemyList .item.game');
   await page.unroute('**/*');
-  await s.saving(page, () => page.keyboard.press('Control+s'));
+  await s.saving(page, () => page.keyboard.press('Control+s'), d => {
+    const copy = Object.values(d.foes || {}).find(f => !['Seed Foe', 'Seed Boss'].includes(f.name));
+    return !!copy && !!d.sprites?.[copy.sprite];
+  });
   const data = s.saved();
   const copy = Object.values(data.foes).find(f => !['Seed Foe', 'Seed Boss'].includes(f.name));
   assert.ok(copy, 'the copied enemy is saved');
@@ -210,10 +223,11 @@ test('NEW-studio-6: copying a game enemy keeps a drawing change another editor s
     const sprites = structuredClone(data.sprites);
     sprites.w8_seed.fps = 9;
     await common.saveSections({ sprites }, { base: { sprites: data.sprites } });
-  }));
+  }), d => d.sprites?.w8_seed?.fps === 9);
   assert.equal(s.saved().sprites.w8_seed.fps, 9);
   await page.bringToFront();
-  await s.saving(page, () => page.locator('#enemyList .item.game').first().click());
+  await s.saving(page, () => page.locator('#enemyList .item.game').first().click(),
+    d => Object.keys(d.sprites || {}).length === 2 && d.sprites?.w8_seed?.fps === 9);
   assert.equal(Object.keys(s.saved().sprites).length, 2, 'the copy has its drawing');
   assert.equal(s.saved().sprites.w8_seed.fps, 9, 'the other drawing change is still there');
 });
