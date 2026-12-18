@@ -156,6 +156,18 @@ test('R-ART-10: every dev-server test has load-tolerant, finite readiness and re
   if (!cliTimeout || Number(cliTimeout[1]) < MIN_REQUEST_TIMEOUT_MS) {
     problems.push(`tests/editor/pr-pictures.test.mjs: CLI_TIMEOUT_MS must be a finite limit >= ${MIN_REQUEST_TIMEOUT_MS} ms (got ${cliTimeout ? cliTimeout[1] : 'none'})`);
   }
+  // tools/check.mjs's clean-copy add: a wide absolute cap with a no-progress stall bound
+  // (V8-FLAKE-1: the old 180 s total expired three times in setup at load ~90 while the
+  // checkout was still writing files; a manual add then took 15 s).
+  const checkSrc = readFileSync(join(ROOT, 'tools/check.mjs'), 'utf8');
+  const wtTimeout = /const WORKTREE_TIMEOUT_MS = (\d+);/.exec(checkSrc);
+  if (!wtTimeout || Number(wtTimeout[1]) < MIN_REQUEST_TIMEOUT_MS) {
+    problems.push(`tools/check.mjs: WORKTREE_TIMEOUT_MS must be a finite limit >= ${MIN_REQUEST_TIMEOUT_MS} ms (got ${wtTimeout ? wtTimeout[1] : 'none'})`);
+  }
+  const wtStall = /const WORKTREE_STALL_MS = (\d+);/.exec(checkSrc);
+  if (!wtStall || !(Number(wtStall[1]) >= 60000)) {
+    problems.push(`tools/check.mjs: WORKTREE_STALL_MS must be a finite no-progress bound >= 60000 ms (got ${wtStall ? wtStall[1] : 'none'})`);
+  }
   // The packed-boot steps in pack-share.test.mjs follow the same convention (V8-FLAKE-1:
   // its old 120 s total sat below the sum of its own clone/pack/boot steps).
   const packShare = readFileSync(join(ROOT, 'tests/editor/pack-share.test.mjs'), 'utf8');

@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -288,6 +288,103 @@ exec "$REAL_GIT" "$@"
     const list = git('worktree', 'list');
     assert.equal(list.status, 0, `git worktree list works after the check: ${list.stderr}`);
     assert.equal(existsSync(stale), false, 'no leftover entry');
+    assert.deepEqual(readdirSync(tmp).filter(n => n.startsWith('jump-check-')), [], 'no temp checkout is left');
+  } finally { rmSync(base, { recursive: true, force: true }); }
+});
+
+// A tiny committed repo whose check run can go all the way green: the real check.mjs on
+// stub steps (door audit/foes/author/room-ids) and one tiny test, with origin/main at HEAD
+// so the personal-files step has nothing to add. Used by the slow/stalled add tests below.
+function tinyCheckRepo(base) {
+  const repo = join(base, 'repo');
+  mkdirSync(join(repo, 'tools/works'), { recursive: true });
+  mkdirSync(join(repo, 'tests'), { recursive: true });
+  cpSync(join(ROOT, 'tools/test-reporter.mjs'), join(repo, 'tools/test-reporter.mjs'));
+  writeFileSync(join(repo, 'tools/works/door-audit.mjs'), '');
+  writeFileSync(join(repo, 'tools/works/foes-plan.mjs'), 'process.exit(0);\n');
+  writeFileSync(join(repo, 'tools/works/author-works.mjs'), 'process.exit(0);\n');
+  writeFileSync(join(repo, 'tools/works/room-ids.mjs'), 'process.exit(0);\n');
+  writeFileSync(join(repo, 'tests/tiny.test.mjs'), 'import {test} from "node:test"; import assert from "node:assert"; test("tiny",()=>assert.equal(1,1));\n');
+  const git = (...args) => spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+  for (const args of [['init', '-q', '-b', 'main'], ['config', 'user.email', 'test@example.invalid'],
+    ['config', 'user.name', 'test'], ['config', 'commit.gpgsign', 'false']]) assert.equal(git(...args).status, 0);
+  assert.equal(git('add', '-A').status, 0);
+  assert.equal(git('commit', '-q', '-m', 'tiny').status, 0);
+  assert.equal(git('update-ref', 'refs/remotes/origin/main', 'HEAD').status, 0);
+  return { repo, git };
+}
+async function runTinyCheck({ base, shimBody }) {
+  const { repo } = tinyCheckRepo(base);
+  const bin = join(base, 'bin'); mkdirSync(bin);
+  const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\n${shimBody}\n`, { mode: 0o755 });
+  const tmp = join(base, 'tmp'); mkdirSync(tmp);
+  const child = spawn(process.execPath, [join(ROOT, 'tools/check.mjs')], {
+    cwd: repo, stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, REAL_GIT: realGit, TMPDIR: tmp, TEMP: tmp, TMP: tmp, GIT_TERMINAL_PROMPT: '0' },
+  });
+  let out = '';
+  child.stdout.on('data', d => { out += d; });
+  child.stderr.on('data', d => { out += d; });
+  const code = await new Promise(res => {
+    const timer = setTimeout(() => { child.kill('SIGKILL'); res('timeout'); }, 900000);
+    child.on('exit', c => { clearTimeout(timer); res(c); });
+  });
+  return { code, out: () => out, tmp };
+}
+
+// V8-FLAKE-1: at load ~90 the clean-copy checkout took longer than the old 180 s total
+// bound three times in setup while a manual add took 15 s — slow, not wedged. The add now
+// waits on progress (files appearing) under a 600 s cap: this shim writes a progress file
+// every ~6 s for ~190 s (past the old bound) and only then runs the real add, and the
+// check must still go green. On the old bound the shim is killed at 180 s mid-write.
+test('R-DEVX-34: a slow-but-progressing clean-copy checkout is not timed out (V8-FLAKE-1)', { timeout: 900000 }, async () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'jump-r34-slow-')));
+  try {
+    const marker = join(base, 'launched');
+    const shimBody = `
+if [ "$1" = "worktree" ] && [ "$2" = "add" ]; then
+  for a in "$@"; do case "$a" in */jump-check-*) wt="$a";; esac; done
+  i=1
+  while [ $i -le 32 ]; do : > "$wt/progress-$i"; sleep 6; i=$((i + 1)); done
+  rm -f "$wt"/progress-*
+  echo launched >> '${marker}'
+fi
+exec "$REAL_GIT" "$@"`;
+    const { code, out, tmp } = await runTinyCheck({ base, shimBody });
+    assert.equal(code, 0, `the slow-but-progressing copy still checks green:\n${out().slice(-1200)}`);
+    assert.match(out(), /ok\s+test suite/, 'the suite step ran in the copied worktree');
+    assert.ok(existsSync(marker), 'the real add ran after the slow phase');
+    assert.deepEqual(readdirSync(tmp).filter(n => n.startsWith('jump-check-')), [], 'no temp checkout is left');
+  } finally { rmSync(base, { recursive: true, force: true }); }
+});
+
+// V8-FLAKE-1: a checkout that stops making progress is wedged, not slow: after the stall
+// bound (120 s) it is killed, retried once, and then named plainly — a FAIL step saying
+// nothing was judged, exit 1, no stack trace, temp copy removed. On the old code the
+// timeout rejection escaped main() as an unhandled stack with no summary at all.
+test('R-DEVX-34: a stalled clean-copy checkout fails plainly after one retry (V8-FLAKE-1)', { timeout: 900000 }, async () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'jump-r34-stall-')));
+  try {
+    const marker = join(base, 'launched');
+    const shimBody = `
+if [ "$1" = "worktree" ] && [ "$2" = "add" ]; then
+  for a in "$@"; do case "$a" in */jump-check-*) wt="$a";; esac; done
+  common=$("$REAL_GIT" rev-parse --git-common-dir)
+  adm="$common/worktrees/$(basename "$wt")"
+  mkdir -p "$adm" && : > "$adm/commondir" && echo "$wt/.git" > "$adm/gitdir" && echo initializing > "$adm/locked"
+  mkdir -p "$wt" && : > "$wt/progress-1"
+  echo launched >> '${marker}'
+  exec sleep 400
+fi
+exec "$REAL_GIT" "$@"`;
+    const { code, out, tmp } = await runTinyCheck({ base, shimBody });
+    assert.equal(code, 1, `a stalled copy fails the check (no timeout kill, no success):\n${out().slice(-1200)}`);
+    assert.match(out(), /FAIL\s+clean copy of the tested commit/, 'the setup failure is a named step');
+    assert.match(out(), /nothing was judged/, 'the failure says plainly that nothing was judged');
+    assert.doesNotMatch(out(), /\n\s+at\s+\S+.*:\d+:\d+/, `no stack trace:\n${out().slice(-1200)}`);
+    const launches = readFileSync(marker, 'utf8').trim().split('\n').length;
+    assert.equal(launches, 2, 'the stalled add was retried exactly once');
     assert.deepEqual(readdirSync(tmp).filter(n => n.startsWith('jump-check-')), [], 'no temp checkout is left');
   } finally { rmSync(base, { recursive: true, force: true }); }
 });
