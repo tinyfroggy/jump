@@ -135,6 +135,17 @@ test('V7BEGIN-3: switching rooms ends a paste and Select — the next drag paint
   assert.equal(switched.toolOn, 'rect', 'the room switch returns to the last painting tool (Rect), not Select');
   assert.doesNotMatch(switched.pieces, /\d+ areas?, \d+ tiles/, 'no selection from A9 is shown in A1');
 
+  // V9-BEG-2: the footer must not still promise a paste the switch just ended.
+  // No mouse move has happened since the switch (selectOption moves nothing),
+  // so a stale "click to paste" here is the bug, caught before the next move
+  // would hide it.
+  const footAfterSwitch = await page.evaluate(() => ({
+    what: document.querySelector('#what')?.textContent || '',
+    toast: document.querySelector('#toast')?.textContent || '',
+  }));
+  assert.match(footAfterSwitch.toast, /Back to painting with the Rect in A1/, 'the switch says the paste ended and painting is back');
+  assert.doesNotMatch(footAfterSwitch.what, /click to paste/, `the footer drops the paste hint as soon as the tool changes: ${footAfterSwitch.what}`);
+
   // The beginner's next action: pick Rock and drag — it must paint, and must
   // not drop the A9 paste or make a selection.
   await page.locator('#brushes .brush[data-ch="#"]').first().click();
@@ -152,6 +163,28 @@ test('V7BEGIN-3: switching rooms ends a paste and Select — the next drag paint
   await dragTiles(page, [8, 12], [10, 12]);
   const painted2 = await hoverTile(page, 9, 12); // '.' in shipped A1
   assert.match(painted2.what || '', /Rock/, 'after picking Rock, the drag paints instead of selecting');
+
+  // V9-BEG-2, same stale footer, the other two ways a paste ends: Esc cancels
+  // it and a click drops it. Neither may leave "click to paste" behind — read
+  // the footer before any further mouse move in both cases. (A first-visit
+  // tour, if it is up, eats the first Escape for itself — send that one first.)
+  if (await page.locator('#tourBubble').count()) await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  await page.keyboard.press('Control+v');
+  const pastingAgain = await hoverTile(page, 15, 5);
+  assert.match(pastingAgain.what || '', /click to paste/, 'the copied piece pastes again in A1 (the clipboard carried over)');
+  await page.evaluate(() => document.activeElement?.blur()); // as when the pointer user works on the canvas: plain keys reach it (a focused select swallows Esc by design)
+  await page.keyboard.press('Escape');
+  const afterEsc = await page.evaluate(() => document.querySelector('#what')?.textContent || '');
+  assert.doesNotMatch(afterEsc, /click to paste/, `Esc ends the paste and the footer says so at once: ${afterEsc}`);
+
+  await page.keyboard.press('Control+v');
+  const pastingDrop = await hoverTile(page, 15, 5);
+  assert.match(pastingDrop.what || '', /click to paste/, 'pasting once more, ready to drop');
+  const dropPt = await tilePoint(page, 15, 5);
+  await page.mouse.click(dropPt.x, dropPt.y); // the drop itself; no move after it
+  const afterDrop = await page.evaluate(() => document.querySelector('#what')?.textContent || '');
+  assert.doesNotMatch(afterDrop, /click to paste/, `dropping the piece ends the paste hint at once: ${afterDrop}`);
 });
 
 test('V7BEGIN-4: a paint stroke can start on the tile just inside a door; the wall tile still moves it (real mouse)', { skip }, async t => {

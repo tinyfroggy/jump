@@ -46,6 +46,20 @@ test('V2-beginner-11: dialog and panel fields a beginner meets first are labeled
   // Same pattern found by the V8-CON-1 browser scan: Art's preview-as select
   // and the Rooms look panel's wall/sky fields sit beside unassociated labels.
   assert.match(read('editor/art/art.js'), /id: 'animFoe', 'aria-label': 'Preview as'/, 'art preview-as select');
+  // V9-CON-2: the custom-room panel (built only for a room of one's own, so the
+  // shipped-room browser scan never saw them) and the selected-item inspectors.
+  assert.match(rooms, /value: r\.name \|\| '', 'aria-label': 'Room name'/, 'custom room name field');
+  assert.match(rooms, /'aria-label': 'Sounds'/, 'custom room sounds select');
+  assert.match(rooms, /id: 'roomBoss', 'aria-label': 'Boss fight in this room'/, 'custom room boss select');
+  assert.match(rooms, /'aria-label': vert \? 'Door from top' : 'Door from left'/, 'door position field');
+  assert.match(rooms, /'aria-label': 'Door size'/, 'door size field');
+  assert.match(rooms, /'aria-label': 'Door screen'/, 'door screen select (spanning doors)');
+  assert.match(rooms, /id: 'addto', 'aria-label': 'New door to this room'/, 'add-door neighbour select');
+  assert.match(rooms, /'aria-label': `Sign \$\{i \+ 1\} words`/, 'sign words box');
+  assert.match(rooms, /'aria-label': 'Drawing'/, 'picture inspector drawing select');
+  assert.match(rooms, /'aria-label': 'Depth'/, 'picture inspector depth select');
+  assert.match(rooms, /'aria-label': 'Fit'/, 'picture inspector fit select');
+  assert.match(read('editor/rooms/sound-picker.js'), /class: 'sound-select', title: label, 'aria-label': label/, 'music/ambience selects');
   const roomsLook = read('editor/rooms/rooms.js');
   assert.match(roomsLook, /'aria-label': 'Back wall painting'/, 'rooms borrowed-wall select');
   assert.match(roomsLook, /'aria-label': 'Wall fit'/, 'rooms wall-fit select');

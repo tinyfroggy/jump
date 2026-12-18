@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { startServe, gameSandbox } from '../support/serve-kit.mjs';
 import baseData from '../../js/works/custom-data.js';
 import { RECTS, CW, CH } from '../../js/works/world/layout.js';
+import { buildTemplate } from '../../editor/rooms/room-templates.js';
 
 const HTTP_TIMEOUT_MS = 180000; // R-ART-10
 const pw = process.env.PLAYWRIGHT_CORE;
@@ -159,6 +160,38 @@ for (const leg of ERASE_LEGS) {
     assert.equal(saved().foes?.[2], undefined, 'foe 2 is gone on disk (no loss)');
   });
 }
+
+test('V9-COV-3: home, "Add it to my work" keeps the fresh server warning readable (not overwritten, no reload over it)', { skip }, async t => {
+  const { page, saved, isSavePost } = await openEditor(t, {
+    seed: seedWithGate({ name: 'Two', base: 'crawler', hp: 20, sprite: 'bell_flayed', air: false, size: 1 }),
+    path: '/editor/home/?solo', ready: '#openShared',
+  });
+  const shared = {
+    version: 1,
+    rooms: { B9: { name: 'Friend Annex', rects: [[0, 10, 1, 1]], map: buildTemplate('hub', { w: 1, h: 1, doors: [{ side: 'R', wall: 29, a: 12, b: 15, deep: true }] }), params: {} } },
+    overrides: {}, doors: [['A1', 'B9', {}]], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {},
+  };
+  const respP = page.waitForResponse(isSavePost, { timeout: HTTP_TIMEOUT_MS });
+  const chooserP = page.waitForEvent('filechooser', { timeout: HTTP_TIMEOUT_MS });
+  await page.locator('#openShared').click();
+  const chooser = await chooserP;
+  await chooser.setFiles({ name: 'friend.jump-map.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(shared)) });
+  await page.locator('.share-preview button', { hasText: 'Add it to my work' }).click();
+  const resp = await respP;
+  const body = await resp.json().catch(() => ({}));
+  assert.equal(body.ok, true, `the add save lands: ${JSON.stringify(body.errors || [])}`);
+  assert.ok((body.warnings || []).some(w => /does not seal/.test(w)), `the save carried the gate warning: ${JSON.stringify(body.warnings || [])}`);
+  assert.ok(saved().rooms?.B9, 'B9 landed in the saved work');
+  // The page must not reload over the unread warning: still open past the old
+  // 1.5 s reload point (checked first, so a reload-over-warning fails fast).
+  await page.waitForTimeout(2500);
+  assert.equal(await page.locator('.share-preview[open]').count(), 1, 'no reload over the unread warning');
+  // The warning is readable in the dialog itself (persistent), and in the toast too —
+  // the success toast must not overwrite it in the same tick (V9-COV-3).
+  assert.match(await page.locator('.share-preview .msg').innerText(), /does not seal/, 'the dialog lists the fresh server warning');
+  const toastText = await page.evaluate(() => document.querySelector('#toast')?.textContent || '');
+  assert.match(toastText, /does not seal/, `the toast carries the warning, not just “Added…”: ${toastText}`);
+});
 
 test('V8-persistence-2: Rooms Ctrl+S inside the auto-save debounce sends once and never overlaps', { skip }, async t => {
   const { page, saved, isSavePost } = await openEditor(t, {

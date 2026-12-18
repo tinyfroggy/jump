@@ -228,7 +228,7 @@ function soundRow({ kind, label, roomId, def, fallbackId, fallbackLabel, options
   const play = h('button', { class: 'sound-play', title: `Hear the first ${PREVIEW_SEC} seconds`, 'aria-label': `Play ${label}` }, '▶ Play');
   const stop = h('button', { class: 'sound-stop', title: 'Stop', 'aria-label': `Stop ${label}`, disabled: true, onclick: () => stopSoundPreview() }, '■ Stop');
   const now = h('div', { class: 'hint sound-now' }, fallbackLabel);
-  const sel = h('select', { class: 'sound-select', title: label, onchange: e => {
+  const sel = h('select', { class: 'sound-select', title: label, 'aria-label': label, onchange: e => {
     if (onBeforeChange) onBeforeChange(); // the Room editor begins its undo step before the change
     if (kind === 'music') def.music = e.target.value || undefined;
     else def.ambience = e.target.value || undefined;
