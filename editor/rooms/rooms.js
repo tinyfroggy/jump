@@ -23,7 +23,7 @@ import { wallBetween, moveRoom, whyNotHere, shiftedRects, deleteRoomData, delete
 import { duplicateRoomData, nextRoomId } from './room-duplicate.js';
 import { setOverrideMap, roomDataSnapshot, roomContentDirty } from './room-edits.js';
 import { COLLAPSED_GROUPS_KEY, brushFootprint, filterBrushGroups, glyphSpriteName, parseCollapsedGroups, serializeCollapsedGroups, shortBrushLabel } from './brush-palette.js';
-import { createRoomHistory, restoreDoorsStep, draftAdoptable, scrubRoomRefs, scrubDoors } from './undo-logic.js';
+import { createRoomHistory, restoreDoorsStep, draftAdoptable, scrubRoomRefs, scrubDoors, scrubSceneryRefs } from './undo-logic.js';
 import { syncFoeParams, foeParamOk } from '../shared/foe-core.js';
 import { resizeRoom, resizeWhy, resizeImpact, outsideScenery } from './room-resize.js';
 import { preserveTemplateObligations } from './room-templates.js';
@@ -51,6 +51,7 @@ let data = EMPTY();
 let SPR = {};
 let saver = null; // this editor's saves, merged with other editors' (sectionSaver, R-ROOMDATA-4)
 const savedNew = new Set(); // new rooms already in the generated maps (saved)
+const deletedCustomIds = new Set(); // custom ids deleted/renamed away this session: layout.js merges them into RECTS at import, so without this tombstone a deleted room reappears under "Shipped rooms" until reload (V2-ROOMS-6)
 let cur = null;             // { id, isNew, grid: [[ch]], w, h, cells, hist, redo }
 const open = {};            // per-room editing state, kept while switching rooms
 let dirty = false;
@@ -67,7 +68,7 @@ let doorDrag = null, doorSel = -1, doorGhostAdd = null, doorHits = []; // dragga
 let editSeq = 0, doorSelStamp = 0; // whose selection came last: a door click or a tile selection (RUX-11)
 
 const isNewId = id => !!data.rooms[id];
-const shippedIds = () => Object.keys(RECTS).filter(id => !data.rooms[id] && !savedNew.has(id));
+const shippedIds = () => Object.keys(RECTS).filter(id => !data.rooms[id] && !savedNew.has(id) && !deletedCustomIds.has(id));
 const allIds = () => [...shippedIds(), ...Object.keys(data.rooms)];
 // Maps: the game's own (The Unending Works, 'main') and the separate maps made here. A room of a
 // separate map has rooms[id].world; its start room (start: true) holds the map's name and the P
@@ -511,9 +512,10 @@ function applyRoomParts(id, parts, changed, fromParts) {
   // Defence in depth (V1-ROOMS-UNDO-1): a restore must never re-create a reference to a
   // room that no longer exists under that name (deleted or renamed since the step) — such
   // a door/arrival is invisible in the panel yet blocks every save.
-  const existsRoom = rid => !!rid && (!!RECTS[rid] || !!data.rooms[rid] || savedNew.has(rid));
+  const existsRoom = rid => !!rid && (!!data.rooms[rid] || savedNew.has(rid) || (!!RECTS[rid] && !deletedCustomIds.has(rid)));
   if (has('doors')) data.doors = scrubDoors(data.doors, existsRoom);
   if (has('room')) { const rec = data.rooms[id] || data.overrides[id]; if (rec) scrubRoomRefs(rec, existsRoom); }
+  if (has('sc')) { const sc = data.scenery[id]; if (sc) scrubSceneryRefs(sc, existsRoom); }
 }
 const roomHist = createRoomHistory({
   capture: captureRoomParts, apply: applyRoomParts, cap: UNDO_CAP,
@@ -818,6 +820,7 @@ function endDoorDrag() {
   draw();
 }
 cv.addEventListener('pointerdown', e => {
+  if (!cur) return; // before boot / during the save reload: no room is open yet (V2-ROOMS-7)
   cv.setPointerCapture(e.pointerId);
   const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
   if (e.button === 1 || spaceDown || (e.button === 0 && tool === 'pan' && mode === 'tiles')) { drag = { pan: true, mx, my, vx: view.x, vy: view.y }; return; }
@@ -862,6 +865,7 @@ cv.addEventListener('pointerdown', e => {
   draw();
 });
 cv.addEventListener('pointermove', e => {
+  if (!cur) return; // before boot / during the save reload: no room is open yet (V2-ROOMS-7)
   const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
   hover = toTile(mx, my);
   if (mode === 'art') { artMove(e, mx, my); return; }
@@ -899,6 +903,7 @@ cv.addEventListener('pointermove', e => {
   draw();
 });
 cv.addEventListener('pointerup', () => {
+  if (!cur) return; // before boot / during the save reload: no room is open yet (V2-ROOMS-7)
   if (drag && drag.edgeResize) {
     const ez = drag.edgeResize; drag = null; cv.style.cursor = '';
     applyResize(cur.id, ez.newW, ez.newH);
@@ -919,6 +924,7 @@ cv.addEventListener('pointerup', () => {
   drag = null; draw();
 });
 cv.addEventListener('pointercancel', () => {
+  if (!cur) return; // before boot / during the save reload: no room is open yet (V2-ROOMS-7)
   if (doorDrag) { endDoorDrag(); return; }
   if (drag && !drag.pan && mode === 'tiles') { cancelCanvasDrag(); return; }
   if (drag && drag.art) { roomHist.abort(); drag = null; renderArt(); draw(); return; }
@@ -935,6 +941,7 @@ function zoomBy(f, mx, my) {
   cur.view = { ...view }; draw();
 }
 cv.addEventListener('wheel', e => {
+  if (!cur) return; // before boot / during the save reload: no room is open yet (V2-ROOMS-7)
   e.preventDefault();
   const r = cv.getBoundingClientRect(), dy = Math.max(-120, Math.min(120, e.deltaMode ? e.deltaY * 40 : e.deltaY));
   zoomBy(Math.exp(-dy * 0.0012), e.clientX - r.left, e.clientY - r.top);
@@ -1925,7 +1932,7 @@ function deleteMap(world) {
   // The one deletion path (deleteRoomData per room), so entries, likes and lifts naming
   // these rooms are cleaned up too instead of failing every later save (RDA-9).
   deleteRoomsData(data, ids);
-  for (const id of ids) { delete open[id]; savedNew.delete(id); roomHist.forget(id); capNotified.delete(id); }
+  for (const id of ids) { delete open[id]; savedNew.delete(id); deletedCustomIds.add(id); roomHist.forget(id); capNotified.delete(id); }
   const clearedRefs = [...new Set(ids.flatMap(id => roomHist.forgetReferencing(id)))];
   setDirty(true);
   if (clearedRefs.length) toast(`Undo history was also cleared in ${clearedRefs.join(', ')} so the deleted rooms cannot come back through it.`, 6500);
@@ -1960,6 +1967,7 @@ function renameRoomDialog(id) {
     // (V1-ROOMS-UNDO-1). The restore-time scrub in applyRoomParts is the second guard.
     roomHist.rename(id, target);
     capNotified.delete(id);
+    deletedCustomIds.add(id); // the old id must not linger as a "shipped" room (V2-ROOMS-6)
     const cleared = roomHist.forgetReferencing(id, target);
     // Rekey this room's open editing state (grid, undo history) under the new id.
     if (open[id]) { open[target] = open[id]; open[target].id = target; delete open[id]; }
@@ -2024,6 +2032,7 @@ function deleteRoom(id) {
   roomHist.forget(id);
   capNotified.delete(id);
   savedNew.delete(id);
+  deletedCustomIds.add(id);
   const clearedRefs = roomHist.forgetReferencing(id);
   setDirty(true);
   const m = editorMaps().find(x => x.id === w);
@@ -2191,6 +2200,7 @@ function replaceWork(d) {
   const n = k => Object.keys(d[k] || {}).length;
   if (!confirm(`Replace your rooms, room edits, doors and art layers with the file's?\n\nThe file has ${n('rooms')} new rooms, ${n('overrides')} changed rooms, ${(d.doors || []).length} doors and art layers in ${n('scenery')} rooms. Anything of yours in those sections that is not in the file will be removed (the autosave then saves this). Drawings, enemies and blocks are imported in the Art editor.`)) return;
   etrack('import', { how: 'replace' });
+  for (const id of Object.keys(data.rooms)) deletedCustomIds.add(id); // replaced-away customs must not linger as "shipped"
   data.rooms = d.rooms || {}; data.overrides = d.overrides || {}; data.doors = d.doors || []; data.scenery = d.scenery || {};
   for (const k of Object.keys(open)) delete open[k];
   roomHist.clear();

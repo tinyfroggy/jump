@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createRoomHistory, scopedDoorRestore, restoreDoorsStep, diffParts, encodePart, draftAdoptable, scrubRoomRefs, scrubDoors } from '../../editor/rooms/undo-logic.js';
+import { createRoomHistory, scopedDoorRestore, restoreDoorsStep, diffParts, encodePart, draftAdoptable, scrubRoomRefs, scrubDoors, scrubSceneryRefs } from '../../editor/rooms/undo-logic.js';
 
 const roomsSrc = () => readFileSync(new URL('../../editor/rooms/rooms.js', import.meta.url), 'utf8');
 
@@ -232,6 +232,36 @@ test('V1-ROOMS-UNDO-1: scrubRoomRefs/scrubDoors drop references to rooms that no
   scrubRoomRefs(rec, exists);
   assert.deepEqual(rec, { entries: { A: [1, 2] }, name: 'x' });
   assert.deepEqual(scrubDoors([['A', 'B', {}], ['A', 'GONE', {}], ['GONE', 'B', {}]], exists), [['A', 'B', {}]]);
+});
+
+test('V2-ROOMS-3: forgetReferencing also catches scenery-only references (likeWall)', () => {
+  const w = makeWorld();
+  // C borrows A's wall in its scenery, then moves a picture: the step's sc part names A.
+  w.data.rooms.C = { name: 'Gamma', rects: [[2, 0, 1, 1]], map: ['....', '....'], params: { S: [''] }, traps: [] };
+  w.grids.C = w.data.rooms.C.map.map(l => [...l]);
+  w.data.scenery.C = { items: [{ art: 'lamp', x: 1, y: 2 }], tiles: {}, likeWall: 'A' };
+  w.hist.begin('C', 'move picture'); w.data.scenery.C.items[0].x = 9; assert.equal(w.hist.commit(), true);
+  const cleared = w.hist.forgetReferencing('A');
+  assert.ok(cleared.includes('C'), 'scenery-only reference clears the partner history');
+  assert.equal(w.hist.undo('C'), null);
+});
+
+test('V2-ROOMS-3: scrubSceneryRefs drops a borrowed wall naming a gone room', () => {
+  const sc = { likeWall: 'GONE', items: [] };
+  scrubSceneryRefs(sc, id => id === 'A');
+  assert.deepEqual(sc, { items: [] });
+  const kept = { likeWall: 'A', items: [] };
+  scrubSceneryRefs(kept, id => id === 'A');
+  assert.equal(kept.likeWall, 'A');
+});
+
+test('V2-ROOMS-6/7 wiring: deleted customs are tombstoned out of shippedIds; canvas handlers guard !cur', () => {
+  const src = roomsSrc();
+  assert.match(src, /const deletedCustomIds = new Set\(\)/, 'session tombstone set for deleted custom rooms');
+  assert.match(src, /!deletedCustomIds\.has\(id\)/, 'shippedIds excludes tombstoned ids');
+  assert.match(src, /deletedCustomIds\.add\(id\)/, 'delete/rename tombstone the old id');
+  const guards = src.match(/if \(!cur\) return; \/\/ before boot/g) || [];
+  assert.ok(guards.length >= 5, `pointer handlers guard !cur (found ${guards.length})`);
 });
 
 test('wave5 wiring: resize syncs the open grid before committing; footer refreshes on begin; delete/rename forget references', () => {
