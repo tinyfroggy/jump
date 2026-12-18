@@ -195,18 +195,41 @@ function arenaBosses(world, bosses) {
   const doors = (world.works.info.doors || []).map(d => doorway(level, d));
   const ways = doors.filter(w => w.cells.some(i => seen[i]));
   const gates = gateBlocks(level);
-  // The arena side of a gate for a boss placed with its centre inside the gate block (home
-  // side 0): the side away from the nearest door, the way in this gate guards. Fixed per gate
+  // The arena side of a gate: the side away from the way in this gate guards. Fixed per gate
   // (not per reachable way, or a second door beyond the arena would argue the arena is behind
-  // the hero and the gates would never shut).
-  const arenaOf = g => {
+  // the hero and the gates would never shut). A door in from the direction the gate is crossed
+  // (L/R for an upright gate, T/B for a flat one) is that way in — the gate plugs the corridor
+  // from it, wherever along its wall it sits — so the arena is away from the nearest such door.
+  // That side wins even over where the boss was placed: a boss painted between that door and
+  // the gate (in the vestibule) must not redefine the vestibule as its arena, or the gates
+  // shut in front of the entering hero, sealing the empty arena away (V9-coverage-2). When the
+  // room has no such door, the gate guards a pocket beside the main room (a ceiling door
+  // beside an upright gate, a side door below a flat gate) and the nearest door overall may
+  // lie in the arena itself: taking the side away from it flipped the arena to the pocket, so
+  // the gates never shut (V9-content-1). Then a placed boss's side defines the arena, and for
+  // a boss placed with its centre inside the gate block (home side 0) the gate's larger side
+  // does.
+  const nearest = (g, list) => {
     let best = null, bestD = Infinity;
-    for (const w of doors) {
+    for (const w of list) {
       const m = w[g.axis], d = m < g.lo ? g.lo - m : m > g.hi ? m - g.hi : 0;
       if (d < bestD) { bestD = d; best = w; }
     }
-    const s = best ? sideOf(g, best) : 0;
-    return s ? -s : wholly(g, p);
+    return best;
+  };
+  const axialArena = g => {
+    const axial = doors.filter(w => g.axis === 'x' ? (w.side === 'L' || w.side === 'R') : (w.side === 'T' || w.side === 'B'));
+    if (!axial.length) return 0;
+    const s = sideOf(g, nearest(g, axial));
+    return s ? -s : 0;
+  };
+  const arenaOf = g => {
+    const a = axialArena(g);
+    if (a) return a;
+    const [minus, plus] = sideCounts(level, g);
+    if (minus !== plus) return minus > plus ? -1 : 1;
+    const near = nearest(g, doors), s = near ? sideOf(g, near) : 0;
+    return s || wholly(g, p);
   };
   return here.filter(boss => {
     const home = { x: boss.spawnX, y: boss.spawnY, w: boss.w, h: boss.h };
@@ -222,7 +245,7 @@ function arenaBosses(world, bosses) {
       // too: it is on the hero's side of every gate here.
       if (bossSide && heroSide && bossSide !== heroSide) return false;
       if (!ways.length) return true;
-      const arena = homeSide || arenaOf(g);
+      const arena = axialArena(g) || homeSide || arenaOf(g);
       return ways.every(w => !arena || sideOf(g, w) * arena >= 0 || heroSide === arena); // the whole body, not just past halfway
     });
   });
@@ -236,7 +259,7 @@ function doorway(level, d) {
     if (c >= 0 && r >= 0 && c < level.cols && r < level.rows) cells.push(r * level.cols + c);
   }
   const mid = (d.a + d.b + 1) / 2, wall = d.wall + 0.5;
-  return { cells, x: (across ? wall : mid) * TILE, y: (across ? mid : wall) * TILE, w: 0, h: 0 };
+  return { cells, side: d.side, x: (across ? wall : mid) * TILE, y: (across ? mid : wall) * TILE, w: 0, h: 0 };
 }
 
 // Each run of touching gate tiles as one block: upright (crossed left to right) or flat (crossed
@@ -260,6 +283,21 @@ function gateBlocks(level) {
     blocks.push(upright ? { cells, axis: 'x', size: 'w', lo: c0 * TILE, hi: (c1 + 1) * TILE } : { cells, axis: 'y', size: 'h', lo: r0 * TILE, hi: (r1 + 1) * TILE });
   }
   return blocks;
+}
+
+// Open tiles on each side of a gate block, by tile middles on the gate axis (the walk's
+// notion of open: crumbling blocks count, gate tiles never do).
+function sideCounts(level, g) {
+  const { cols, rows } = level;
+  const open = i => level.kind[i] !== T.GATE && (!level.solid[i] || level.kind[i] === T.CRUMBLE);
+  let minus = 0, plus = 0;
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const i = r * cols + c;
+    if (!open(i)) continue;
+    const m = (g.axis === 'x' ? c : r) * TILE + TILE / 2;
+    if (m < g.lo) minus++; else if (m > g.hi) plus++;
+  }
+  return [minus, plus];
 }
 
 // -1 before the gate block, 1 past it, 0 within its thickness (by the box's middle).

@@ -207,7 +207,7 @@ checkAirBodies(R, errors);
 // Grounded foes with big bodies (the Bell Hound) need open air above their floor and a floor to stand on.
 checkGroundBodies(R, errors);
 // Grounded foes in rooms of your own must not be boxed into solid rock (painted into a floor row).
-checkFoeSpots(R, errors, warnings);
+checkFoeSpots(R, errors, warnings, TABLE);
 // Signs with no words in rooms of your own (the game leaves them out; V6-beginner-4).
 checkSigns(R, errors, warnings);
 // Side doors with no landing just inside (the hero falls past and cannot walk back
