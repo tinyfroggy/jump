@@ -15,6 +15,7 @@
 //              (done for you), never silently pre-ticked as if the user did them (BEG-8).
 // step: { id, label, hint, done, optional, auto?, fix }   fix: { brush } | { panel } | { play } | { save }
 import { GAME_ENEMIES, bossRoomAdvice } from '../shared/game-things.js';
+import { advertisedBrushKey } from '../shared/shortcut-table.js'; // honest paint keys (V4-BEG-3)
 
 const SOLID = new Set(['#', '=', '%', 'X', 'Y']);
 const count = (map, test) => (map || []).reduce((n, row) => n + [...String(row)].filter(test).length, 0);
@@ -63,10 +64,14 @@ export function levelChecklist({ map = [], doors = 0, boss = null, played = fals
   const foes = new Set([...Object.keys(GAME_ENEMIES), ...foeGlyphs]);
   const enemies = count(map, ch => foes.has(ch));
   const advice = bossRoomAdvice(boss, map);
+  // Paint-key words come from the shortcut table with YOUR foes in context (V4-BEG-3): a digit
+  // an own foe owns is never advertised for terrain.
+  const keyOr = (ch, word) => { const k = advertisedBrushKey(ch, { ownFoes: foeGlyphs }); return k && /^[A-Za-z0-9]$/.test(k) ? `${word} (${k})` : word; }; // V4-BEG-3: glyph-char keys (#, =) read as punctuation, not keys
+  const groundWords = `${keyOr('#', 'rock')} or ${keyOr('=', 'planks')}`;
   const doorDone = doors > 0, floorDone = standable(map) >= 8;
   const steps = [
     { id: 'door', label: 'Link it with a door', hint: doorDone && starter ? 'Already fine: when a new room is placed next to another room, a door to it is made for you. Change it any time under Doors.' : 'Under Doors: add a door to a room next to this one, or click a wall it shares with a neighbour.', done: doorDone, ...(doorDone && starter ? { auto: true } : {}), fix: { panel: 'doors' } },
-    { id: 'floor', label: 'Give it ground to stand on', hint: floorDone && starter ? 'Already fine: a new room starts with rock walls and a floor. Paint more ground (rock 1, planks 2) wherever you like.' : 'Paint rock (1) or planks (2) for the hero to walk and jump on.', done: floorDone, ...(floorDone && starter ? { auto: true } : {}), fix: { brush: '#' } },
+    { id: 'floor', label: 'Give it ground to stand on', hint: floorDone && starter ? `Already fine: a new room starts with rock walls and a floor. Paint more ground (${groundWords}) wherever you like.` : `Paint ${groundWords} for the hero to walk and jump on.`, done: floorDone, ...(floorDone && starter ? { auto: true } : {}), fix: { brush: '#' } },
     { id: 'enemy', label: 'Add something to fight', hint: 'Paint an enemy: the game\'s, or one of yours.', done: enemies > 0, fix: { brush: 'c' } },
     { id: 'danger', label: 'Add a danger', hint: 'Spikes (6) or molten slag (7) make the jumps count.', done: count(map, ch => '^v<>~'.includes(ch)) > 0, optional: true, fix: { brush: '^' } },
     { id: 'rest', label: 'Add a rest lamp', hint: 'A checkpoint that heals. Good before a hard part.', done: count(map, ch => ch === 'r') > 0, optional: true, fix: { brush: 'r' } },

@@ -596,3 +596,21 @@ test('V3-coverage-4: boot selection prefers the resumed draft glyph over a stale
   assert.equal(foeSelection({ hashGlyph: '9', draftGlyph: 'gone', glyphs: ['2', '3'] }), '2', 'unknown glyphs fall back to the first');
   assert.equal(foeSelection({ glyphs: [] }), null);
 });
+
+test('V4-BEG-3: the floor checklist step advertises only keys that resolve (own foes win their digits)', async () => {
+  const { levelChecklist } = await import('../../editor/rooms/level-checklist.js');
+  const empty = Array.from({ length: 17 }, () => '.'.repeat(30));
+  const withFoos = levelChecklist({ map: empty, foeGlyphs: ['1', '2'] }).find(x => x.id === 'floor');
+  assert.ok(!withFoos.hint.includes('(1)'), `rock digit not advertised while own foe 1 exists: ${withFoos.hint}`);
+  assert.ok(!withFoos.hint.includes('(2)'), `plank digit not advertised while own foe 2 exists: ${withFoos.hint}`);
+  const plain = levelChecklist({ map: empty, foeGlyphs: [] }).find(x => x.id === 'floor');
+  assert.match(plain.hint, /rock \(1\)/, 'without own foes on those digits, rock/planks advertise 1/2 as before');
+  assert.match(plain.hint, /planks \(2\)/);
+});
+
+test('V4-BEG-7: duplicateFoeNames groups shared names', async () => {
+  const { duplicateFoeNames } = await import('../../editor/shared/foe-core.js');
+  assert.deepEqual(duplicateFoeNames({ '1': { name: 'Cogling' }, '2': { name: ' cogling ' }, '3': { name: 'Other' }, '4': { name: '' } }),
+    [{ name: 'Cogling', glyphs: ['1', '2'] }]);
+  assert.deepEqual(duplicateFoeNames({ '1': { name: 'Solo' } }), []);
+});
