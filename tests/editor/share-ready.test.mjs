@@ -496,6 +496,7 @@ test('share-ready: what the door audit refuses in an editor room, the editor war
     ['a full-height gate past the doorway', fullGate, null],
     ['a short gate you can walk around', [...wall(8, 12, 12), ...wall(8, 13, 14, 'G')], /does not close off the door/],
     ['rock right behind the gate', [...fullGate, ...wall(9, 1, 14)], /stays blocked even with its gate open/],
+    ['a one-cell dead end behind the gate', [...fullGate, ...wall(9, 1, 11), ...wall(9, 13, 14), { c: 10, r: 12, ch: '#' }], /stays blocked even with its gate open/],
   ];
   for (const [what, tiles, warning] of cases) {
     const s = sandbox(world(tiles));
