@@ -19,6 +19,7 @@ import { CW, CH } from '../../js/works/world/layout.js';
 import { TRAP_RULES } from '../../js/works/world/traps.js';
 import { translatedForResize, itemVisibleInRoom, itemShownInGame, effectiveRepeat, itemScale, rawDepth, normalizeFit } from '../../js/works/view/layer-fit.js';
 import { wallBetween, worldOfRoomId } from './room-move.js';
+import { startAgain } from './door-drag.js';
 import { remapFoeParams } from '../shared/foe-core.js'; // V2-ROOMS-4: foe tunings remap by placement identity
 
 export const TILE = 16; // room pixels per tile (the editor's T)
@@ -338,10 +339,7 @@ export function resizeRoom(data, shipped, id, newW, newH, opts = {}) {
     const wall = wallBetween(rectsOf(d[0]), rectsOf(d[1]));
     if (!wall) { dropped.push(other); return false; }
     if (JSON.stringify(wall) !== before.get(d)) {
-      const o = d[2] || {}, keep = {};
-      if (o.size) keep.size = o.size;
-      if (o.shutter) keep.shutter = o.shutter;
-      d[2] = keep;
+      d[2] = startAgain(d[2], wall.orient);
     }
     kept.push(other);
     return true;
