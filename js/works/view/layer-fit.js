@@ -320,8 +320,82 @@ export function stampGridPlan(rects) {
   if (!(stepX >= bw) || !(stepY >= bh)) return null;
   return { x: rowStartX, y: rects[0].y, w: (cols - 1) * stepX + bw, h: (rows - 1) * stepY + bh, stepX, stepY, bw, bh, cols, rows };
 }
-// The item would vanish from the room entirely (its only rect, or every copy, is outside).
-export const itemOutsideRoom = (it, imgW, imgH, levelW, levelH) => !itemVisibleInRoom(it, imgW, imgH, levelW, levelH);
+// --- will the game ever show it? ---------------------------------------------------------------
+// Being inside the room is not enough: a picture with depth below 1 moves slower than the camera,
+// so near the ends of a wide or tall room no camera ever brings it on screen (and one above 1 can
+// pass by from just outside). The editor's list and canvas, the save check, "Bring in" and the
+// resize all ask this one question, judged with the player's parallax setting at its default.
+export const MIN_SHOWN_PX = 8; // half a tile (all of a smaller picture) must reach the screen
+
+// One axis: the screen position travels between its values at the two ends of the camera's run;
+// with a repeat spacing, any copy (k * step away) will do.
+function axisShown(p, step, size, span, view, d, minPx) {
+  const maxCam = Math.max(0, span - view), mid = maxCam / 2;
+  const a = Math.round(p - mid * (1 - d)), b = Math.round(p - maxCam * d - mid * (1 - d));
+  const need = Math.min(minPx, size, view);
+  const from = Math.min(a, b), to = Math.max(a, b), min = need - size, max = view - need;
+  if (!step) return from <= max && to >= min;
+  return Math.ceil((min - to) / step) <= Math.floor((max - from) / step);
+}
+
+// Does some camera position put at least minPx x minPx of the picture (or of a copy) on screen?
+// Room-fitting pictures always show: they fill what the middle camera sees.
+export function itemShownInGame(it, imgW, imgH, levelW, levelH, minPx = MIN_SHOWN_PX) {
+  const W = dim(levelW) || VIEW_W, H = dim(levelH) || VIEW_H;
+  const iw = dim(imgW), ih = dim(imgH);
+  if (!it || !iw || !ih) return false;
+  const fit = normalizeFit(it), s = itemScale(it);
+  if (fitsToRoom(fit)) return true;
+  const x = Number.isFinite(+it.x) ? +it.x : 0, y = Number.isFinite(+it.y) ? +it.y : 0;
+  const d = rawDepth(it);
+  return axisShown(x, effectiveRepeat(it.repeat), iw * s, W, VIEW_W, d, minPx)
+    && axisShown(y, effectiveRepeat(it.repeatY), ih * s, H, VIEW_H, d, minPx);
+}
+
+// Why a picture is as good as lost, or '' when the game shows it (or its size is unknown):
+// 'outside' (it is not in the room) or 'unseen' (in the room, but never on screen at its depth).
+export function itemLost(it, imgW, imgH, levelW, levelH) {
+  if (!it || !dim(imgW) || !dim(imgH) || itemShownInGame(it, imgW, imgH, levelW, levelH)) return '';
+  return itemShownInGame({ ...it, depth: 1 }, imgW, imgH, levelW, levelH) ? 'unseen' : 'outside';
+}
+export const itemOutsideRoom = (it, imgW, imgH, levelW, levelH) => itemLost(it, imgW, imgH, levelW, levelH) === 'outside';
+
+// The part of the room's picture coordinates that the screen passes over at this item's depth.
+export function seenRect(it, levelW, levelH) {
+  const W = dim(levelW) || VIEW_W, H = dim(levelH) || VIEW_H;
+  const d = rawDepth(it), mid = roomMid(W, H);
+  const axis = (m, view) => {
+    const a = m * (1 - d), b = m * (1 + d);
+    return [Math.min(a, b), Math.max(a, b) - Math.min(a, b) + view];
+  };
+  const [x, w] = axis(mid.x, VIEW_W), [y, h] = axis(mid.y, VIEW_H);
+  return { x, y, w, h };
+}
+
+// "Bring in" for a lost picture: the nearest spot where it is wholly inside the room and wholly
+// on screen at some camera (centred when it is too big for that at its depth). A repeating axis
+// that already shows is left alone; room-fitting pictures are never lost.
+export function broughtIn(it, imgW, imgH, levelW, levelH) {
+  const W = dim(levelW) || VIEW_W, H = dim(levelH) || VIEW_H;
+  const iw = dim(imgW), ih = dim(imgH);
+  const x = Number.isFinite(+it?.x) ? +it.x : 0, y = Number.isFinite(+it?.y) ? +it.y : 0;
+  if (!iw || !ih || fitsToRoom(normalizeFit(it))) return { x, y };
+  const s = itemScale(it), d = rawDepth(it);
+  const place = (v, step, size, span, view) => {
+    if (step && axisShown(v, step, size, span, view, d, MIN_SHOWN_PX)) return v;
+    const edge = Math.max(0, (span - view) / 2 * (1 - Math.abs(d)));
+    const lo = Math.ceil(edge), hi = Math.floor(span - size - edge);
+    const middle = Math.round((span - size) / 2);
+    if (lo > hi) return middle;
+    const near = Math.max(lo, Math.min(hi, v)), inward = near + Math.sign(middle - near);
+    // Screen rounding can leave a sliver of a picture 1px short at the very edge of the range.
+    return [near, inward].find(c => axisShown(c, 0, size, span, view, d, MIN_SHOWN_PX)) ?? middle;
+  };
+  return {
+    x: place(x, effectiveRepeat(it.repeat), iw * s, W, VIEW_W),
+    y: place(y, effectiveRepeat(it.repeatY), ih * s, H, VIEW_H),
+  };
+}
 
 // Is a scenery entry carrying nothing at all? (The editor's tidy step drops such entries
 // before saving.) A borrowed wall (likeWall) or custom sky colours are content on their own:
@@ -336,12 +410,12 @@ export function sceneryEntryEmpty(sc) {
 const isObjShallow = v => !!v && typeof v === 'object' && !Array.isArray(v);
 
 // Clamp an item's position so it can be dragged/typed/pasted back into view (BGL-8): a 'once'
-// picture may overhang by up to one picture-width (a backdrop bleeding off an edge stays
-// legal), a repeating picture's anchor is folded modulo its spacing into the room (the same
+// picture may overhang an edge as long as MIN_SHOWN_PX of it stays in the room (a backdrop
+// bleeding off an edge stays legal), a repeating picture's anchor is folded modulo its spacing into the room (the same
 // copies, starting inside), and a room-fitting picture's position is left alone. When the
 // spacing is wider than the room, a folded phase can still strand every copy outside (no
 // representative intersects the room): that axis then falls back to clamping into
-// [0, span-1] — not the overhang range — accepting the phase shift only in that stranded
+// the room — not the overhang range — accepting the phase shift only in that stranded
 // case, and making the clamp idempotent: a rescued anchor in [0, span) folds to itself
 // (stranded implies spacing > span), so re-clamping never teleports it (V3-BG-1).
 export function clampedPos(it, imgW, imgH, levelW, levelH) {
@@ -350,12 +424,12 @@ export function clampedPos(it, imgW, imgH, levelW, levelH) {
   const x = Number.isFinite(+it?.x) ? +it.x : 0, y = Number.isFinite(+it?.y) ? +it.y : 0;
   if (!iw || !ih || fitsToRoom(normalizeFit(it))) return { x, y };
   const s = itemScale(it), bw = iw * s, bh = ih * s;
-  const clamp1 = (v, span, size) => Math.max(-(size - 1), Math.min(span - 1, v));
   const place = (v, step, span, size) => {
-    if (!step) return clamp1(v, span, size);
+    const need = Math.min(MIN_SHOWN_PX, size), last = Math.floor(span - need);
+    if (!step) return Math.max(Math.ceil(need - size), Math.min(last, v));
     const f = ((v % step) + step) % step;
-    if (f < span || f - step + size > 0) return f; // a copy still intersects the room
-    return Math.max(0, Math.min(span - 1, v)); // stranded phase: fold-stable rescue (V3-BG-1)
+    if (f <= last || f - step + size >= need) return f; // a copy still shows in the room
+    return Math.max(0, Math.min(last, v)); // stranded phase: fold-stable rescue (V3-BG-1)
   };
   return {
     x: place(x, effectiveRepeat(it.repeat), W, bw),
