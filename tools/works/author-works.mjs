@@ -147,7 +147,7 @@ for (const d of doors) {
       if (d.deep) for (let s = 1; s <= Math.min(depth, 6); s++) g.set(c + dc * s, r + dr * s, '.');
       if (!d.deep && ROCKY.has(g.at(ic, ir))) errors.push(`${id}: rock behind door ${side}->${other} at ${ic},${ir}`);
     }
-    (TABLE[id] || (TABLE[id] = [])).push({ to: other, side, wall, a, b, shutter: d.shutter });
+    (TABLE[id] || (TABLE[id] = [])).push({ to: other, side, wall, a, b, shutter: d.shutter, deep: d.deep });
   }
 }
 // The density pass's extra foes (tools/works/foes-plan.mjs): each must land on open air.
