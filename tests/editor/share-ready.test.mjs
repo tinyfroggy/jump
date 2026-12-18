@@ -12,20 +12,37 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { RECTS, CW, CH } from '../../js/works/world/layout.js';
+import { MAPS } from '../../js/works/room-maps.js';
 import { customRoomIds } from '../../js/works/custom/custom.js';
-import { validateShareData } from '../../editor/shared/share.js';
+import { validateShareData, shareProblems, shareRefusal, unsealedGateErrors } from '../../editor/shared/share.js';
 import { unknownRoomFields } from '../../editor/shared/room-refs.js';
 import { bossGatesSealed, levelChecklist, hasPocket } from '../../editor/rooms/level-checklist.js';
 import { auditRoom } from '../../tools/works/door-audit.mjs';
 import { startServe } from '../support/serve-kit.mjs';
+import { legacyWork, LEGACY_WARNINGS } from '../support/legacy-work.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const EMPTY = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
 const REAL_ID = /^[ABC][0-9]{1,2}$/;
+const HTTP_TIMEOUT_MS = 60000;
+
+// A fetch-shaped loopback request with a finite limit (R-ART-10).
+const http = (port, path, { method = 'GET', headers = {}, body } = {}) => new Promise((res, rej) => {
+  const q = request({ host: '127.0.0.1', port, path, method, headers }, r => {
+    let text = '';
+    r.setEncoding('utf8');
+    r.on('data', d => { text += d; });
+    r.on('end', () => res({ status: r.statusCode, ok: r.statusCode < 300, text: async () => text, json: async () => JSON.parse(text) }));
+  });
+  q.setTimeout(HTTP_TIMEOUT_MS, () => q.destroy(new Error(`request timed out: ${path}`)));
+  q.on('error', rej);
+  q.end(body);
+});
 const shippedIds = () => Object.keys(RECTS).filter(id => REAL_ID.test(id) && !customRoomIds().includes(id));
 
 // A bordered room of w x h cells (rock shell, two-row floor) with the given tiles.
@@ -306,55 +323,16 @@ test('share-ready wave 3: an unsealed gate saves freely (work in progress) but s
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-// LEAD-2 legacy compatibility: a work file that loaded at origin/main (8011e21) —
-// before the campaign added its quality rules — still loads at server start with
-// every entry intact; the quality problems print as warnings, never "does not fit".
-test('share-ready LEAD-2: legacy work with every quality issue boots intact with warnings', async () => {
+// LEAD-2 legacy compatibility: a work file the game accepted before the editor's quality rules
+// existed (tests/support/legacy-work.mjs, checked against origin/main's author) still loads at
+// server start with every entry intact. The problems print as warnings, never "does not fit".
+// The same data saves in the editors, and is refused for sharing and by the strict author.
+test('share-ready LEAD-2: legacy work with every quality issue boots intact, saves with warnings, is not shared', async () => {
   const dataText = readFileSync(join(ROOT, 'js/works/custom-data.js'), 'utf8');
-  const legacy = JSON.parse(dataText.slice(dataText.indexOf('{', dataText.indexOf('export default')), dataText.lastIndexOf('}') + 1));
-  // Two adjacent free cells for the legacy rooms (never shipped, never held).
-  const cells = Object.values(RECTS).flat();
-  const overlaps = ([x, y, w, h]) => cells.some(([a, b, aw, bh]) => x < a + aw && a < x + w && y < b + bh && b < y + h);
-  let pair = null;
-  for (let y = 30; y < 60 && !pair; y++) for (let x = 30; x < 70; x++) {
-    if (!overlaps([x, y, 1, 1]) && !overlaps([x + 1, y, 1, 1])) { pair = [[x, y], [x + 1, y]]; break; }
-  }
-  assert.ok(pair, 'two adjacent free cells for the legacy rooms');
+  const base = JSON.parse(dataText.slice(dataText.indexOf('{', dataText.indexOf('export default')), dataText.lastIndexOf('}') + 1));
+  const { MAPS } = await import('../../js/works/room-maps.js');
   const [gateId, boxId] = freshIds(2);
-  const rockFill = [];
-  for (let r = 12; r <= 13; r++) for (let c = 1; c <= 9; c++) rockFill.push({ c, r, ch: '#' });
-  legacy.rooms = {
-    [gateId]: {
-      name: 'Gate Room', rects: [pair[0].concat(1, 1)],
-      map: roomMap(CW, CH, [{ c: 5, r: 14, ch: 'G' }]), params: {},
-    },
-    [boxId]: {
-      name: 'Box Room', rects: [pair[1].concat(1, 1)],
-      // The boxed foe sits clear of the door tunnel (which carves the floor row's
-      // first tiles inward from the wall).
-      map: roomMap(CW, CH, [{ c: 15, r: 15, ch: '2' }, ...rockFill]),
-      params: {}, foeParams: { 2: [{ hp: 9 }, { hp: 9 }] },
-    },
-  };
-  legacy.doors = [[boxId, gateId, {}]];
-  legacy.foes = {
-    ...(legacy.foes || {}),
-    2: { name: 'Big', base: 'crawler', hp: 500, sprite: 'bell_flayed' },
-    3: {
-      name: 'Bad Boss', base: 'charger', hp: 20, sprite: 'bell_flayed', boss: true,
-      fight: { phases: [{ from: 0.5, moves: [{ move: 'bogus' }] }] },
-    },
-  };
-  legacy.scenery = {
-    [boxId]: {
-      likeWall: 'Z9',
-      items: [
-        { art: 'bell_flayed', layer: 'back', x: 10, y: 10, fit: 'wallpaper', repeat: 0.5 },
-        { art: 'bell_flayed', layer: 'back', x: 99999, y: 10 },
-      ],
-      tiles: {},
-    },
-  };
+  const legacy = legacyWork(base, MAPS, [gateId, boxId]);
 
   const dir = mkdtempSync(join(tmpdir(), 'jump-legacy-boot-'));
   const work = mkdtempSync(join(tmpdir(), 'jump-legacy-work-'));
@@ -367,20 +345,115 @@ test('share-ready LEAD-2: legacy work with every quality issue boots intact with
     srv = started.srv;
     assert.ok(started.up, `server starts${started.log && started.log() ? `: ${started.log().slice(0, 300)}` : ''}`);
     const bootLog = started.log({ lines: 500 }) || '';
-    assert.match(bootLog, /Your editor work is back in/, 'legacy work loads at boot');
+    assert.match(bootLog, /Your editor work is back in/, `legacy work loads at boot: ${bootLog}`);
     assert.doesNotMatch(bootLog, /does not fit/, 'no does-not-fit rejection for quality issues');
-    for (const want of [/does not seal/, /boxed in by solid rock/, /health must be 1 to 99/, /tiles thick/, /likeWall 'Z9'/, /fit must be/, /outside the room/, /boss fight/, /foeParams/]) {
-      assert.match(bootLog, want, `boot prints the warning: ${want}`);
-    }
-    const servedData = await (await fetch(`http://127.0.0.1:${started.port}/js/works/custom-data.js`)).text();
-    assert.ok(servedData.includes('Gate Room') && servedData.includes('Box Room'), 'both legacy rooms survive boot');
-    assert.ok(/"hp":\s*500/.test(servedData), 'the over-cap enemy is kept as authored');
-    assert.ok(servedData.includes('Z9'), 'the unknown borrowed wall is kept as authored');
-    const servedMaps = await (await fetch(`http://127.0.0.1:${started.port}/js/works/room-maps.js`)).text();
+    for (const want of LEGACY_WARNINGS) assert.match(bootLog, want, `boot prints the warning: ${want}`);
+    const served = await (await http(started.port, '/js/works/custom-data.js')).text();
+    const kept = JSON.parse(served.slice(served.indexOf('{', served.indexOf('export default')), served.lastIndexOf('}') + 1));
+    for (const [section, value] of Object.entries(legacy)) assert.deepEqual(kept[section], value, `${section}: nothing dropped or changed`);
+    const servedMaps = await (await http(started.port, '/js/works/room-maps.js')).text();
     assert.ok(servedMaps.includes(gateId) && servedMaps.includes(boxId), 'both legacy rooms are built into the served maps');
+
+    // Saving it from an editor succeeds, with the warnings in the answer.
+    const post = body => http(started.port, '/__dev/custom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const saved = await (await post({ data: kept, check: false })).json();
+    assert.equal(saved.saved, true, `the save is accepted: ${(saved.errors || []).join(' | ')}`);
+    for (const want of LEGACY_WARNINGS) assert.ok(saved.warnings.some(w => want.test(w)), `the save answer carries: ${want}`);
+
+    // Sharing it is refused in the author's words, every rule, not only gates and boxed foes.
+    const fetcher = (path, init) => http(started.port, path, init);
+    const problems = await shareProblems(kept, { fetcher });
+    for (const want of LEGACY_WARNINGS) assert.ok(problems.some(w => want.test(w)), `sharing is refused for: ${want}`);
+    assert.match(shareRefusal(problems), /^Cannot share yet: .+\. \(and \d+ more: see Checks in the Room editor\) Fix that, then share again\.$/);
   } finally {
     if (srv) srv.kill();
     rmSync(dir, { recursive: true, force: true });
     rmSync(work, { recursive: true, force: true });
+  }
+  // `npm run check`'s author step and the merge tool refuse the same file.
+  const s = sandbox(legacy);
+  try {
+    const strict = s.exec(['tools/works/author-works.mjs', '--check', '--strict']);
+    assert.equal(strict.ok, false, 'strict mode refuses it');
+    for (const want of LEGACY_WARNINGS) assert.match(strict.out, want, `strict names: ${want}`);
+  } finally { s.done(); }
+});
+
+test('share-ready LEAD-2: without the dev server, sharing still refuses gates and boxed foes', async () => {
+  const [roomId] = freshIds(1);
+  const data = { ...EMPTY, rooms: { [roomId]: { name: 'Gate Room', rects: [[30, 30, 1, 1]], map: roomMap(CW, CH, [{ c: 5, r: 14, ch: 'G' }]), params: {} } } };
+  const down = async () => { throw new TypeError('fetch failed'); };
+  const problems = await shareProblems(data, { fetcher: down });
+  assert.equal(problems.length, 1, `one lone gate is one problem: ${problems.join(' | ')}`);
+  assert.match(problems[0], /does not seal/);
+  assert.deepEqual(await shareProblems(EMPTY, { fetcher: down }), [], 'nothing to refuse');
+});
+
+// A fight plan the game cannot run as written falls back to the boss's own behaviour: a warning
+// in the editor, refused by the strict author.
+test('share-ready LEAD-2: a broken boss fight plan warns in the editor and is refused when strict', () => {
+  const s = sandbox({ ...EMPTY, sprites: { cogling2: coglingSprite() }, foes: { 3: { name: 'Bad Boss', base: 'charger', hp: 20, sprite: 'cogling2', boss: true, fight: { phases: [{ from: 0.5, moves: [{ move: 'bogus' }] }] } } } });
+  try {
+    const built = s.exec(['tools/works/author-works.mjs', '--check']);
+    assert.ok(built.ok, built.out);
+    assert.match(built.out, /warning: enemy 3: boss fight/);
+    const strict = s.exec(['tools/works/author-works.mjs', '--check', '--strict']);
+    assert.equal(strict.ok, false);
+    assert.match(strict.out, /enemy 3: boss fight/);
+  } finally { s.done(); }
+});
+
+// The task a beginner meets: one Boss gate tile painted by itself. It saves with a warning;
+// rock directly past two opposite ends (above and below, or left and right) clears it in the
+// editor's checklist, the author, sharing and the door audit alike.
+test('share-ready: a single boss gate tile warns until rock closes it on both ends, either way', () => {
+  const [roomId] = freshIds(1);
+  const at = { c: 8, r: 8 };
+  const around = sides => [{ ...at, ch: 'G' }, ...sides.map(([dc, dr]) => ({ c: at.c + dc, r: at.r + dr, ch: '#' }))];
+  const up = [0, -1], down = [0, 1], left = [-1, 0], right = [1, 0];
+  const cases = [['open', [], false], ['rock above only', [up], false], ['rock left only', [left], false], ['above and left', [up, left], false],
+    ['above and below', [up, down], true], ['left and right', [left, right], true], ['all round', [up, down, left, right], true]];
+  for (const [what, sides, sealed] of cases) {
+    const map = roomMap(CW, CH, around(sides));
+    const data = { ...EMPTY, rooms: { [roomId]: { name: 'Gate', rects: [[30, 30, 1, 1]], map, params: {} } } };
+    assert.equal(bossGatesSealed(map), sealed, `${what}: checklist`);
+    assert.equal(unsealedGateErrors(data).length, sealed ? 0 : 1, `${what}: share rule`);
+    const audit = auditRoom(roomId, map, []);
+    assert.equal(audit.issues.length, sealed ? 0 : 1, `${what}: door audit ${JSON.stringify(audit.issues)}`);
+    const s = sandbox(data);
+    try {
+      const built = s.exec(['tools/works/author-works.mjs', '--check']);
+      assert.ok(built.ok, `${what}: saves:\n${built.out}`);
+      assert.equal((built.out.match(/does not seal/g) || []).length, sealed ? 0 : 1, `${what}: author warning\n${built.out}`);
+    } finally { s.done(); }
+  }
+});
+
+// A heart piece a person painted may lie in the open, but not sealed where nobody can ever
+// pick it up, and a repainted shipped room keeps its own hidden one. Both only warn while
+// editing; the strict author (npm run check, the merge tool) refuses them.
+test('share-ready: a sealed heart piece, or a shipped hidden one painted away, warns and is refused when strict', () => {
+  const [roomId] = freshIds(1);
+  const open = [{ c: 8, r: CH - 3, ch: 'o' }, { c: 3, r: CH - 3, ch: 'P' }];
+  const box = [...open, { c: 7, r: CH - 3, ch: '#' }, { c: 9, r: CH - 3, ch: '#' }, { c: 7, r: CH - 4, ch: '#' }, { c: 8, r: CH - 4, ch: '#' }, { c: 9, r: CH - 4, ch: '#' }];
+  const repainted = MAPS.A8.map(row => String(row).replace(/[0-9]/g, '.').replaceAll('o', '.'));
+  // A map of its own: its start room is where the player wakes.
+  const own = map => ({ rooms: { [roomId]: { name: 'Hearts', rects: [[1, 1, 1, 1]], world: 'hearts', worldName: 'Hearts', start: true, map, params: {} } } });
+  const cases = [
+    ['a sealed heart piece', own(roomMap(CW, CH, box)), new RegExp(`${roomId}: the heart piece at 8,${CH - 3} is sealed in stone`)],
+    ['an open heart piece', own(roomMap(CW, CH, open)), null],
+    ['a hidden heart painted away', { overrides: { A8: { map: repainted } } }, /A8: this room's hidden heart piece is gone or uncovered/],
+  ];
+  for (const [what, part, warning] of cases) {
+    const s = sandbox({ ...EMPTY, ...part });
+    try {
+      const built = s.exec(['tools/works/author-works.mjs', '--check']);
+      assert.ok(built.ok, `${what}: ${built.out}`);
+      const strict = s.exec(['tools/works/author-works.mjs', '--check', '--strict']);
+      if (!warning) { assert.doesNotMatch(built.out, /heart piece/, what); assert.ok(strict.ok, `${what}: ${strict.out}`); continue; }
+      assert.match(built.out, warning, what);
+      assert.equal(strict.ok, false, what);
+      assert.match(strict.out, warning, what);
+    } finally { s.done(); }
   }
 });

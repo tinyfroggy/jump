@@ -43,7 +43,7 @@ import { TOOL_KEYS, resolveTilesKey, advertisedBrushKey } from '../shared/shortc
 import { confirmAction, promptAction } from '../shared/confirm-dialog.js'; // shared custom dialogs (V2-coverage-4)
 import { rememberRecent } from '../shared/recent.js';
 import { maybeStartTour, startTour } from './tour.js';
-import { downloadShareFile, parseShareFile, roomReplacementErrors } from '../shared/share.js';
+import { downloadShareFile, parseShareFile, roomReplacementErrors, shareProblems, shareRefusal } from '../shared/share.js';
 import { initPlayData, drawPlayData, togglePlayData, mapTintForRoom, refreshPlayData } from './play-data.js';
 import { levelChecklist, checklistProgress } from './level-checklist.js';
 import { GAME_BOSSES, GAME_BOSS_INFO, bossLabel, bossRoomAdvice, GAME_TRAPS, TRAP_KINDS, trapTemplate, SHIPPED_TRAPS, NEW_ROOM_PIECES, PIECE_CHOICES, PIECE_SETTING, syncPieceParams } from '../shared/game-things.js';
@@ -2136,12 +2136,17 @@ async function revert(id) {
 const mine = () => { tidyScenery(); return { rooms: data.rooms, overrides: data.overrides, doors: data.doors, scenery: data.scenery }; };
 function showResult(r, okText) {
   const box = $('#msg');
-  if (r.ok) { box.replaceChildren(h('span', { class: 'ok' }, okText)); return; }
-  box.replaceChildren(...(r.errors || ['failed']).slice(0, 40).map(line => {
+  const row = (cls, text, line) => {
     const m = /^([ABC]\d{1,2}):.* at (\d+),(\d+)/.exec(line);
-    return h('div', { class: 'err', title: m ? 'Show it' : '', onclick: () => { if (!m) return; openRoom(m[1]); focusTile(+m[2], +m[3]); } }, line);
-  }));
+    return h('div', { class: cls, title: m ? 'Show it' : '', onclick: () => { if (!m) return; openRoom(m[1]); focusTile(+m[2], +m[3]); } }, text);
+  };
+  // Warnings never refuse a save, but sharing refuses them: list them under a good result too.
+  const warnings = (r.warnings || []).slice(0, 40).map(line => row('warn', `Warning: ${line}`, line));
+  if (r.ok) { box.replaceChildren(h('span', { class: 'ok' }, okText), ...warnings); return; }
+  box.replaceChildren(...(r.errors || ['failed']).slice(0, 40).map(line => row('err', line, line)), ...warnings);
 }
+const warningCount = r => (r.warnings || []).length;
+const toFix = n => `${n} warning${n === 1 ? '' : 's'} to fix before you share it`;
 function focusTile(c, r) {
   const rr = $('#stage').getBoundingClientRect();
   view.zoom = Math.max(view.zoom, 2);
@@ -2155,7 +2160,7 @@ async function validate() {
   let r;
   try { r = await saveSections(sections, { check: true, base: saver ? saver.base : null }); } finally { saveCalls--; }
   if (liveChecks) liveChecks.applyResult(r, liveChecks.fingerprint(sections));
-  const okText = 'All checks passed. Save to put it in the game.';
+  const okText = warningCount(r) ? `It can be saved, with ${toFix(warningCount(r))}.` : 'All checks passed. Save to put it in the game.';
   showResult(r, okText);
   // The Checks panel is below the fold in a normal window: scroll its result into view and mirror
   // the outcome in a toast so clicking Validate always answers visibly (ROOMDATA-6).
@@ -2175,7 +2180,8 @@ async function save(isAuto) {
   try { r = await saveRoomsEditor(saver); } finally { saveCalls--; }
   if (liveChecks) liveChecks.applyResult(r, liveChecks.fingerprint(sections));
   etrack('save', { auto: !!isAuto, ok: !!r.ok, errors: (r.errors || []).length, first: r.ok ? undefined : String((r.errors || [])[0] || '').slice(0, 120) });
-  const okText = isAuto ? `Auto-saved into the game at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : 'Saved into the game.';
+  let okText = isAuto ? `Auto-saved into the game at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : 'Saved into the game.';
+  if (warningCount(r)) okText += ` It has ${toFix(warningCount(r))}:`;
   showResult(r, r.ok && r.conflictText ? `${okText}\n${r.conflictText}` : okText);
   if (r.ok) {
     if (r.conflictText) toast(r.conflictText, 9000);
@@ -3255,7 +3261,13 @@ async function boot() {
   initJumpGuides(draw); // Jump guide button (J) and legend; drawing happens in drawNow
   $('#play').onclick = playHere;
   $('#export').onclick = exportJson;
-  $('#share').onclick = async () => { const f = await downloadShareFile({ ...(await loadData()), ...mine() }, { download }); if (f) toast('Saved one file. Send it to a friend to add to their work.'); };
+  $('#share').onclick = async () => {
+    const full = { ...(await loadData()), ...mine() };
+    const problems = await shareProblems(full);
+    if (problems.length) { toast(shareRefusal(problems), 9000); return; }
+    const f = await downloadShareFile(full, { download });
+    if (f) toast('Saved one file. Send it to a friend to add to their work.');
+  };
   $('#import').onclick = importJson;
   $('#historyBtn').onclick = () => openHistory('Room editor', { getData: async () => ({ ...(await loadData()), ...mine() }) });
   $('#help').onclick = help;

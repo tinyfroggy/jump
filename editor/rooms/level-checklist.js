@@ -47,13 +47,14 @@ export function bossGatesSealed(map) {
     // A lone tile inside a longer horizontal run is that run, not a vertical gate.
     if (r1 === r && (at(c - 1, r) === 'G' || at(c + 1, r) === 'G')) continue;
     gates++;
-    if (!GATE_SOLID.has(at(c, r - 1)) || !GATE_SOLID.has(at(c, r1 + 1))) return false;
+    // A single tile is a gate in whichever direction rock closes it on both ends.
+    const lone = r1 === r && GATE_SOLID.has(at(c - 1, r)) && GATE_SOLID.has(at(c + 1, r));
+    if (!lone && (!GATE_SOLID.has(at(c, r - 1)) || !GATE_SOLID.has(at(c, r1 + 1)))) return false;
   }
   for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
     if (rows[r][c] !== 'G' || (c > 0 && rows[r][c - 1] === 'G')) continue;
     let c1 = c; while (c1 + 1 < W && rows[r][c1 + 1] === 'G') c1++;
-    // A lone tile inside a longer vertical run is that run, already judged above.
-    if (c1 === c && (at(c, r - 1) === 'G' || at(c, r + 1) === 'G')) continue;
+    if (c1 === c) continue; // part of a vertical run, or a single tile: judged above
     gates++;
     if (!GATE_SOLID.has(at(c - 1, r)) || !GATE_SOLID.has(at(c1 + 1, r))) return false;
   }

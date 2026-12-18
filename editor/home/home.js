@@ -5,7 +5,7 @@ import { $, h, toast, download, pickFile, loadData, serverUp, frameCanvas, lastR
 import { startIcons, icon } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { readRecent } from '../shared/recent.js';
-import { parseShareFile, downloadShareFile, qualityWarnings } from '../shared/share.js';
+import { parseShareFile, downloadShareFile, shareProblems, shareRefusal } from '../shared/share.js';
 import { planWorkAddition, saveWorkAddition } from '../shared/save-paths.js';
 import { conflictText } from '../shared/save-merge.js';
 import { openView, markBooted } from '../shared/embed.js'; // markBooted: Find presses (#shareWork…) wait for boot (BEG-1)
@@ -119,10 +119,9 @@ function renderPlaces() {
 
 async function shareMyWork() {
   // Sharing gate, not a save gate: quality problems (an unsealed boss gate, a foe
-  // boxed in rock) save freely while being painted, but a shared file carrying one
-  // is refused on import — refuse the export here in plain words instead.
-  const problems = qualityWarnings(await loadData());
-  if (problems.length) { toast(`Cannot share yet: ${problems[0]} Fix that in the Room editor, then share again.`); return; }
+  // boxed in rock) save freely while being painted, but are not shared.
+  const problems = await shareProblems(await loadData());
+  if (problems.length) { toast(shareRefusal(problems), 9000); return; }
   const file = await downloadShareFile(null, { loadData, download });
   if (file) { etrack('share', { rooms: file.header.roomCount }); toast('Saved one file. Send it to a friend to add to their work.'); }
 }

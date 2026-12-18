@@ -631,12 +631,14 @@ export function unsealedGateErrors(data) {
       if (rows[r][c] !== 'G' || (r > 0 && rows[r - 1][c] === 'G')) continue;
       let r1 = r; while (r1 + 1 < H && rows[r1 + 1][c] === 'G') r1++;
       if (r1 === r && (at(c - 1, r) === 'G' || at(c + 1, r) === 'G')) continue;
-      if (!SEAL.has(at(c, r - 1)) || !SEAL.has(at(c, r1 + 1))) unsealed(c, r);
+      // A single tile is a gate in whichever direction rock closes it on both ends.
+      const lone = r1 === r && SEAL.has(at(c - 1, r)) && SEAL.has(at(c + 1, r));
+      if (!lone && (!SEAL.has(at(c, r - 1)) || !SEAL.has(at(c, r1 + 1)))) unsealed(c, r);
     }
     for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
       if (rows[r][c] !== 'G' || (c > 0 && rows[r][c - 1] === 'G')) continue;
       let c1 = c; while (c1 + 1 < W && rows[r][c1 + 1] === 'G') c1++;
-      if (c1 === c && (at(c, r - 1) === 'G' || at(c, r + 1) === 'G')) continue;
+      if (c1 === c) continue; // part of a vertical run, or a single tile judged above
       if (!SEAL.has(at(c - 1, r)) || !SEAL.has(at(c1 + 1, r))) unsealed(c, r);
     }
   };
@@ -676,6 +678,28 @@ export function foeSpotErrors(data) {
 // building; sharing is where it is refused in plain words.
 export function qualityWarnings(data) {
   return [...unsealedGateErrors(data), ...foeSpotErrors(data)];
+}
+
+// What stops `data` being shared: everything the map author only warns about while you build
+// (gates, boxed foes, health over the limit, pictures outside their room…), in its own words.
+// The dev server runs the author over exactly this data and writes nothing (check: true);
+// without the server, the two rules above are what can be checked here.
+export async function shareProblems(data, { fetcher = globalThis.fetch } = {}) {
+  try {
+    const r = await fetcher('/__dev/custom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data, check: true }) });
+    if (r.status === 200 || r.status === 422) {
+      const result = await r.json();
+      const found = [...(result.ok ? [] : result.errors || []), ...(result.warnings || [])];
+      if (found.length) return found;
+    }
+  } catch { /* no dev server (or it stopped): the rules below still apply */ }
+  return qualityWarnings(data);
+}
+
+export function shareRefusal(problems) {
+  const first = String(problems[0]).replace(/\.?$/, '.');
+  const more = problems.length > 1 ? ` (and ${problems.length - 1} more: see Checks in the Room editor)` : '';
+  return `Cannot share yet: ${first}${more} Fix that, then share again.`;
 }
 
 // The Room editor's Replace takes only rooms/overrides/doors/scenery from a file (E7-6):

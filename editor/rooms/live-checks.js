@@ -117,6 +117,8 @@ export function createLiveChecks(opts = {}) {
       problems: [problemSummary(problems.length), 'is-bad', 'Click to list the problems.'],
       offline: ['Checks need the server', 'is-off', 'Start the dev server (node tools/serve.mjs), then edit or click Check now.'],
     };
+    // Only warnings (saving works; sharing waits for them): say so, not "problems" in red.
+    if (status === 'problems' && problems.every(p => p.warning)) table.problems = [`⚠ ${problems.length} warning${problems.length === 1 ? '' : 's'}`, 'is-wait', 'It saves as it is. Fix these before you share. Click to list them.'];
     const [text, cls, title] = table[status];
     chip.textContent = text;
     chip.className = `live-chip ${cls}`;
@@ -134,7 +136,8 @@ export function createLiveChecks(opts = {}) {
     if (opts.onProblemClick) opts.onProblemClick(p);
   };
   const renderPanel = () => {
-    panelTitle.textContent = problems.length ? `Problems (${problems.length})` : 'Problems';
+    const word = problems.length && problems.every(p => p.warning) ? 'Warnings' : 'Problems';
+    panelTitle.textContent = problems.length ? `${word} (${problems.length})` : word;
     list.replaceChildren();
     if (status === 'offline') list.append(el('div', 'live-note', 'Checks need the dev server: start it with node tools/serve.mjs, then click Check now.'));
     else if (status === 'clean') list.append(el('div', 'live-note live-ok', '✓ No problems. Everything passes the game\'s checks.'));

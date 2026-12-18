@@ -3,6 +3,7 @@
 // generated grid after the density pass and the Vessels (their doors are carved again on top, so an
 // editor can never block a door). Every problem is pushed to `errors` in the author tool's words.
 import { room } from './world.mjs';
+import { VESSELS } from './secrets.mjs';
 import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, FOE_BASES, FOE_GLYPH_POOL, foeHpCap, worldOf, WORLD_RE, MAIN_WORLD, GAME_BOSSES } from '../../js/works/custom/custom.js';
 import { RECTS, validRects, SOLID_TILE_SET } from '../../js/works/world/layout.js';
 import { roomSoundErrors } from '../../js/works/world/room-sound.js';
@@ -189,6 +190,53 @@ export function customDoors(R, errors) {
   return out;
 }
 
+// Heart pieces nobody can ever pick up: cut off from every door opening and the start P by stone
+// ('#') and anchor blocks ('A'). Everything else opens in the game (cracked and reinforced walls
+// break, gates and shutters open), so it does not count. A room with no way in at all (a copy still
+// waiting for its doors) is left alone.
+export function sealedHearts(map, doors) {
+  const rows = map.map(String), H = rows.length, W = H ? rows[0].length : 0;
+  const starts = [];
+  for (const d of doors || []) for (let k = d.a; k <= d.b; k++) starts.push(d.side === 'L' || d.side === 'R' ? [d.wall, k] : [k, d.wall]);
+  rows.forEach((l, r) => { const c = l.indexOf('P'); if (c >= 0) starts.push([c, r]); });
+  if (!starts.length) return [];
+  const seen = new Set();
+  while (starts.length) {
+    const [c, r] = starts.pop(), ch = c >= 0 && r >= 0 && c < W && r < H ? rows[r][c] : '#';
+    if (ch === '#' || ch === 'A' || seen.has(r * W + c)) continue;
+    seen.add(r * W + c);
+    starts.push([c + 1, r], [c - 1, r], [c, r + 1], [c, r - 1]);
+  }
+  const out = [];
+  rows.forEach((l, r) => [...l].forEach((ch, c) => { if (ch === 'o' && !seen.has(r * W + c)) out.push([c, r]); }));
+  return out;
+}
+
+// The hidden Vessels of one room: heart pieces shut in behind a cracked wall ('X') on their row.
+export function hiddenHearts(map) {
+  let n = 0;
+  for (const row of map.map(String)) for (let c = 0; c < row.length; c++) {
+    if (row[c] !== 'o') continue;
+    const side = d => { for (let k = 1; k < 5; k++) { const ch = row[c + d * k]; if (ch !== '.') return ch; } return '.'; };
+    const a = side(1), b = side(-1);
+    if ((a === 'X' || b === 'X') && a !== '.' && b !== '.') n++;
+  }
+  return n;
+}
+
+// Heart pieces in rooms the editors author (new rooms and repainted shipped rooms): warnings.
+export function checkHearts(R, table, warnings) {
+  const custom = customRoomIds(), repainted = Object.keys(isObj(CUSTOM.overrides) ? CUSTOM.overrides : {}).filter(id => R[id] && !custom.includes(id));
+  for (const id of [...custom, ...repainted]) {
+    if (!R[id]) continue;
+    for (const [c, r] of sealedHearts(R[id].lines(), table[id])) warnings.push(`${id}: the heart piece at ${c},${r} is sealed in stone, so nobody can ever pick it up — open a way to it (air, or a cracked wall)`);
+  }
+  for (const id of repainted) {
+    const listed = VESSELS.filter(v => v.room === id).length;
+    if (listed && hiddenHearts(R[id].lines()) < listed) warnings.push(`${id}: this room's hidden heart piece is gone or uncovered — keep a heart piece here, behind a cracked wall`);
+  }
+}
+
 // Repainted shipped rooms. Call after the density pass and stampVessels, before validation.
 export function applyOverrides(R, table, errors, warnings = errors) {
   if (!isObj(CUSTOM.overrides)) { errors.push('overrides: must be an object of repainted rooms'); return; }
@@ -218,7 +266,11 @@ export function applyOverrides(R, table, errors, warnings = errors) {
           while (SOLID_TILE_SET.has(g.at(c + dc * (depth + 1), r + dr * (depth + 1)))) depth++;
           rowsInfo.push({ k, depth, ic, ir });
           for (let s = 1; s <= Math.min(depth, 6); s++) g.set(c + dc * s, r + dr * s, '.');
-        } else if (SOLID_TILE_SET.has(g.at(ic, ir))) errors.push(`${id}: rock behind door ${t.side}->${t.to} at ${ic},${ir}`);
+        } else if (SOLID_TILE_SET.has(g.at(ic, ir))) {
+          // Reinforced rock and shutters can be broken or opened in the game, and a repaint
+          // with one behind a door saved before they counted as rock: warn, never refuse.
+          ('YH'.includes(g.at(ic, ir)) ? warnings : errors).push(`${id}: rock behind door ${t.side}->${t.to} at ${ic},${ir}`);
+        }
       }
       // Depth over 6 on some rows only pockets those rows when another row tunnels
       // through (a warning); when no row gets through, the door leads into rock with
@@ -286,12 +338,14 @@ export function checkArt(R, errors, warnings = errors) {
         if (rows[r][c] !== 'G' || (r > 0 && rows[r - 1][c] === 'G')) continue;
         let r1 = r; while (r1 + 1 < H && rows[r1 + 1][c] === 'G') r1++;
         if (r1 === r && (at(c - 1, r) === 'G' || at(c + 1, r) === 'G')) continue;
-        if (!SEAL.has(at(c, r - 1)) || !SEAL.has(at(c, r1 + 1))) unsealed(c, r);
+        // A single tile is a gate in whichever direction rock closes it on both ends.
+        const lone = r1 === r && SEAL.has(at(c - 1, r)) && SEAL.has(at(c + 1, r));
+        if (!lone && (!SEAL.has(at(c, r - 1)) || !SEAL.has(at(c, r1 + 1)))) unsealed(c, r);
       }
       for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
         if (rows[r][c] !== 'G' || (c > 0 && rows[r][c - 1] === 'G')) continue;
         let c1 = c; while (c1 + 1 < W && rows[r][c1 + 1] === 'G') c1++;
-        if (c1 === c && (at(c, r - 1) === 'G' || at(c, r + 1) === 'G')) continue;
+        if (c1 === c) continue; // part of a vertical run, or a single tile judged above
         if (!SEAL.has(at(c - 1, r)) || !SEAL.has(at(c1 + 1, r))) unsealed(c, r);
       }
     }
@@ -345,7 +399,10 @@ export function checkArt(R, errors, warnings = errors) {
       if (!Number.isFinite(it.x) || !Number.isFinite(it.y)) errors.push(`scenery ${id} #${i + 1}: needs a position`);
       // An item's own fps reaches the frame maths unchecked (E3-4: a string indexed frames[NaN]
       // and threw every frame); the other numeric settings are "must be a number" for the same reason.
-      for (const k of ['fps', 'scale', 'alpha', 'depth', 'repeat', 'repeatY'])
+      // The downward spacing was never checked before the game read anything unusable as
+      // "only once", so it stays a warning; `npm run check` and sharing still refuse it.
+      if (it.repeatY !== undefined && !Number.isFinite(it.repeatY)) warnings.push(`${where}: repeatY must be a number`);
+      for (const k of ['fps', 'scale', 'alpha', 'depth', 'repeat'])
         if (it[k] != null && !Number.isFinite(it[k])) errors.push(`${where}: ${k} must be a number`);
       // Repeat spacing has one floor everywhere (BGL-7: 0 = only once, otherwise 1..4096 px);
       // below 1 the editor and the game stamped at different spacings and tiny values flooded

@@ -14,7 +14,7 @@ import './rooms-c.mjs';
 import { ADDED } from './foes-added.mjs';
 import { stampVessels } from './secrets.mjs';
 import { worldOf, MAIN_WORLD } from '../../js/works/custom/custom.js';
-import { buildCustomRooms, customDoors, applyOverrides, checkArt, checkAirBodies, checkGroundBodies, checkFoeSpots } from './custom-apply.mjs';
+import { buildCustomRooms, customDoors, applyOverrides, checkArt, checkAirBodies, checkGroundBodies, checkFoeSpots, checkHearts } from './custom-apply.mjs';
 
 const CHECK = process.argv.includes('--check'); // validate only: do not write the module
 // --strict promotes quality warnings (unsealed gates, boxed foes, over-cap health,
@@ -155,7 +155,8 @@ for (const d of doors) {
       // door — not even the default placement — could ever pass.
       if (d.deep) rowsInfo.push({ k, depth, ic, ir });
       if (d.deep) for (let s = 1; s <= Math.min(depth, 6); s++) g.set(c + dc * s, r + dr * s, '.');
-      if (!d.deep && ROCKY.has(g.at(ic, ir))) errors.push(`${id}: rock behind door ${side}->${other} at ${ic},${ir}`);
+      // Reinforced rock and shutters break or open in the game, so they only warn (LEAD-2).
+      if (!d.deep && ROCKY.has(g.at(ic, ir))) ('YH'.includes(g.at(ic, ir)) ? warnings : errors).push(`${id}: rock behind door ${side}->${other} at ${ic},${ir}`);
     }
     // Depth over 6 on some rows only pockets those rows when another row tunnels
     // through (a warning); when no row gets through, the door leads into rock with
@@ -212,6 +213,7 @@ checkAirBodies(R, errors);
 checkGroundBodies(R, errors);
 // Grounded foes in rooms of your own must not be boxed into solid rock (painted into a floor row).
 checkFoeSpots(R, errors, warnings);
+checkHearts(R, TABLE, warnings);
 // Every non-rock tile on a cell rectangle's outer ring (not shared with another of the room's own
 // cells) must be part of a door: no accidental openings into rock or another room. Hazards seal the
 // edge like rock: slag and spikes fail the player on touch (back to the last foothold), and beyond

@@ -242,7 +242,7 @@ async function authorInCopy(text, check) {
         // succeeded, and the editors/save response show them — never a refusal.
         const outLines = String(stdout).split('\n');
         const warnings = outLines.filter(l => l.startsWith('warning: ')).map(l => l.slice('warning: '.length));
-        done({ ok: !err, out: outLines.filter(l => !l.startsWith('warning: ')).join('\n'), errors: cleanLines(stderr), warnings });
+        done({ ok: !err, out: outLines.filter(l => !l.startsWith('warning: ')).join('\n'), errors: cleanLines(stderr), ...(warnings.length ? { warnings } : {}) });
       });
     authorChildren.add(c);
   });

@@ -128,7 +128,16 @@ export function auditRoom(id, rawMap, doors) {
   }
   // A closed door fills its opening wall to wall: solid directly past both ends
   // of the run (above/below for a vertical run, left/right for a horizontal one).
+  // A single tile is one closer, sealed when rock closes it in either direction.
+  const at = (c, r) => (r < 0 || c < 0 || r >= map.length || c >= map[0].length ? '#' : map[r][c]);
+  const single = g => (g.vert ? g.r0 === g.r1 : g.c0 === g.c1);
   for (const g of runs) {
+    if (single(g)) {
+      const c = g.vert ? g.c : g.c0, r = g.vert ? g.r0 : g.r;
+      const tall = SOLID.has(at(c, r - 1)) && SOLID.has(at(c, r + 1)), wide = SOLID.has(at(c - 1, r)) && SOLID.has(at(c + 1, r));
+      if (g.vert ? wide && !tall : tall && !wide) continue; // closed the other way
+      if (!g.vert && !tall && !wide) continue; // reported once, on the vertical run
+    }
     const kind = g.ch === 'G' ? 'gate' : 'shutter';
     if (g.vert) {
       const above = g.r0 > 0 ? map[g.r0 - 1][g.c] : '#', below = g.r1 + 1 < map.length ? map[g.r1 + 1][g.c] : '#';
@@ -147,9 +156,9 @@ export function auditRoom(id, rawMap, doors) {
 
 // Every room in the game is audited, shipped or editor-made, on the main map or on a
 // separate map of your own: a boss gate that does not seal is the same defect in any
-// of them, so it cannot reach `npm run check` green (DEC-1 reversed in wave 2; the
-// editor flags the same rule before saving — the author gate refuses an unsealed
-// gate and the room checklist ticks it only when sealed).
+// of them, so it cannot reach `npm run check` green (DEC-1 reversed in wave 2). The
+// editor saves an unsealed gate as work in progress and warns about it (the author
+// tool's warning and the room checklist); sharing and the strict checks refuse it.
 export function auditAll(ids = Object.keys(MAPS)) {
   const rooms = [];
   for (const id of ids) {
