@@ -683,31 +683,87 @@ const pasteRoom = rows => {
     if (ch === 'c' && !pasted && g[r][c] === '#') return false;
     g[r][c] = ch;
   };
-  return { g, api: { isFoe: ch => ch === 'c' || ch === 'e', flies: ch => ch === 'e', solid, setTile }, rows: () => g.map(r => r.join('')) };
+  return { g, api: { isFoe: ch => ch === 'c' || ch === 'e', flies: ch => ch === 'e', solid, setTile, isGate: (c, r) => g[r]?.[c] === 'G' }, rows: () => g.map(r => r.join('')) };
 };
 const cellsAt = (piece, c0, r0) => piece.flatMap((row, r) => [...row].map((ch, c) => ({ c: c0 + c, r: r0 + r, ch, skin: null })));
 
 test('rooms-world: a pasted enemy is judged against the room the paste leaves, not what it covers (V5-RM-4)', () => {
   // Enemy and floor cut together, pasted one row lower: the enemy lands where floor was.
   const room = pasteRoom(['........', '........', '########', '########']);
-  assert.deepEqual(writePaste(cellsAt(['.c.', '###'], 1, 2), room.api), { walled: 0, refused: 0 });
+  assert.deepEqual(writePaste(cellsAt(['.c.', '###'], 1, 2), room.api), { walled: 0, refused: 0, gated: 0 });
   assert.deepEqual(room.rows(), ['........', '........', '#.c.####', '########']);
 
   // Two enemies side by side onto rock: each is room for the other.
   const two = pasteRoom(['######', '######']);
-  assert.deepEqual(writePaste(cellsAt(['.cc.'], 1, 0), two.api), { walled: 0, refused: 0 });
+  assert.deepEqual(writePaste(cellsAt(['.cc.'], 1, 0), two.api), { walled: 0, refused: 0, gated: 0 });
   assert.equal(two.rows()[0], '#.cc.#');
 });
 
 test('rooms-world: a pasted enemy walled in by rock is left out and counted (V5-RM-4)', () => {
   const room = pasteRoom(['########', '########']);
   const left = writePaste(cellsAt(['c'], 3, 0), room.api);
-  assert.deepEqual(left, { walled: 1, refused: 0 });
+  assert.deepEqual(left, { walled: 1, refused: 0, gated: 0 });
   assert.equal(room.rows()[0], '########', 'the rock stays');
   assert.match(pasteMessage('Cut piece', left), /1 enemy left out: rock on both sides/);
   // A flying one needs no floor room: it is taken.
-  assert.deepEqual(writePaste(cellsAt(['e'], 3, 0), room.api), { walled: 0, refused: 0 });
+  assert.deepEqual(writePaste(cellsAt(['e'], 3, 0), room.api), { walled: 0, refused: 0, gated: 0 });
   assert.equal(pasteMessage('Cut piece'), 'Pasted "Cut piece". Ctrl+Z undoes it in one step.');
+});
+
+// V7-rooms-2: pasting an enemy onto a boss-gate tile used to keep it there (painting refused it,
+// paste bypassed the refusal with {pasted:true}), and the gate could then never shut. The foe is
+// left out with a plain reason; the gate tile stays.
+test('rooms-world: a pasted enemy landing on a boss gate tile is left out (V7-rooms-2)', () => {
+  const room = pasteRoom(['........', '...G....', '........']);
+  const left = writePaste(cellsAt(['c'], 3, 1), room.api);
+  assert.deepEqual(left, { walled: 0, refused: 0, gated: 1 });
+  assert.equal(room.rows()[1], '...G....', 'the gate stays, the enemy is not pasted onto it');
+  assert.match(pasteMessage('Cut piece', left), /1 enemy left out: .*boss gate/);
+  // Beside the gate is fine: a pasted enemy one tile in pastes as before.
+  const beside = pasteRoom(['........', '...G....', '........']);
+  assert.deepEqual(writePaste(cellsAt(['c'], 4, 1), beside.api), { walled: 0, refused: 0, gated: 0 });
+  assert.equal(beside.rows()[1], '...Gc...');
+});
+
+// V7-content-2/V7-rooms-2 editor side: the room editor refuses a foe painted or pasted onto a
+// gate tile (painting had the refusal but called every rock tile by the floor's name).
+test('rooms-world: rooms.js refuses foes on gate tiles when painting and pasting (V7-rooms-2)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(join(ROOT, 'editor/rooms/rooms.js'), 'utf8');
+  assert.match(src, /isGate: \(c, r\) => cur\.grid\[r\] && cur\.grid\[r\]\[c\] === 'G'/, 'the paste api knows a gate tile');
+  assert.match(src, /That tile is a boss gate/, 'painting a foe onto a gate tile says so plainly');
+});
+
+// V7-content-2: a big foe painted beside a gate, its body overlapping the gate tile, is warned
+// about by name while editing (plain save succeeds), and strict/share refuse it until it moves.
+test('rooms-world: author warns about a foe whose body stands in a boss gate (V7-content-2)', () => {
+  const gateRoom = podCol => {
+    const extra = [];
+    for (let r = 1; r <= 14; r++) extra.push({ c: 3, r, ch: r <= 10 ? '#' : 'G' });
+    extra.push({ c: podCol, r: 14, ch: '9' });
+    return { name: 'Gate Pod Hall', rects: [[1, 11, 1, 1]], map: blank(1, 1, extra), params: {} };
+  };
+  const data = podCol => ({
+    ...EMPTY,
+    rooms: { A9: gateRoom(podCol) },
+    foes: { '9': { name: 'Big Pod', base: 'pod', hp: 20, size: 2, air: true, sprite: 'pic' } },
+    sprites: { pic: { palette: { a: '#ff0000' }, frames: [['aa']] } },
+  });
+  const bad = sandbox(data(4));
+  try {
+    const r = bad.author('--check');
+    assert.ok(r.ok, `a foe standing in a gate saves with a warning, never a refusal:\n${r.out}`);
+    assert.match(r.out, /warning: A9: Big Pod at 4,14 is standing in a boss gate/);
+    const strict = bad.author('--check', '--strict');
+    assert.equal(strict.ok, false, 'strict mode refuses a foe standing in a gate');
+    assert.match(strict.out, /A9: Big Pod at 4,14 is standing in a boss gate/);
+  } finally { bad.done(); }
+  const fine = sandbox(data(6));
+  try {
+    const r = fine.author('--check');
+    assert.ok(r.ok, `the same pod clear of the gate passes:\n${r.out}`);
+    assert.doesNotMatch(r.out, /standing in a boss gate/);
+  } finally { fine.done(); }
 });
 
 test('rooms-world: the gate hint says which way the rock goes (V5-RM-8)', async () => {

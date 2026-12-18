@@ -82,20 +82,52 @@ export function checkGroundBodies(R, errors) {
 // refused for it — `check.mjs`/share/merge refuse it in strict mode. Scoped to rooms the
 // editors author (new rooms and repainted shipped rooms): shipped rooms place their foes
 // on air by construction, and some shipped bosses straddle floor by design.
+// The six bases an editor foe can borrow, as [width, height] px (js/chapter/enemies.js; an
+// editor foe's body is its base times its size, js/works/foes/roles.js customFoeDef). Mirrored
+// in editor/shared/share.js foeSpotErrors, which judges share files the same way.
+const FOE_BASE_DIMS = { crawler: [12, 9], sentry: [10, 10], pod: [12, 12], charger: [16, 12], drifter: [10, 10], bulwark: [14, 17] };
+
+// Does an editor-made foe painted at (c, r) stand with its body in a boss gate tile? Its body
+// is centred on its tile (a grounded foe's bottom on the tile's bottom edge, an air foe centred
+// on the tile), so a size-2+ foe painted beside a gate overlaps the gate tile itself
+// (V7-content-2) — and a body in the gate can hold the gate open for a whole fight. Shipped
+// big foes overlapping a gate are already refused by checkGroundBodies/checkAirBodies above.
+function foeBodyInGate(g, c, r, def) {
+  const base = FOE_BASE_DIMS[def.base];
+  if (!base) return false;
+  const size = Math.max(1, Math.min(4, Math.round(def.size) || 1));
+  const bw = base[0] * size, bh = base[1] * size;
+  const x0 = c * TILE + TILE / 2 - bw / 2, x1 = x0 + bw;
+  const y1 = def.air ? r * TILE + TILE / 2 + bh / 2 : (r + 1) * TILE, y0 = y1 - bh;
+  const c0 = Math.floor(x0 / TILE), c1 = Math.floor((x1 - 1) / TILE);
+  const r0 = Math.floor(y0 / TILE), r1 = Math.floor((y1 - 1) / TILE);
+  for (let rr = r0; rr <= r1; rr++) for (let cc = c0; cc <= c1; cc++) {
+    if (cc >= 0 && rr >= 0 && cc < g.w && rr < g.h && g.at(cc, rr) === 'G') return true;
+  }
+  return false;
+}
+
 export function checkFoeSpots(R, errors, warnings = errors) {
   const ids = [...customRoomIds(), ...Object.keys(isObj(CUSTOM.overrides) ? CUSTOM.overrides : {}).filter(id => R[id] && !customRoomIds().includes(id))];
+  const ownFoes = new Map(customFoes().map(f => [f.glyph, f]));
   for (const id of ids) {
     const g = R[id];
     if (!g) continue;
     for (let r = 0; r < g.h; r++) for (let c = 0; c < g.w; c++) {
       const ch = g.at(c, r);
-      if (!FOE_OF[ch] || AIR_FOES.has(ch)) continue;
+      if (!FOE_OF[ch]) continue;
+      // Named as the editors name it, never by raw paint glyph (V5-coverage-6);
+      // an unnamed foe keeps its glyph, quoted.
+      const own = CUSTOM.foes && isObj(CUSTOM.foes[ch]) ? String(CUSTOM.foes[ch].name || '').trim() : '';
+      const label = own || FOE_NAMES[ch] || `'${ch}'`;
+      const def = ownFoes.get(ch);
+      if (def && foeBodyInGate(g, c, r, def)) {
+        warnings.push(`${id}: ${label} at ${c},${r} is standing in a boss gate (its body overlaps a gate tile) — paint it a tile away from the gate, on open air`);
+        continue;
+      }
+      if (AIR_FOES.has(ch)) continue;
       const solid = (x, y) => x >= 0 && y >= 0 && x < g.w && y < g.h && SOLID_TILE_SET.has(g.at(x, y));
       if (solid(c - 1, r) && solid(c + 1, r)) {
-        // Named as the editors name it, never by raw paint glyph (V5-coverage-6);
-        // an unnamed foe keeps its glyph, quoted.
-        const own = CUSTOM.foes && isObj(CUSTOM.foes[ch]) ? String(CUSTOM.foes[ch].name || '').trim() : '';
-        const label = own || FOE_NAMES[ch] || `'${ch}'`;
         warnings.push(`${id}: ${label} at ${c},${r} is boxed in by solid rock on both sides (it can never move) — paint it on open air with the floor under it`);
       }
     }

@@ -655,6 +655,25 @@ export function unsealedGateErrors(data) {
 // shipped glyphs are FOE_OF minus AIR_FOES in js/works/foes/glyphs.js (pinned by a
 // test there); a file's own foes are grounded unless their def says air.
 const GROUNDED_SHIPPED = new Set(['c', 'p', 'q', 'w', 'b', 'd', 'y', 'x', 'R', 'B']);
+// The six bases an editor foe can borrow, as [width, height] px (the game's own tables,
+// mirrored in tools/works/custom-apply.mjs foeBodyInGate, which warns the same way while
+// editing — V7-content-2: a big foe painted beside a gate stands with its body in the gate).
+const FOE_BASE_DIMS = { crawler: [12, 9], sentry: [10, 10], pod: [12, 12], charger: [16, 12], drifter: [10, 10], bulwark: [14, 17] };
+const foeBodyInGateTiles = (rows, W, H, c, r, def) => {
+  const base = FOE_BASE_DIMS[def.base];
+  if (!base) return false;
+  const size = Math.max(1, Math.min(4, Math.round(def.size) || 1));
+  const bw = base[0] * size, bh = base[1] * size;
+  const x0 = c * 16 + 8 - bw / 2, x1 = x0 + bw;
+  const air = def.air === true || (def.air == null && (def.base === 'sentry' || def.base === 'pod' || def.base === 'drifter'));
+  const y1 = air ? r * 16 + 8 + bh / 2 : (r + 1) * 16, y0 = y1 - bh;
+  const c0 = Math.floor(x0 / 16), c1 = Math.floor((x1 - 1) / 16);
+  const r0 = Math.floor(y0 / 16), r1 = Math.floor((y1 - 1) / 16);
+  for (let rr = r0; rr <= r1; rr++) for (let cc = c0; cc <= c1; cc++) {
+    if (cc >= 0 && rr >= 0 && cc < W && rr < H && rows[rr][cc] === 'G') return true;
+  }
+  return false;
+};
 export function foeSpotErrors(data) {
   const errors = [];
   if (!isObj(data)) return errors;
@@ -665,13 +684,18 @@ export function foeSpotErrors(data) {
     const solid = (c, r) => c >= 0 && r >= 0 && c < W && r < H && SOLID.has(rows[r][c]);
     for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
       const ch = rows[r][c];
-      const grounded = GROUNDED_SHIPPED.has(ch) || (isObj(data.foes) && isObj(data.foes[ch]) && data.foes[ch].air !== true);
+      const ownDef = isObj(data.foes) && isObj(data.foes[ch]) ? data.foes[ch] : null;
+      // Named as the editors name it (its own name, or the shipped foe's), never by
+      // raw paint glyph (V5-coverage-6); an unnamed foe keeps its glyph, quoted.
+      const own = ownDef ? String(ownDef.name || '').trim() : '';
+      const label = own || GAME_ENEMIES[ch]?.name || `'${ch}'`;
+      if (ownDef && foeBodyInGateTiles(rows, W, H, c, r, { ...ownDef, air: ownDef.air === true })) {
+        errors.push(`Room ${id}: ${label} at ${c},${r} is standing in a boss gate (its body overlaps a gate tile) — paint it a tile away from the gate, on open air.`);
+        continue;
+      }
+      const grounded = GROUNDED_SHIPPED.has(ch) || (ownDef && ownDef.air !== true);
       if (!grounded) continue;
       if (solid(c - 1, r) && solid(c + 1, r)) {
-        // Named as the editors name it (its own name, or the shipped foe's), never by
-        // raw paint glyph (V5-coverage-6); an unnamed foe keeps its glyph, quoted.
-        const own = isObj(data.foes) && isObj(data.foes[ch]) ? String(data.foes[ch].name || '').trim() : '';
-        const label = own || GAME_ENEMIES[ch]?.name || `'${ch}'`;
         errors.push(`Room ${id}: ${label} at ${c},${r} is boxed in by solid rock on both sides (it can never move) — paint it on open air with the floor under it.`);
       }
     }

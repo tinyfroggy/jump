@@ -171,7 +171,7 @@ export function createCopyPaste(api) {
     etrack('paste_piece', { w: pasting.piece.w, h: pasting.piece.h, cells: cells.length });
     pasting = null; pasteHover = null;
     renderPieces();
-    toast(pasteMessage(name, left), left.walled || left.refused ? 5500 : undefined);
+    toast(pasteMessage(name, left), left.walled || left.refused || left.gated ? 5500 : undefined);
     api.draw();
   }
 

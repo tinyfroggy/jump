@@ -371,6 +371,7 @@ const cp = createCopyPaste({
   stamp: () => ++editSeq,
   commit, setTile,
   isFoe: ch => !!data.foes[ch] || GLYPHS[ch]?.group === 'foe',
+  isGate: (c, r) => cur.grid[r] && cur.grid[r][c] === 'G',
   flies: ch => (data.foes[ch] ? data.foes[ch].air ?? isAirBase(data.foes[ch].base) : AIR_FOES.has(ch)),
   solid: (c, r) => solidAt(c, r),
   paintPiece: (g2, piece, x, y) => paintPieceTo(g2, piece, x, y),
@@ -632,7 +633,9 @@ function setTile(c, r, ch, block = null, { pasted = false } = {}) {
   const isFoePaint = !!data.foes[ch] || (glyphDef && glyphDef.group === 'foe');
   const isEntityPaint = isFoePaint || (glyphDef && glyphDef.group !== 'terrain' && glyphDef.group !== 'hazard');
   if (isFoePaint && !pasted && ROCK.has(cur.grid[r][c])) {
-    toast('That tile is solid rock — paint the enemy on the open air tile just above the floor instead, so it has somewhere to stand.', 4500);
+    toast(cur.grid[r][c] === 'G'
+      ? 'That tile is a boss gate — paint the enemy beside the gate on open air instead, so its body is not standing in the gate.'
+      : 'That tile is solid rock — paint the enemy on the open air tile just above the floor instead, so it has somewhere to stand.', 4500);
     return false;
   }
   if (isEntityPaint && isEdgeTile(cur.cells, c, r)) {

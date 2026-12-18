@@ -8,13 +8,17 @@
 // The gates shut behind the hero, never in front (V5-RM-1 / V5-content-1): they wait until the
 // hero is inside the arena with a boss they can get to. setGates refuses while a body stands in a
 // gate tile; then every gate with nobody in it shuts and the others are tried again each step
-// (V5-coverage-9). A boss of this fight that stays in a gate is stepped back onto its own side, so
-// one that never moves cannot hold its gate open for good.
+// (V5-coverage-9). Any body that stays in a gate — the boss, a mini-boss, a plain foe or a
+// stationary pod whose body overlaps the gate tile (V7-content-2), whatever its centre, even
+// spawned inside the gate block (V7-rooms-2) — is stepped clear after a linger: a boss to the
+// hero's side, any other foe to the side it was placed on, so one that never moves cannot hold
+// its gate open for good. A foe with nowhere clear to stand is shut out anyway: its gate shuts
+// without it, never onto the hero.
 import { TILE } from '../../config.js';
 import { T } from '../../chapter/room-level.js';
 import { arenaFoothold, trialLocked } from './run-trials.js';
 
-const LINGER = 1; // seconds a boss may stand in a gate before it is stepped out of it
+const LINGER = 1; // seconds a body may stand in a gate before it is stepped out of it
 
 export function tickFoeGates(world, dt) {
   const run = world.works, level = world.level;
@@ -29,15 +33,28 @@ export function tickFoeGates(world, dt) {
   const here = arenaBosses(world, bosses);
   if (!here.length) { run._gateWait = 0; return; }
   const bodies = [world.player, ...world.enemies.filter(e => !e.dead)];
+  let shutIn = here;
   const before = shutTiles(level);
   if (level.setGates(false, bodies)) run._gateWait = 0;
   else {
     shutClearGates(level, bodies);
     run._gateWait = (run._gateWait || 0) + dt;
-    if (run._gateWait >= LINGER) here.forEach(boss => stepOutOfGates(level, boss));
+    if (run._gateWait >= LINGER) {
+      const foes = [...here, ...world.enemies.filter(e => !e.dead && !here.includes(e))];
+      const stuck = stepOutOfGates(world, level, foes);
+      // Retry at once, now the blockers are stepped out — a patroller crossing the gate would
+      // otherwise step back in each tick before the next try. Only if the hero is still shut in
+      // with a boss (stepping a boss inside must not shut the hero out of its arena).
+      const now = arenaBosses(world, bosses);
+      if (now.length) {
+        if (level.setGates(false, bodies)) { run._gateWait = 0; shutIn = now; }
+        else shutClearGates(level, bodies);
+      }
+      for (const g of stuck) shutBlock(level, g, world.player);
+    }
     if (shutTiles(level) === before) return;
   }
-  run._cgc = here; // these shut gates are ours to open again
+  run._cgc = shutIn; // these shut gates are ours to open again
   arenaFoothold(world); // a hazard return must never put the hero back outside them
 }
 
@@ -50,17 +67,77 @@ function shutClearGates(level, bodies) {
   }
 }
 
-// Moves a boss out of the gate it stands in, to the side it was placed on, if there is room there.
-function stepOutOfGates(level, boss) {
-  const home = { x: boss.spawnX, y: boss.spawnY, w: boss.w, h: boss.h };
-  for (const g of gateBlocks(level)) {
-    const side = sideOf(g, home);
-    if (!side || !cellsOf(level, boss).some(i => g.cells.includes(i))) continue;
-    const to = { x: boss.x, y: boss.y, w: boss.w, h: boss.h, [g.axis]: side > 0 ? g.hi : g.lo - boss[g.size] };
-    if (cellsOf(level, to).some(i => level.solid[i] || level.kind[i] === T.GATE)) continue;
-    boss.x = to.x;
-    boss.y = to.y;
+// Steps every foe standing in a gate clear of it, bosses of the fight first. Returns the gate
+// blocks still blocked afterwards — a foe with nowhere clear to stand — for the caller to shut
+// anyway (never onto the hero).
+function stepOutOfGates(world, level, foes) {
+  const hero = world.player, blocks = gateBlocks(level), stuck = new Set();
+  const heroCells = new Set(cellsOf(level, hero));
+  for (const foe of foes) {
+    for (const g of blocks) {
+      if (!cellsOf(level, foe).some(i => g.cells.includes(i))) continue;
+      const to = findClearSpot(level, foe, g, hero, heroCells);
+      if (!to) { stuck.add(g); continue; }
+      moveFoe(foe, to);
+    }
   }
+  return [...stuck];
+}
+
+// Shuts one gate block even though a foe stands in it: the foe is pushed clear by the physics
+// (or, for an anchored kind pinned to its spawn, stays drawn over the shut tile while the fight
+// goes on inside). Never shut onto the hero.
+function shutBlock(level, g, hero) {
+  if (cellsOf(level, hero).some(i => g.cells.includes(i))) return false;
+  g.cells.forEach(i => { level.solid[i] = 1; });
+  if (level.gates.every(gt => level.solid[gt.r * level.cols + gt.c])) level.gatesOpen = false;
+  return true;
+}
+
+// The side of a gate a foe standing in it belongs on: a boss to the hero's side (it is shut in
+// with the hero), any other foe to the side it was spawned on. A centre inside the gate block
+// is side 0 for both measures, so either falls back to the other side, then to its own centre.
+function preferredSide(foe, g, hero) {
+  const home = Number.isFinite(foe.spawnX) && Number.isFinite(foe.spawnY) ? { x: foe.spawnX, y: foe.spawnY, w: foe.w, h: foe.h } : foe;
+  const spawnSide = sideOf(g, home), heroSide = wholly(g, hero) || sideOf(g, hero);
+  const centre = foe[g.axis] + foe[g.size] / 2 < (g.lo + g.hi) / 2 ? -1 : 1;
+  return foe.tier === 'boss' ? heroSide || spawnSide || centre : spawnSide || heroSide || centre;
+}
+
+// The nearest clear spot beside the gate: flush past it on the foe's own side first, then
+// further along that side, then the other side, then with a sideways shift (a foe respawned on
+// the floor line may only fit a step up or down). Clear means in bounds, no solid or gate tile,
+// and not on top of the hero.
+function findClearSpot(level, foe, g, hero, heroCells) {
+  const fit = to => to.x >= 0 && to.y >= 0 && to.x + foe.w <= level.cols * TILE && to.y + foe.h <= level.rows * TILE
+    && cellsOf(level, to).every(i => !level.solid[i] && level.kind[i] !== T.GATE && !heroCells.has(i));
+  const pref = preferredSide(foe, g, hero);
+  const at = (side, k, perp) => {
+    const to = { x: foe.x, y: foe.y, w: foe.w, h: foe.h };
+    to[g.axis] = side > 0 ? g.hi + k * TILE : g.lo - foe[g.size] - k * TILE;
+    to[g.axis === 'x' ? 'y' : 'x'] += perp * TILE;
+    return to;
+  };
+  for (const side of [pref, -pref]) {
+    for (let k = 0; k <= level.cols + level.rows; k++) { const to = at(side, k, 0); if (fit(to)) return to; }
+  }
+  for (const side of [pref, -pref]) {
+    for (const perp of [-4, -3, -2, -1, 1, 2, 3, 4]) {
+      for (let k = 0; k <= 8; k++) { const to = at(side, k, perp); if (fit(to)) return to; }
+    }
+  }
+  return null;
+}
+
+// Moves a foe to a clear spot, spawn and home anchors with it: anchored kinds (pods, sentries)
+// are pinned to their spawn each step, so leaving the anchor in the gate would snap them back.
+function moveFoe(foe, to) {
+  const dx = to.x - foe.x, dy = to.y - foe.y;
+  foe.x = to.x; foe.y = to.y; foe.vx = 0; foe.vy = 0;
+  if (Number.isFinite(foe.spawnX)) foe.spawnX += dx;
+  if (Number.isFinite(foe.spawnY)) foe.spawnY += dy;
+  if (Number.isFinite(foe.homeX)) foe.homeX += dx;
+  if (Number.isFinite(foe.homeY)) foe.homeY += dy;
 }
 
 // The tiles of the level a box covers, as indices.
@@ -97,7 +174,20 @@ function arenaBosses(world, bosses) {
   const hero = cellsOf(level, p);
   if (hero.some(i => level.kind[i] === T.GATE)) return []; // standing in a gate
   const seen = walkFrom(level, hero);
-  const here = bosses.filter(b => cellsOf(level, b).some(i => seen[i]));
+  // A boss standing in a gate has no cell the walk can reach (gate tiles are walls to it), yet
+  // it is in this fight when its body touches the gate tiles next to the hero's region — a boss
+  // spawned in the middle of a thick gate may end inside the block without reaching past it.
+  const near = new Uint8Array(seen);
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const gt of level.gates) {
+      const i = gt.r * level.cols + gt.c;
+      if (near[i]) continue;
+      const touches = (gt.c > 0 && near[i - 1]) || (gt.c < level.cols - 1 && near[i + 1]) || (gt.r > 0 && near[i - level.cols]) || (gt.r < level.rows - 1 && near[i + level.cols]);
+      if (touches) { near[i] = 1; changed = true; }
+    }
+  }
+  const here = bosses.filter(b => cellsOf(level, b).some(i => near[i]));
   if (!here.length) return here;
   // The walk still reaches a way in when a gap leads past a gate (no rock above it, say), or when
   // the hero is in front of the gates with a boss that ran out. Then the hero must also be on the
