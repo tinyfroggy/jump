@@ -15,14 +15,19 @@ import assert from 'node:assert/strict';
 import { worksSim, works, REAL_ROOMS } from '../../support/works-kit.mjs';
 import { TILE } from '../../support/harness.mjs';
 import { DOOR_TABLE } from '../../../js/works/room-maps.js';
+import { ROOMS } from '../../../js/works/rooms.js';
 
 const SHUTTER_FLAGS = ['shutter:B1', 'shutter:C2'];
+// The shipped rooms: this guarantee is about The Unending Works. Your own rooms are
+// checked in the editor as you build them (and may still be works in progress with no
+// arrival at all), so they are not arrivals here.
+const SHIPPED_ROOMS = REAL_ROOMS.filter(id => !ROOMS[id].custom);
 const STEPS = 240; // 2.0 s at STEP = 1/120 (js/config.js)
 
 // Every way into every shipped room: { room, how, from, pt: {x, bottom} | null }.
 function arrivals() {
   const out = [];
-  for (const room of REAL_ROOMS) {
+  for (const room of SHIPPED_ROOMS) {
     const info = works.parseRoom(room);
     for (const d of DOOR_TABLE[room] || [])
       out.push({ room, how: `door ${d.side} from ${d.to}`, from: d.to, pt: works.entrySpawn(info, d.to), grace: true });
@@ -38,7 +43,7 @@ function arrivals() {
 test('entry fairness: idle arrival takes no damage for 2.0 s at any door, rest or wake', () => {
   const all = arrivals();
   assert.ok(all.length > 0, 'arrivals enumerated');
-  assert.ok(REAL_ROOMS.every(r => all.some(a => a.room === r)), 'every shipped room has an arrival');
+  assert.ok(SHIPPED_ROOMS.every(r => all.some(a => a.room === r)), 'every shipped room has an arrival');
   const fails = [];
   for (const a of all) {
     const tag = `${a.room} (${a.how})`;

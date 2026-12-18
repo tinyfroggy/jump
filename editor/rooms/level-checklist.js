@@ -29,6 +29,36 @@ export function standable(map) {
   return n;
 }
 
+// Every boss gate (G) flush wall to wall, as tools/works/door-audit.mjs judges it: each
+// maximal run of G tiles (vertical or horizontal) has solid rock (or the room's edge)
+// directly past both ends, so a shut gate cannot be jumped over or stood on. A beginner
+// who paints a single G tile gets this warning in plain words instead of a fence that
+// quietly fails to close the arena (V2-BEG-12).
+const GATE_SOLID = new Set(['#', '%', 'X', 'Y', 'A', 'H']);
+export function bossGatesSealed(map) {
+  const rows = (map || []).map(r => String(r));
+  const H = rows.length, W = H ? rows[0].length : 0;
+  const at = (c, r) => (c < 0 || r < 0 || c >= W || r >= H ? '#' : rows[r][c]);
+  let gates = 0;
+  for (let c = 0; c < W; c++) for (let r = 0; r < H; r++) {
+    if (rows[r][c] !== 'G' || (r > 0 && rows[r - 1][c] === 'G')) continue;
+    let r1 = r; while (r1 + 1 < H && rows[r1 + 1][c] === 'G') r1++;
+    // A lone tile inside a longer horizontal run is that run, not a vertical gate.
+    if (r1 === r && (at(c - 1, r) === 'G' || at(c + 1, r) === 'G')) continue;
+    gates++;
+    if (!GATE_SOLID.has(at(c, r - 1)) || !GATE_SOLID.has(at(c, r1 + 1))) return false;
+  }
+  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+    if (rows[r][c] !== 'G' || (c > 0 && rows[r][c - 1] === 'G')) continue;
+    let c1 = c; while (c1 + 1 < W && rows[r][c1 + 1] === 'G') c1++;
+    // A lone tile inside a longer vertical run is that run, already judged above.
+    if (c1 === c && (at(c, r - 1) === 'G' || at(c, r + 1) === 'G')) continue;
+    gates++;
+    if (!GATE_SOLID.has(at(c - 1, r)) || !GATE_SOLID.has(at(c1 + 1, r))) return false;
+  }
+  return gates > 0;
+}
+
 export function levelChecklist({ map = [], doors = 0, boss = null, played = false, saved = false, foeGlyphs = [], starter = false } = {}) {
   const foes = new Set([...Object.keys(GAME_ENEMIES), ...foeGlyphs]);
   const enemies = count(map, ch => foes.has(ch));
@@ -43,7 +73,7 @@ export function levelChecklist({ map = [], doors = 0, boss = null, played = fals
     { id: 'reward', label: 'Leave a reward', hint: 'A heart piece (3 make a heart), a gun, a module, the Hook or a sign at the end.', done: count(map, ch => 'ogmkS'.includes(ch)) > 0, optional: true, fix: { brush: 'o' } },
     ...(boss ? [
       { id: 'boss-anchor', label: 'Place the Boss anchor', hint: (advice.find(a => a.brush === 'K') || {}).text || 'The boss hangs at the Boss anchor (K).', done: count(map, ch => ch === 'K') === 1, fix: { brush: 'K' } },
-      { id: 'boss-gates', label: 'Close the arena with Boss gates', hint: 'Boss gates (G) across the doorways close while the fight runs.', done: count(map, ch => ch === 'G') > 0, fix: { brush: 'G' } },
+      { id: 'boss-gates', label: 'Close the arena with Boss gates', hint: 'Boss gates (G) across the doorways close while the fight runs. Paint rock directly above and below each gate (or at both ends, for a gate across a floor doorway) so nobody can jump over it.', done: bossGatesSealed(map), fix: { brush: 'G' } },
     ] : []),
     { id: 'save', label: 'Save it into the game', hint: 'Ctrl+S, or leave auto-save on.', done: !!saved, fix: { save: true } },
     { id: 'play', label: 'Play it', hint: 'Play here (P) and try every jump.', done: !!played, fix: { play: true } },

@@ -3,7 +3,7 @@
 // queue; this runs a real server in a throwaway copy of js/ + tools/ and fires overlapping saves.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest, createServer as createHttpServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -75,6 +75,16 @@ function serveSandbox() {
   cpSync(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true });
   mkdirSync(join(dir, 'editor/shared'), { recursive: true });
   cpSync(join(ROOT, 'editor/shared/save-merge.js'), join(dir, 'editor/shared/save-merge.js'));
+  // Start from the shipped drawing and enemy only: this copy may already hold
+  // editor-made foes in glyph slots 2-5, which are the slots the race below fills.
+  const shipped = parseData(readFileSync(join(ROOT, 'js/works/custom-data.js'), 'utf8'));
+  const base = {
+    version: 1, rooms: {}, overrides: {}, doors: [],
+    foes: shipped.foes && shipped.foes['1'] ? { 1: clone(shipped.foes['1']) } : {},
+    sprites: shipped.sprites && shipped.sprites.bell_flayed ? { bell_flayed: clone(shipped.sprites.bell_flayed) } : {},
+    scenery: {}, blocks: {}, reskins: {},
+  };
+  writeFileSync(join(dir, 'js/works/custom-data.js'), `export default ${JSON.stringify(base)};\n`);
   return dir;
 }
 
