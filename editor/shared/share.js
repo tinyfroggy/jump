@@ -637,7 +637,10 @@ export function unsealedGateErrors(data) {
   if (!isObj(data)) return errors;
   const judge = (id, rows) => {
     if (!Array.isArray(rows) || !rows.length || rows.some(r => typeof r !== 'string')) return;
-    for (const g of unsealedGateComponents(rows, 'G')) {
+    // A touching G/H run is one closer block in the game, so a block containing a boss
+    // gate is judged whole, H tiles and all (V7-rooms-4); pure shutter runs are the audit's.
+    for (const g of unsealedGateComponents(rows, 'GH')) {
+      if (g.ch !== 'G') continue;
       const runs = g.orientation === 'v' ? g.vertRuns : g.horizRuns;
       for (const run of runs) {
         const [c, r] = run.vert ? [run.c, run.r0] : [run.c0, run.r];

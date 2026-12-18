@@ -116,15 +116,21 @@ export function auditRoom(id, rawMap, doors) {
     }
   }
   // A closed door fills its opening wall to wall: solid directly past both ends
-  // of its block in the block's sealing direction (above/below for an upright
-  // block, left/right for a flat one; a block sealed every way is reported in the
-  // direction the game treats it as). One connected block is one closer however
-  // thick it is painted, so a thick gate is reported once per column/row run in
-  // that direction, never again across its own thickness (V6-content-2).
+  // of its block in the direction its caps close (above/below for a column-capped
+  // block, left/right for a row-capped one; a block sealed every way is reported in
+  // the direction the game treats it as, and an unsealed block in that direction too,
+  // naming the ends a player could slip around). The game's block direction
+  // (gate-seal `orientation`/`gameWay`, by shape alone) and the sealing direction
+  // can differ — a thick gate wider than tall across a side door is capped top and
+  // bottom and holds in play though the game classes it flat — so the flush report
+  // follows the caps, never the shape alone (V7-rooms-5). One connected block is
+  // one closer however thick it is painted, so a thick gate is reported once per
+  // column/row run in that direction, never again across its own thickness
+  // (V6-content-2).
   for (const block of blocks) {
-    const report = block.orientation === 'both'
+    const report = block.orientation === 'both' || !block.sealed
       ? (block.gameWay === 'v' ? block.vertRuns : block.horizRuns)
-      : (block.orientation === 'v' ? block.vertRuns : block.horizRuns);
+      : (block.vertClosed ? block.vertRuns : block.horizRuns);
     for (const g of report) {
       const kind = g.ch === 'G' ? 'gate' : 'shutter';
       if (g.vert) {

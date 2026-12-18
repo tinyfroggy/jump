@@ -379,7 +379,9 @@ export function checkArt(R, errors, warnings = errors) {
     // there is no gate to judge there, and the rest of checkArt reads only w/h.
     const rows = typeof g.lines === 'function' ? g.lines() : Array.isArray(g.map) ? g.map : [];
     if (!rows.length) continue;
-    for (const block of unsealedGateComponents(rows, 'G')) {
+    // A touching G/H run is one closer block in the game: judge blocks containing a G whole.
+    for (const block of unsealedGateComponents(rows, 'GH')) {
+      if (block.ch !== 'G') continue;
       const runs = block.orientation === 'v' ? block.vertRuns : block.horizRuns;
       for (const run of runs) {
         const [c, r] = run.vert ? [run.c, run.r0] : [run.c0, run.r];

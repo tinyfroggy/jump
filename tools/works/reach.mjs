@@ -667,8 +667,10 @@ export function leaveCheck(id, from, items, adv) {
   if (info.def.boss) flags.add(bossFlag(info.id, info.def));
   const cell = entryCell(id, from);
   if (!cell) return { ok: false, why: 'no entry spot', entry: null };
-  // A start P painted above the floor: the hero wakes there and falls to the ground.
-  if (from === 'P') { const at = grid(id, flags, new Set()); while (!at.support(cell[0], cell[1] + 1) && at.free(cell[0], cell[1] + 1)) cell[1]++; }
+  // An arrival cell with air below it is where the hero is placed, not where they land:
+  // a start P painted above the floor, or a spot over an open gate (entrySpawn already
+  // lands beside/through gates; this is the same fall for any arrival). Drop to support.
+  { const at = grid(id, flags, new Set()); while (!at.support(cell[0], cell[1] + 1) && at.free(cell[0], cell[1] + 1)) cell[1]++; }
   let res, G;
   for (let it = 0; it < 4; it++) {
     ({ G, res } = roomReach(id, flags, [cell], gearBits(items), adv, true));

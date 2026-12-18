@@ -68,7 +68,8 @@ export const DOOR_OPTS = globalThis.__WORKS_DOOR_OPTS || (globalThis.__WORKS_DOO
 // The room editor's new rooms and their doors (js/works/custom/custom.js).
 const customErrors = [];
 buildCustomRooms(R, customErrors);
-DOOR_SPECS.push(...customDoors(R, customErrors));
+const editorDoorSpecs = customDoors(R, customErrors); // the editor's doors: both ends gained/changed a door
+DOOR_SPECS.push(...editorDoorSpecs);
 if (customErrors.length) { console.error(customErrors.join('\n')); console.error(`${customErrors.length} errors`); process.exit(1); }
 
 function sharedWall(a, b, orient) {
@@ -211,7 +212,10 @@ checkClosers(R, TABLE, warnings);
 // Playability (V5-coverage-3): a trap pocket with no way back, or an arrival hurt
 // standing still — the rules reach.test/entry-fairness.test refuse in `npm run
 // check`, judged here with the same code (tools/works/share-rules.mjs) on the
-// built editor rooms. Only under --check/--strict: the headless capture costs
+// built editor rooms AND on every room that gained or changed a door — both ends
+// of an editor door, including a shipped room that merely gained a door to a new
+// editor room, whose new arrival the check judges from the shipped side too
+// (V7-persistence-1). Only under --check/--strict: the headless capture costs
 // seconds, and a plain save (which maps these warnings into the editors via the
 // live --check) must stay fast and never refused (LEAD-2). --strict promotes
 // them, so merge and the server's share check refuse exactly what check refuses.
@@ -222,15 +226,22 @@ checkClosers(R, TABLE, warnings);
 if (CHECK || STRICT) {
   const overrides = CUSTOM.overrides && typeof CUSTOM.overrides === 'object' && !Array.isArray(CUSTOM.overrides) ? CUSTOM.overrides : {};
   const editorIds = [...customRoomIds(), ...Object.keys(overrides).filter(id => R[id] && !customRoomIds().includes(id))];
-  if (editorIds.length && !errors.length) {
+  // Both ends of every editor door gained or changed a door: judge the shipped side of a
+  // new door into a shipped room too, or Share passes an arrival `npm run check` refuses
+  // (V7-persistence-1). TABLE holds both sides of every door, so an editor room's doors
+  // name their shipped neighbours as well.
+  const judged = new Set(editorIds);
+  for (const [a, b] of editorDoorSpecs) { judged.add(a); judged.add(b); }
+  for (const id of editorIds) for (const d of TABLE[id] || []) judged.add(d.to);
+  if (judged.size && !errors.length) {
     const runner = join(dirname(fileURLToPath(import.meta.url)), 'share-rules-run.mjs');
-    const rooms = editorIds.map(id => ({ id, lines: R[id].lines(), doors: TABLE[id] || [] }));
+    const rooms = [...judged].filter(id => R[id]).map(id => ({ id, lines: R[id].lines(), doors: TABLE[id] || [] }));
     try {
       const out = execFileSync(process.execPath, ['--no-warnings', runner], { input: JSON.stringify({ rooms }), encoding: 'utf8', timeout: 300000, maxBuffer: 32 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
       warnings.push(...JSON.parse(out));
     } catch (e) {
       const detail = String((e && e.stderr) || (e && e.message) || e).split('\n').map(l => l.trim()).find(l => l && !l.startsWith('(node:') && !/Reparsing|eliminate|trace-warnings|MODULE_TYPELESS/.test(l));
-      const clean = (detail || 'could not run').replace(/file:\/\/[^\s)]+/g, '').replace(/\s{2,}/g, ' ').trim().slice(0, 200);
+      const clean = (detail || 'could not run').replace(/file:\/\/[^\s)]+/g, '').replace(/ZSR[\w-]*/g, 'the room beyond the door').replace(/\s{2,}/g, ' ').trim().slice(0, 200);
       warnings.push(`the trap and unfair-arrival check could not run here (${clean}) — the Room editor checklist still warns about pockets`);
     }
   }

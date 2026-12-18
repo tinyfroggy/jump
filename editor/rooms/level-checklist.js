@@ -50,7 +50,9 @@ export function standable(map) {
 // gets this warning in plain words instead of a fence that quietly fails to close the
 // arena (V2-BEG-12).
 export function bossGatesSealed(map) {
-  const blocks = gateComponents((map || []).map(r => String(r)), 'G');
+  // Blocks of closers that contain a boss gate: a touching G/H run is one block in the
+  // game (G shuts for the fight, H is rock), so a mixed run seals or not as one (V7-rooms-4).
+  const blocks = gateComponents((map || []).map(r => String(r)), 'GH').filter(g => g.ch === 'G');
   return blocks.length > 0 && blocks.every(g => g.sealed);
 }
 
