@@ -4,8 +4,10 @@
 // `npm run check` on work the editor called fine. So this guard adds one editor room per
 // district — with the ids computed here, at free map cells, with a sky picture of its own like
 // a beginner's room — to a scratch copy of the game, regenerates its maps, and runs the
-// id-sensitive test files against that copy. If a hard-coded next id creeps back into one of
-// them, this test fails with the nested run's output attached.
+// id-sensitive tests against that copy (scoped by name: running those whole files nested
+// would re-run every sandbox author build in rooms-world.test.mjs and contend with the
+// suite's browser tests under load — wave 7 check runs showed exactly those flakes). If a
+// hard-coded next id creeps back into one of them, this test fails with the nested output.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -83,9 +85,11 @@ test('next room ids: the id-sensitive tests pass with a beginner room in every d
       for (const needle of mustMention) assert.ok(out.includes(needle), `${label}: nested run never reported "${needle}" — it did not run everything:\n${out.slice(-2000)}`);
       assert.doesNotMatch(out, /ℹ fail [1-9]/, `${label}: nested run reports failures`);
     };
-    nested(['tests/editor/foe-core.test.mjs', 'tests/editor/rooms-world.test.mjs', 'tests/works/art/intake-light.test.mjs',
-      'tests/works/art/like-wall.test.mjs', 'tests/works/world/progress.test.mjs'], 'id-sensitive files',
-      ['room duplicate carries foeParams', 'renaming a room moves every reference', 'plate drawn only in A1-A8', 'the shipped game can be finished']);
+    nested(['--test-name-pattern', 'duplicate carries foeParams|renaming a room moves every reference|plate drawn only in A1-A8|likeWall reference is sorted|only content is a borrowed wall',
+      'tests/editor/foe-core.test.mjs', 'tests/editor/rooms-world.test.mjs', 'tests/works/art/intake-light.test.mjs', 'tests/works/art/like-wall.test.mjs'], 'id-sensitive tests',
+      ['room duplicate carries foeParams', 'renaming a room moves every reference', 'plate drawn only in A1-A8']);
+    nested(['tests/works/world/progress.test.mjs'], 'progress file (fast, whole)',
+      ['the shipped game can be finished', 'reachable sets for fixed item sets']);
     nested(['--test-name-pattern', 'no shipped room is flagged', 'tests/editor/room-templates-wayback.test.mjs'], 'way-back shipped test',
       ['no shipped room is flagged']);
     assert.match(authorOut, /wrote/, 'the scratch maps were regenerated');
