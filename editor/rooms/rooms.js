@@ -18,7 +18,7 @@ import { pen } from '../../js/works/art/astra/engraving.js';
 import { roomMid, sceneryFrameIndex, drawPatternGrid } from '../../js/works/custom/art.js';
 import { thumbFrameIndex } from '../../js/works/custom/art-anim.js';
 import { roomRects as layerRoomRects, screenRects as layerScreenRects, stampInfo, clampedPos, itemVisibleInRoom, itemLost, broughtIn, seenRect, itemScale, rawDepth, itemContainsPoint, normalizeFit, defaultDepthForLayer, MAX_ITEM_STAMPS, FIT_MODES, sceneryEntryEmpty } from '../../js/works/view/layer-fit.js';
-import { LIKE, foeSpeed, foeDamage, foeHpCap } from '../../js/works/custom/custom.js';
+import { LIKE, foeSpeed, foeDamage, foeHpCap, foeTier } from '../../js/works/custom/custom.js';
 import { isHexColour } from '../../js/works/custom/drawing-check.js';
 import { DISTRICT_INFO, DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds, clampScreens, screenSize, thumbHash } from './room-preview.js';
 import { AIR_FOES } from '../../js/works/foes/roles.js';
@@ -1315,7 +1315,7 @@ function renderGuide() {
   // The game starts a player at P in a separate map's first room, once there is somewhere to go.
   const wakes = r.start === true && curWorld() !== MAIN && (worldIds().length > 1 || map.some(l => l.includes('F')));
   const back = wayBack.ask({ map, doorways, def: { boss: r.boss, cond: r.cond, params: r.params }, wakes });
-  const steps = levelChecklist({ map, doors: doorways.length, doorways, wayBack: back, boss: r.boss, played: playedNow(cur.id), saved: !dirty, foeGlyphs: Object.keys(data.foes), starter: isStarterMap() });
+  const steps = levelChecklist({ map, doors: doorways.length, doorways, wayBack: back, boss: r.boss, played: playedNow(cur.id), saved: !dirty, foeGlyphs: Object.keys(data.foes), bossGlyphs: Object.keys(data.foes).filter(g => foeTier(data.foes[g]) === 'boss'), starter: isStarterMap() });
   const p = checklistProgress(steps);
   $('#levelGuideCount').textContent = `${p.done} of ${p.total}`;
   const nextEl = $('#levelGuideNext');
