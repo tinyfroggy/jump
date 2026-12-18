@@ -7,7 +7,7 @@ import { shippedRoomMaps, builtInDoors } from './built-work.js';
 import { topInset, wholeZoom, centredAt } from './fit-area.js';
 import { RECTS, CW, CH } from '../../js/works/world/layout.js';
 import { ROOMS } from '../../js/works/rooms.js';
-import { $, h, toast, download, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, GLYPHS, PARAM_GLYPHS, EMPTY, BLOCK_BASES, keepInView, autoSaver, isPlayKey, isTyping, openPlay, rememberRoom, lastRoom } from '../shared/common.js';
+import { $, h, toast, download, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, GLYPHS, PARAM_GLYPHS, EMPTY, BLOCK_BASES, keepInView, autoSaver, isPlayKey, isTyping, openPlay, rememberRoom, lastRoom, saveQueue, toastSaveText } from '../shared/common.js';
 import { roomSaver, saveRoomsEditor, saveCutPiece, planWorkAddition, saveWorkAddition } from '../shared/save-paths.js';
 import { conflictText } from '../shared/save-merge.js';
 import { createSentMarks } from '../shared/draft.js';
@@ -2331,7 +2331,9 @@ async function validate() {
 // (the play panel hot-reloads the game instead). A manual save used to reload the page "so
 // the maps and doors come back from the build", which silently threw away the undo history
 // (V7-rooms-1) — exactly like auto-save already was, it now keeps working in place.
-async function save(isAuto) {
+const queueSave = saveQueue(); // manual + auto saves never overlap (V8-persistence-2)
+async function saveNow(isAuto) {
+  if (isAuto && !dirty) return true; // queued behind a save that just landed everything: nothing to send (V8-persistence-2)
   // V7BEGIN-5: a save runs the same server check; on a big map it can take a
   // while, and the words must say so instead of a bare "Saving…".
   $('#msg').textContent = isAuto
@@ -2353,6 +2355,7 @@ async function save(isAuto) {
     savedSnapshot = sentSnapshot;
     roomSaves.landed(sentMark);
     setDirty(true); // now compares the current content with the snapshot that was just saved
+    if (!dirty && auto) auto.absorb(); // V8-persistence-2: a clean landing absorbs the pending auto-save (Ctrl+S inside the debounce sends once)
     // While the play panel is open the editor must stay put (undo history, view, the game):
     // no page reload, and the game reloads at the same room instead (hot reload, debounced).
     // A manual save stays put too (V7-rooms-1): reloading dropped every room's undo/redo
@@ -2361,6 +2364,8 @@ async function save(isAuto) {
   } else $('#state').innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>';
   return r.ok;
 }
+// Manual and auto saves share one queue (V8-persistence-2): never two flights at once.
+function save(isAuto) { return queueSave(() => saveNow(isAuto)); }
 // Play here: the game in a panel over the canvas (editor/rooms/play-inside.js). It saves first
 // (in place, so this page, its undo history and the view survive); a failed save shows its
 // problems under Checks and nothing opens. P again (or the Play button) refocuses the game.
@@ -3166,10 +3171,11 @@ async function cutPiece(d) {
   // V1-backdrops-3: this cut saved outside the room saver; adopt its generations for the
   // drawings we now hold, or the next room save is refused for our own cut drawing.
   if (saver && saver.adoptGens) saver.adoptGens(r);
-  if (r.conflicts && r.conflicts.length) toast(conflictText(r.conflicts), 9000);
+  const conflicts = r.conflicts && r.conflicts.length ? conflictText(r.conflicts) : '';
   setCutting(false); artPick = nm; renderArt(); draw();
   $('#msg').textContent = `Cut out "${nm}" (${b.w} x ${b.h}${colours > 62 ? `, ${colours} colours brought down to 62` : ''}). Click in the room to place it; it is also in the Art editor.`;
-  toast(`"${nm}" is ready: click to place it.`, 3000);
+  // V8-persistence-1: fresh server warnings ride in this toast (the cut save defers them).
+  toastSaveText(r, [`"${nm}" is ready: click to place it.`, conflicts].filter(Boolean).join('\n'), conflicts ? 9000 : 7000);
 }
 
 let libraryTab = 'Lights';

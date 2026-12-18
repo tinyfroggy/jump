@@ -404,7 +404,7 @@ test('R-ROOMDATA-3/-4/-5/-6, R-ART-7: every editor save uses its shared real sav
   assert.match(paths, /sectionSaver\(\['foes'\], getData\)/, 'Enemies/Bosses saver owns foes');
   assert.match(paths, /renameSceneryForSave\(latest && latest\.scenery, renamed, renamedBlocks\)/, 'Art rename follow uses the rename scenery helper');
   assert.match(paths, /extraBase: \{ scenery: sc\.base \}/, 'Art rename sends the pre-rename scenery copy as its base');
-  assert.match(paths, /saveSections\(\{ sprites \}, \{ base: \{ sprites: fresh\.sprites \} \}\)/, 'cutPiece sends the sprites snapshot it loaded as base');
+  assert.match(paths, /saveSections\(\{ sprites \}, \{ base: \{ sprites: fresh\.sprites \}, deferWarnings: true \}\)/, 'cutPiece sends the sprites snapshot it loaded as base and defers warnings to its ready toast (V8-persistence-1)');
   assert.match(paths, /saveSections\(\{ sprites: \{ \.\.\.latest\.sprites, \[name\]: sprite \} \}, \{ base: \{ sprites: latest\.sprites \} \}\)/, 'copied drawing saves over the newest sprites base');
   assert.match(paths, /saveSections\(plan\.sections, plan\.opts\)/, 'merged work saves over the snapshot it was merged from');
   assert.match(paths, /opts: \{ base: mine \}/, 'merged work base is the loaded snapshot');

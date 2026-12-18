@@ -208,6 +208,64 @@ test('V7-persistence-2/4 + V7-content-4: Enemies, Bosses and Art queue their sav
   assert.match(srcOf('editor/shared/save-paths.js'), /deferWarnings: true/, 'the foe editors\' save paths defer warnings to their combined toast');
 });
 
+test('V8-persistence-1: an erase-and-delete save defers server warnings until the caller toast shows them', async () => {
+  const { freshWarningText, freshWarnings, toastSaveText } = await import('../../editor/shared/common.js');
+  const { enemiesSaver, saveFoeEraseFromRooms } = await import('../../editor/shared/save-paths.js');
+  freshWarnings([]); // known marker: nothing shown yet this page
+  const warnings = ['C90: a boss gate at 10,12 does not seal'];
+  const el = { textContent: '', classList: { add() {}, remove() {} } };
+  const nativeFetch = globalThis.fetch, nativeDoc = globalThis.document;
+  globalThis.document = { getElementById: id => (id === 'toast' ? el : null), createElement: () => el, body: { append() {} }, querySelector: () => null };
+  const data = { foes: {} }; // the caller has already deleted foe 2 in its own data
+  globalThis.fetch = async url => String(url).includes('/__dev/ping')
+    ? { ok: true, json: async () => ({ ok: true }) }
+    : {
+      ok: true,
+      json: async () => ({
+        ok: true, saved: true, warnings,
+        sections: { foes: {}, rooms: { C90: { name: 'First', map: ['....', '....', '####'] } }, overrides: {} },
+        data: { version: 1, foes: {}, rooms: {}, overrides: {} },
+      }),
+    };
+  try {
+    const saver = enemiesSaver(() => data);
+    const fresh = {
+      rooms: { C90: { name: 'First', map: ['....', '.2..', '####'] } },
+      overrides: {}, foes: { 2: { name: 'Two' } },
+    };
+    const { r } = await saveFoeEraseFromRooms(saver, fresh, '2', {});
+    assert.equal(r.ok, true);
+    assert.equal(r.freshWarnings, warnings[0], 'the erase save carries the fresh warnings back, deferred');
+    assert.equal(el.textContent, '', 'nothing was toasted by the save itself: the caller owns this toast');
+    assert.equal(freshWarningText(warnings), warnings[0], 'deferred warnings are not spent before anyone has shown them');
+    assert.equal(toastSaveText(r, 'Enemy 2 deleted, and erased from C90. Saved.', 7000), true);
+    assert.equal(el.textContent, `Enemy 2 deleted, and erased from C90. Saved.\n${warnings[0]}`, 'the deleted… Saved toast carries the warning with it, readable');
+    assert.equal(freshWarningText(warnings), '', 'shown now: spent, so later saves do not re-toast the same set');
+  } finally {
+    globalThis.fetch = nativeFetch;
+    if (nativeDoc === undefined) delete globalThis.document; else globalThis.document = nativeDoc;
+    freshWarnings([]);
+  }
+});
+
+test('V8-persistence-1/2: erase handlers fold warnings into their toast; Rooms saves queue and absorb', () => {
+  const paths = srcOf('editor/shared/save-paths.js');
+  const eraseBody = paths.slice(
+    paths.indexOf('export async function saveFoeEraseFromRooms'),
+    paths.indexOf('// After a good erase save'),
+  );
+  assert.match(eraseBody, /deferWarnings: true/, 'erase-and-delete saves defer warnings to the caller toast (V8-persistence-1)');
+  assert.doesNotMatch(eraseBody, /setTimeout\(\(\) => \{ try \{ toast\(text/, 'an erased meanwhile placement rides in the caller toast now, not a delayed second toast that would cover the warnings');
+  for (const rel of ['editor/enemies/enemies.js', 'editor/bosses/bosses.js', 'editor/art/art.js']) {
+    assert.match(srcOf(rel), /toastSaveText\(r, \[deletedText, r\.conflictText\]/, `${rel}: the erased… Saved toast folds in the conflict text and the fresh warnings`);
+  }
+  const rooms = srcOf('editor/rooms/rooms.js');
+  assert.match(rooms, /saveQueue.*from '\.\.\/shared\/common\.js'/, 'rooms.js imports the shared save queue');
+  assert.match(rooms, /function save\(isAuto\) \{ return queueSave\(\(\) => saveNow\(isAuto\)\); \}/, 'Rooms manual and auto saves share one queue (V8-persistence-2)');
+  assert.match(rooms, /async function saveNow\(isAuto\) \{\s*if \(isAuto && !dirty\) return true;/, 'a queued Rooms auto-save behind a clean landing sends nothing');
+  assert.match(rooms, /if \(!dirty && auto\) auto\.absorb\(\);/, 'a clean Rooms landing absorbs the pending auto-save');
+});
+
 test('V5-coverage-5: unchanged save warnings are toasted once, not on every auto-save', async () => {
   const { freshWarnings } = await import('../../editor/shared/common.js');
   assert.equal(freshWarnings(['room warning']), 'room warning', 'first time: toast it');
