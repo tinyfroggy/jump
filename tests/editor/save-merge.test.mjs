@@ -139,7 +139,7 @@ test('ART-9: Art, Enemies and Boss editors save through the merged sectionSaver 
   assert.match(common, /const payload = base \? \{ sections: clone\(sections\), base: clone\(base\), check \} : \{ sections: clone\(sections\), check \};/, 'saveSections sends sections (+ base) for the server-side atomic merge (R-ART-2)');
   assert.match(common, /payload\.renames = clone\(renames\)/, 'saveSections sends the drawing rename map (R-ROOMDATA-7)');
   assert.match(common, /return base \? \{ \.\.\.result, sections: result\.sections \?\? clone\(sections\), conflicts: result\.conflicts \|\| \[\] \} : result;/, 'saveSections returns the server merged sections and conflicts');
-  assert.match(srcOf('tools/serve.mjs'), /async function mergeSaved\(sections, base, renames, renamedBlocks, \{ gens = null, recreated = null \} = \{\}\)[\s\S]*?mergeSections\(latest, sections, base, \{ renames: optsRenames, renamedBlocks: optsBlocks, reused, identityChecked \}\)/, 'the dev server merges inside its serialised save queue (R-ART-2, R-ROOMDATA-7)');
+  assert.match(srcOf('tools/serve.mjs'), /async function mergeSaved\(sections, base, renames, renamedBlocks, \{ gens = null, recreated = null \} = \{\}\)[\s\S]*?mergeSections\(latest, sections, base, \{ renames: optsRenames, renamedBlocks: optsBlocks, reused, identityChecked, erasedGlyphs: \[\.\.\.erasedPlacements\.keys\(\)\] \}\)/, 'the dev server merges inside its serialised save queue (R-ART-2, R-ROOMDATA-7), passing its erased-glyph memory (V2-PER-2)');
   assert.match(srcOf('tools/serve.mjs'), /merged = await mergeSaved\(body\.sections, body\.base, body\.renames, body\.renamedBlocks, \{/, 'the merge runs inside the busy save step');
   assert.match(common, /export function sectionSaver\(names, get\)/, 'sectionSaver is shared');
   const paths = srcOf('editor/shared/save-paths.js');
@@ -154,4 +154,78 @@ test('ART-9: Art, Enemies and Boss editors save through the merged sectionSaver 
   assert.match(srcOf('editor/enemies/enemies.js'), /saveEnemiesEditor\(saver\)/, 'Enemies editor saves through its shared path');
   assert.match(srcOf('editor/bosses/bosses.js'), /bossesSaver\(\(\) => data\)/, 'Boss editor uses its shared saver');
   assert.match(srcOf('editor/bosses/bosses.js'), /saveBossesEditor\(saver\)/, 'Boss editor saves through its shared path');
+});
+
+test('V2-PER-2: erase-and-delete re-applies to meanwhile placements at merge time (no dangling glyph, plain conflicts)', () => {
+  const room = glyphs => ({ map: [glyphs.join('')] });
+  const base = {
+    foes: { 2: { name: 'Foe Two' } },
+    rooms: { A9: room(['2', '.']), B9: room(['.', '.']) },
+  };
+  // Deleter: fresh load predates the meanwhile placement in B9; erase save sends A9 erased + foe deleted.
+  const ours = {
+    foes: {},
+    rooms: { A9: room(['.', '.']), B9: room(['.', '.']) },
+  };
+  // Latest (server) at merge time: Rooms meanwhile placed glyph 2 in B9 and saved (acked).
+  const latest = {
+    foes: { 2: { name: 'Foe Two' } },
+    rooms: { A9: room(['2', '.']), B9: room(['.', '2']) },
+  };
+  const merged = mergeSections(latest, ours, base);
+  assert.equal(merged.sections.foes['2'], undefined, 'foe definition deleted');
+  assert.ok(!merged.sections.rooms.B9.map[0].includes('2'), 'meanwhile placement in the untouched room B9 is erased too — no dangling glyph');
+  assert.ok(!merged.sections.rooms.A9.map[0].includes('2'), 'A9 erased as sent');
+  const b9 = merged.conflicts.find(c => c.section === 'rooms' && c.key === 'B9');
+  assert.ok(b9 && b9.erased === '2', `the deleter is told about the erased meanwhile placement: ${JSON.stringify(merged.conflicts)}`);
+  assert.match(conflictText(merged.conflicts), /enemy 2 was also placed in/, 'plain-words conflict for the deleter');
+
+  // Placer side, stateless: their next save (room untouched since their loaded base, foe now gone
+  // in latest) reports the erased placement instead of silently adopting the erased room.
+  const placerOurs = { rooms: { B9: room(['.', '2']) } };
+  const placer = mergeSections(
+    { foes: {}, rooms: { B9: room(['.', '.']) } },
+    placerOurs,
+    { foes: { 2: { name: 'Foe Two' } }, rooms: { B9: room(['.', '2']) } },
+  );
+  const told = placer.conflicts.find(c => c.key === 'B9');
+  assert.ok(told && told.erased === '2' && told.kept === 'theirs', `placer told on next save: ${JSON.stringify(placer.conflicts)}`);
+  assert.match(conflictText(placer.conflicts), /no longer has it/, 'plain-words telling for the placer');
+
+  // A foes-only delete (no rooms sent) does not erase: the author gate refuses it downstream,
+  // which is the safe refusal for a save that never asked to erase.
+  const foesOnly = mergeSections(latest, { foes: {} }, base);
+  assert.equal(foesOnly.sections.rooms, undefined, 'no rooms section in, no rooms section out');
+
+  // Same-room meanwhile placement: deleter's room wins the merge (existing conflict), glyph gone everywhere.
+  const sameRoom = mergeSections(
+    { foes: { 2: { name: 'Foe Two' } }, rooms: { A9: room(['2', '.', '2']) } },
+    { foes: {}, rooms: { A9: room(['.', '.', '.']) } },
+    { foes: { 2: { name: 'Foe Two' } }, rooms: { A9: room(['2', '.', '.']) } },
+  );
+  assert.ok(!sameRoom.sections.rooms.A9.map[0].includes('2'), 'same-room meanwhile placement does not survive the erase');
+  assert.ok(sameRoom.conflicts.some(c => c.key === 'A9'), 'same-room race is reported');
+});
+
+test('V2-PER-2 reverse race: a placement save landing AFTER the erase re-applies it (server-known erased glyphs)', () => {
+  // Placer sent rooms (glyph placed) before the erase; erase already landed (latest has
+  // neither foe nor glyph). The server passes its erased-glyph memory as opts.
+  const merged = mergeSections(
+    { foes: {}, rooms: { B9: { map: ['..'] } } },
+    { rooms: { B9: { map: ['.2'] } } },
+    { rooms: { B9: { map: ['..'] } } },
+    { erasedGlyphs: ['2'] },
+  );
+  assert.equal(merged.sections.rooms.B9.map[0], '..', 'landing-after placement is erased again — no dangling glyph resurrects');
+  const c = merged.conflicts.find(x => x.key === 'B9');
+  assert.ok(c && c.erased === '2' && c.kept === 'theirs', `placer told: ${JSON.stringify(merged.conflicts)}`);
+  assert.match(conflictText(merged.conflicts), /no longer has it/);
+  // But a glyph that exists again in latest foes is never erased by stale memory.
+  const recreated = mergeSections(
+    { foes: { 2: { name: 'Back' } }, rooms: { B9: { map: ['.2'] } } },
+    { rooms: { B9: { map: ['.2'] } } },
+    { rooms: { B9: { map: ['..'] } } },
+    { erasedGlyphs: ['2'] },
+  );
+  assert.equal(recreated.sections.rooms.B9.map[0], '.2', 're-created foe glyph is left alone');
 });

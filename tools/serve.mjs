@@ -378,6 +378,11 @@ function clientGensError(g) {
   return null;
 }
 const plainSection = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+const isPlainObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+const isObjBase = v => isPlainObj(v) && isPlainObj(v.foes);
+// V2-PER-2: glyph -> room ids whose placements an erase-and-delete in this process erased
+// (see the placer-conflict pass in mergeSaved below).
+const erasedPlacements = new Map();
 async function mergeSaved(sections, base, renames, renamedBlocks, { gens = null, recreated = null } = {}) {
   // V1-PER-3: remember the exact text merged against, so saveCustom can re-check it at
   // rename time (an outside writer like the merge CLI may have saved meanwhile).
@@ -438,7 +443,46 @@ async function mergeSaved(sections, base, renames, renamedBlocks, { gens = null,
   // R-DEVX-26: names renamed away and then given to a new entry; a stale rename of the old entry
   // must not move the new one.
   const reused = { sprites: [...(RENAME_ALIASES.drawings.reused || [])], blocks: [...(RENAME_ALIASES.blocks.reused || [])] };
-  return { ...api.mergeSections(latest, sections, base, { renames: optsRenames, renamedBlocks: optsBlocks, reused, identityChecked }), latest, latestText,
+  const mergedResult = api.mergeSections(latest, sections, base, { renames: optsRenames, renamedBlocks: optsBlocks, reused, identityChecked, erasedGlyphs: [...erasedPlacements.keys()] });
+  // V2-PER-2 (placer side): remember placements erased by erase-and-delete saves this
+  // process has handled, so the placing editor is TOLD on its next save (an `erased`
+  // conflict its conflictText renders in plain words) instead of silently adopting the
+  // erased room. Stateless detection is impossible here — a rooms-only saver's base has
+  // no foes section — so the glyph→rooms memory lives in this process (a restart loses
+  // it; the edited-room case is still told by the plain-words gate translation in devApi).
+  const roomHas = (room, g) => !!room && typeof room === 'object' &&
+    ((Array.isArray(room.map) && room.map.some(r => typeof r === 'string' && r.includes(g))) || (Array.isArray(room.glyphs) && room.glyphs.includes(g)));
+  const deletedHere = isObjBase(base) && isPlainObj(sections.foes)
+    ? Object.keys(base.foes).filter(g => !Object.hasOwn(sections.foes, g)) : [];
+  if (deletedHere.length && (Object.hasOwn(sections, 'rooms') || Object.hasOwn(sections, 'overrides'))) {
+    for (const g of deletedHere) {
+      const rooms = new Set(erasedPlacements.get(g) || []);
+      for (const sec of ['rooms', 'overrides']) for (const [id, room] of Object.entries(isPlainObj(latest[sec]) ? latest[sec] : {})) {
+        if (roomHas(room, g)) rooms.add(id);
+      }
+      erasedPlacements.set(g, rooms);
+    }
+  }
+  const placerConflicts = [];
+  if (erasedPlacements.size && isPlainObj(sections)) {
+    for (const [g, roomIds] of erasedPlacements) {
+      for (const sec of ['rooms', 'overrides']) {
+        const oursSec = isPlainObj(sections[sec]) ? sections[sec] : null;
+        if (!oursSec) continue;
+        for (const id of roomIds) {
+          const oursRoom = oursSec[id];
+          const baseRoom = isPlainObj(base) && isPlainObj(base[sec]) ? base[sec][id] : undefined;
+          const latestRoom = isPlainObj(latest[sec]) ? latest[sec][id] : undefined;
+          if (!oursRoom || !baseRoom || !latestRoom) continue;
+          if (!api.sameValue(oursRoom, baseRoom)) continue;
+          if (roomHas(oursRoom, g) && roomHas(baseRoom, g) && !roomHas(latestRoom, g)) placerConflicts.push({ section: sec, key: id, kept: 'theirs', erased: g });
+        }
+      }
+    }
+  }
+  const conflicts = [...(mergedResult.conflicts || []),
+    ...placerConflicts.filter(c => !(mergedResult.conflicts || []).some(s => s.section === c.section && s.key === c.key))];
+  return { ...mergedResult, conflicts, latest, latestText,
     applied: { renames: optsRenames || null, renamedBlocks: optsBlocks === undefined ? (optsRenames || null) : optsBlocks } };
 }
 // PER-6: the custom-data.js / room-maps.js pair is written by two renames, so a crash
@@ -594,25 +638,29 @@ async function readTombstones() {
     return t && typeof t === 'object' && !Array.isArray(t) ? t : null;
   } catch { return null; }
 }
+// V2-PER-1: tombstones are RECOMPUTED from the newest full data on every failed keep
+// (lastKeptWork does not move while keeps fail), never union-accumulated: an entry
+// re-created/re-modified after its deletion is simply no longer tombstoned. The CLI-while-
+// server-down path has no server save to recompute with, so applyTombstones additionally
+// refuses to tombstone an entry the union holds with a value that is neither the shipped
+// one nor the stale work file's — a later acknowledged write supersedes the tombstone.
 async function writeTombstones(full) {
   try {
-    const cur = (await readTombstones()) || { sections: {}, doors: [] };
-    const add = tombstoneOf(lastKeptWork, full);
-    const out = { sections: {}, doors: [] };
-    for (const k of MAPS) {
-      const ids = [...new Set([...(((cur.sections || {})[k] || [])), ...((add.sections || {})[k] || [])])];
-      if (ids.length) out.sections[k] = ids;
-    }
-    out.doors = [...new Map([...((cur.doors || [])), ...add.doors].map(d => [JSON.stringify(d), d])).values()];
+    const out = tombstoneOf(lastKeptWork, full);
     if (tombstoneCount(out)) await putFileAtomic(TOMBSTONE_FILE, `${JSON.stringify(out, null, 1)}\n`);
+    else { try { rmSync(TOMBSTONE_FILE, { force: true }); } catch { /* no sidecar to clear */ } }
   } catch (e) {
     console.error(`Could not record deletions made while the outside copy was unwritable (${publicError(e)}).`);
   }
 }
-function applyTombstones(merged, tomb) {
+function applyTombstones(merged, tomb, staleWork) {
   if (!tomb) return merged;
   const secs = tomb.sections && typeof tomb.sections === 'object' ? tomb.sections : {};
   for (const k of MAPS) for (const id of secs[k] || []) {
+    const cur = merged[k] ? merged[k][id] : undefined;
+    const shippedEntry = SHIPPED[k] ? SHIPPED[k][id] : undefined;
+    const staleEntry = staleWork && staleWork[k] ? staleWork[k][id] : undefined;
+    if (cur !== undefined && !same(cur, shippedEntry) && !same(cur, staleEntry)) continue; // re-created/modified after the deletion was recorded: the later write wins
     if (SHIPPED[k] && Object.hasOwn(SHIPPED[k], id)) merged[k][id] = JSON.parse(JSON.stringify(SHIPPED[k][id]));
     else delete merged[k][id];
   }
@@ -702,7 +750,7 @@ async function loadWork() {
   // V1-PER-1: deletions recorded while that keep was failing (tombstone sidecar) win over
   // the stale work file's copies, so they are not resurrected here.
   const tomb = await readTombstones();
-  const merged = applyTombstones(withWork(SHIPPED, unionWork(work, workOf(here, SHIPPED))), tomb);
+  const merged = applyTombstones(withWork(SHIPPED, unionWork(work, workOf(here, SHIPPED))), tomb, work);
   const shapeError = customDataError(merged) || (badDataKey(work) ? `data contains the forbidden key "${badDataKey(work)}"` : null);
   const r = shapeError
     ? { ok: false, errors: [shapeError] }
@@ -988,6 +1036,18 @@ async function devApi(req, res) {
         if (e.code !== 'STALE_PAIR') throw e;
         return { ok: false, saved: false, errors: [`${publicError(e)}: nothing was saved; try saving again.`] };
       }
+    }
+    // V2-PER-2: a dangling-glyph refusal must reach the person in plain words, never as
+    // gate jargon ("unknown tile '2'") — the common case is a placer whose enemy was
+    // erased and deleted in another editor while they were working.
+    if (!r.ok && Array.isArray(r.errors)) {
+      r.errors = r.errors.map(line => {
+        const m = /^(.*): unknown tile '([^']+)' at \d+,\d+$/.exec(String(line));
+        if (m && full.foes && !Object.hasOwn(full.foes, m[2])) {
+          return `${m[1]}: enemy ${m[2]} was deleted in another editor, so it is gone — its placements were erased too. Reload the editor and paint something else there, then save again.`;
+        }
+        return line;
+      });
     }
     if (r.ok && !body.check) {
       const sprites = full.sprites && typeof full.sprites === 'object' && !Array.isArray(full.sprites) ? full.sprites : {};
