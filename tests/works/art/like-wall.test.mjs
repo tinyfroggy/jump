@@ -146,3 +146,44 @@ test('BGL-5: the likeWall reference is sorted for rename and survives duplicate 
   assert.equal(grown.scenery.A9.likeWall, 'A2', 'resize keeps the wall reference (fit modes re-cover the new size)');
   assert.equal(grown.scenery.A9.likeWallFit, 'cover');
 });
+
+test('V2-BG-1: a scenery entry whose only content is a borrowed wall survives merge, duplicate, resize and the gates', async () => {
+  const { mergeWork } = await import('../../../editor/shared/merge.js');
+  const { sceneryEntryEmpty } = await import('../../../js/works/view/layer-fit.js');
+  const { readFileSync } = await import('node:fs');
+  // The pure predicate the editor's tidyScenery uses:
+  assert.equal(sceneryEntryEmpty({ likeWall: 'A2', likeWallFit: 'stretch' }), false, 'likeWall-only entry is content');
+  assert.equal(sceneryEntryEmpty({ likeWall: 'A2' }), false);
+  assert.equal(sceneryEntryEmpty({ sky: ['#000000', '#111111'] }), false, 'sky-only entry is content too');
+  assert.equal(sceneryEntryEmpty({ items: [], tiles: {} }), true, 'a truly empty entry is still tidied away');
+  assert.equal(sceneryEntryEmpty({ items: [{ art: 'x' }] }), false);
+  const src = readFileSync(new URL('../../../editor/rooms/rooms.js', import.meta.url), 'utf8');
+  const tidy = /function tidyScenery\(\) \{([\s\S]*?)\n\}/.exec(src);
+  assert.ok(tidy && tidy[1].includes('sceneryEntryEmpty'), 'tidyScenery delegates emptiness to the shared predicate');
+
+  const empty = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
+  const roomDef = { name: 'T', rects: [[30, 30, 1, 1]], map: Array.from({ length: CH }, () => '#'.repeat(CW)), params: {} };
+  const theirs = {
+    ...structuredClone(empty),
+    rooms: { A9: roomDef },
+    scenery: { A9: { likeWall: 'A2', likeWallFit: 'tile' } },
+  };
+  const merged = mergeWork(structuredClone(empty), theirs, { shipped: ['A1', 'A2'] });
+  assert.equal(merged.data.scenery.A9?.likeWall, 'A2', 'mergeWork keeps a likeWall-only entry');
+  assert.equal(merged.data.scenery.A9?.likeWallFit, 'tile');
+
+  const data = { rooms: { A9: structuredClone(roomDef) }, scenery: { A9: { likeWall: 'A2' } }, doors: [] };
+  const dup = duplicateRoomData(structuredClone(data), 'A9', 'A99', { x: 40, y: 0 });
+  assert.equal(dup.ok, true, JSON.stringify(dup));
+  assert.equal(dup.scenery.likeWall, 'A2', 'duplicate carries a likeWall-only entry');
+  const grown = structuredClone(data);
+  const rr = resizeRoom(grown, RECTS, 'A9', 2, 1);
+  assert.equal(rr.ok, true, JSON.stringify(rr));
+  assert.equal(grown.scenery.A9.likeWall, 'A2', 'resize keeps a likeWall-only entry');
+  const old = CUSTOM.scenery;
+  try {
+    CUSTOM.scenery = { A9: { likeWall: 'A2' } };
+    const e = []; checkArt({ A9: { w: 30, h: 17 }, A2: { w: 60, h: 17 } }, e);
+    assert.deepEqual(e.filter(m => /like|scenery/.test(m)), [], 'author gate accepts a likeWall-only entry (no items list)');
+  } finally { CUSTOM.scenery = old; }
+});

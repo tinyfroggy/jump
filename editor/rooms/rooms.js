@@ -14,7 +14,7 @@ import { EFFECTS, effectCanvas } from '../../js/works/art/astra/library.js';
 import { pen } from '../../js/works/art/astra/engraving.js';
 import { roomMid, sceneryFrameIndex } from '../../js/works/custom/art.js';
 import { thumbFrameIndex } from '../../js/works/custom/art-anim.js';
-import { roomRects as layerRoomRects, screenRects as layerScreenRects, stampInfo, clampedPos, itemOutsideRoom, normalizeFit, defaultDepthForLayer, MAX_ITEM_STAMPS, FIT_MODES } from '../../js/works/view/layer-fit.js';
+import { roomRects as layerRoomRects, screenRects as layerScreenRects, stampInfo, clampedPos, itemOutsideRoom, normalizeFit, defaultDepthForLayer, MAX_ITEM_STAMPS, FIT_MODES, sceneryEntryEmpty } from '../../js/works/view/layer-fit.js';
 import { LIKE, foeSpeed, foeDamage, foeHpCap } from '../../js/works/custom/custom.js';
 import { isHexColour } from '../../js/works/custom/drawing-check.js';
 import { DISTRICT_INFO, DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds, clampScreens, screenSize, thumbHash } from './room-preview.js';
@@ -209,11 +209,13 @@ function scOf(id, create = false) {
   return sc || null;
 }
 const skinAt = (c, r) => { const sc = data.scenery[cur.id]; return (sc && sc.tiles && sc.tiles[`${c},${r}`]) || null; };
-// Empty room settings are dropped before saving.
+// Empty room settings are dropped before saving. A borrowed wall (likeWall) or custom sky
+// colours alone are content (sceneryEntryEmpty in layer-fit.js): a dialog-created room's
+// ticked wall would otherwise vanish on the first autosave (V2-BG-1).
 function tidyScenery() {
   for (const [id, sc] of Object.entries(data.scenery)) {
     if (sc.tiles) for (const [k, n] of Object.entries(sc.tiles)) if (!data.blocks[n]) delete sc.tiles[k];
-    if (!(sc.items || []).length && !Object.keys(sc.tiles || {}).length && !sc.hideSky && !sc.hideWall && !sc.edgeShadows) delete data.scenery[id];
+    if (sceneryEntryEmpty(sc)) delete data.scenery[id];
   }
 }
 
@@ -2950,7 +2952,7 @@ function renderArt() {
       h('select', { onchange: e => setLook('likeWall', e.target.value || undefined) },
         h('option', { value: '', selected: !sc.likeWall }, 'This room’s own wall'),
         likeChoices.map(id => h('option', { value: id, selected: sc.likeWall === id }, `${id} — ${ROOMS[id] ? ROOMS[id].name : id} wall`)))),
-    sc.likeWall ? h('div', { class: 'row', title: 'How the borrowed wall fills this room. Every fit keeps filling it after a resize.' },
+    sc.likeWall ? h('div', { class: 'row', title: 'How the borrowed wall fills this room. Stretch, Cover and Tile keep filling it after a resize; As drawn keeps the wall’s own size.' },
       h('label', {}, 'Wall fit'),
       h('select', { onchange: e => setLook('likeWallFit', e.target.value) },
         [['stretch', 'Stretch to fill the room'], ['cover', 'Cover the room (crop)'], ['tile', 'Tile across the room'], ['once', 'As drawn (native size)']].map(([v, label]) => h('option', { value: v, selected: likeWallFitOf(sc) === v }, label)))) : '',
@@ -3070,7 +3072,7 @@ function renderItemProps() {
     fit === 'once' && num('repeat', 'Repeat sideways', 8, 0, 0, 4096, 'Repeat the picture sideways every this many pixels (0 = only once, at least 1). Good for skylines and fences.'),
     fit === 'once' && num('repeatY', 'Repeat down', 8, 0, 0, 4096, 'Repeat the picture downwards every this many pixels (0 = only once, at least 1).'),
     fit === 'cover' && (+it.scale || 1) < 1 ? h('div', { class: 'hint' }, 'Size is below 1, so the cover is zoomed out past the picture — the room’s edges can show beyond it. Size 1 fills the room.') : '',
-    stamps.capped ? h('div', { class: 'hint' }, `Very many copies in this room (over ${MAX_ITEM_STAMPS}) — this whole-room view draws at most that many, top-left first. The game draws every copy on screen, so only raise the repeat or size if the room feels slow.`)
+    stamps.capped ? h('div', { class: 'hint' }, `Very many copies in this room (over ${MAX_ITEM_STAMPS}) — this whole-room view draws at most that many, top-left first. In the game, tiled pictures draw every copy on screen; a picture repeating sideways and down draws at most 32768 on-screen copies. Raise the repeat or size if the room feels slow or sparse.`)
       : stamps.count > 1 ? h('div', { class: 'hint' }, `≈ ${stamps.count} copies in this room.`) : '',
     !spec && num('fps', 'Animation', 1, Number(data.sprites[it.art]?.fps) > 0 ? Number(data.sprites[it.art].fps) : 6, 1, 30, 'Animation speed in frames a second'),
     h('div', { class: 'row' }, h('label', { style: 'min-width:0' }, h('input', { type: 'checkbox', checked: !!it.flip, onchange: e => change('flip', e.target.checked || undefined) }), ' mirrored')),

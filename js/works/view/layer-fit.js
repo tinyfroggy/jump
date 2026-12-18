@@ -28,9 +28,9 @@ export const FIT_MODES = ['once', 'stretch', 'cover', 'tile'];
 // Defence in depth against a pathological repeat (BGL-7): the editor's whole-room view never
 // stamps more than MAX_ITEM_STAMPS copies of one item (stampInfo reports when that cap bites,
 // and the view draws top-left first). On the game screen a *tiled* item is generated only for
-// the visible window, so its stamps are never truncated — the screen cannot be left partly
-// uncovered however small the tile (V1-backdrops-5); a 'once' item repeating on both axes is
-// capped at MAX_SCREEN_STAMPS visible copies, far above any spacing a picture is drawn at.
+// the visible window and never truncated, so however small the tile the screen cannot be left
+// partly uncovered (V1-backdrops-5); a 'once' item repeating on both axes is capped at
+// MAX_SCREEN_STAMPS visible copies — the editor hint names both caps (V2-BG-4).
 export const MAX_ITEM_STAMPS = 8192;
 export const MAX_SCREEN_STAMPS = 32768;
 export const REPEAT_MAX = 4096;
@@ -209,23 +209,41 @@ export function itemVisibleInRoom(it, imgW, imgH, levelW, levelH) {
 // The item would vanish from the room entirely (its only rect, or every copy, is outside).
 export const itemOutsideRoom = (it, imgW, imgH, levelW, levelH) => !itemVisibleInRoom(it, imgW, imgH, levelW, levelH);
 
+// Is a scenery entry carrying nothing at all? (The editor's tidy step drops such entries
+// before saving.) A borrowed wall (likeWall) or custom sky colours are content on their own:
+// a new room created with the dialog's wall ticked has exactly that and nothing else yet,
+// and deleting the entry would silently take the promised wall with it (V1/BGL-5 wave 5).
+export function sceneryEntryEmpty(sc) {
+  if (!sc || typeof sc !== 'object') return true;
+  return !(Array.isArray(sc.items) && sc.items.length)
+    && !Object.keys(isObjShallow(sc.tiles) ? sc.tiles : {}).length
+    && !sc.hideSky && !sc.hideWall && !sc.edgeShadows && !sc.likeWall && !sc.sky;
+}
+const isObjShallow = v => !!v && typeof v === 'object' && !Array.isArray(v);
+
 // Clamp an item's position so it can be dragged/typed/pasted back into view (BGL-8): a 'once'
 // picture may overhang by up to one picture-width (a backdrop bleeding off an edge stays
-// legal), a repeating/tiled picture's anchor is folded modulo its spacing into the room (the
-// same copies, starting inside), and a room-fitting picture's position is left alone.
+// legal), a repeating picture's anchor is folded modulo its spacing into the room (the same
+// copies, starting inside), and a room-fitting picture's position is left alone. When the
+// spacing is wider than the room, a folded phase can still strand every copy outside (no
+// representative intersects the room): that axis then falls back to plain clamping, accepting
+// the phase shift only in that stranded case (V2-BG-3).
 export function clampedPos(it, imgW, imgH, levelW, levelH) {
   const W = dim(levelW) || VIEW_W, H = dim(levelH) || VIEW_H;
   const iw = dim(imgW), ih = dim(imgH);
   const x = Number.isFinite(+it?.x) ? +it.x : 0, y = Number.isFinite(+it?.y) ? +it.y : 0;
   if (!iw || !ih || fitsToRoom(normalizeFit(it))) return { x, y };
-  const s = itemScale(it), bw = iw * s, bh = ih * s, fit = normalizeFit(it);
-  const fold = (v, step) => ((v % step) + step) % step;
+  const s = itemScale(it), bw = iw * s, bh = ih * s;
   const clamp1 = (v, span, size) => Math.max(-(size - 1), Math.min(span - 1, v));
-  const rx = fit === 'tile' ? bw : effectiveRepeat(it.repeat);
-  const ry = fit === 'tile' ? bh : effectiveRepeat(it.repeatY);
+  const place = (v, step, span, size) => {
+    if (!step) return clamp1(v, span, size);
+    const f = ((v % step) + step) % step;
+    if (f < span || f - step + size > 0) return f; // a copy still intersects the room
+    return clamp1(v, span, size);
+  };
   return {
-    x: rx ? fold(x, rx) : clamp1(x, W, bw),
-    y: ry ? fold(y, ry) : clamp1(y, H, bh),
+    x: place(x, effectiveRepeat(it.repeat), W, bw),
+    y: place(y, effectiveRepeat(it.repeatY), H, bh),
   };
 }
 

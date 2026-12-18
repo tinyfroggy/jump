@@ -75,7 +75,7 @@ test('layer-fit: repeatY tiles downward as its own spacing, and stamp counts cap
   const info = stampInfo(flood, 20, 10, 5760, 3264);
   assert.ok(info.capped && info.count > MAX_ITEM_STAMPS, `stampInfo flags the flood: ${JSON.stringify(info)}`);
   assert.equal(roomRects(flood, 20, 10, 5760, 3264).length, MAX_ITEM_STAMPS, 'the room view stops at the cap');
-  assert.ok(screenRects(flood, 20, 10, 5760, 3264, { x: 100, y: 100 }).length <= MAX_SCREEN_STAMPS, 'the once-repeat screen grid stops at the screen cap');
+  assert.equal(screenRects(flood, 20, 10, 5760, 3264, { x: 100, y: 100 }).length, MAX_SCREEN_STAMPS, 'the once-repeat screen grid stops at the named screen cap (V2-BG-4)');
   // V1-backdrops-5: a tiny tile is never truncated on screen — every visible copy draws.
   const tiny = screenRects({ layer: 'back', fit: 'tile', x: 0, y: 0, depth: 1, scale: 0.25 }, 20, 10, 480, 272, { x: 0, y: 0 });
   const need = Math.ceil(480 / 5) * Math.ceil(270 / 2.5);
@@ -132,5 +132,23 @@ test('V1-backdrops-6: the editor hint states the scoped guarantee (depth<=1), th
   assert.ok(!src.includes('at any room size and every camera.'), 'the unscoped claim is gone');
   assert.match(src, /Size is below 1, so the cover is zoomed out/, 'cover below size 1 warns');
   assert.match(src, /whole-room view draws at most that many/, 'cap hint names the room view only');
-  assert.match(src, /The game draws every copy on screen/, 'cap hint states the game draws visible tiles fully');
+  assert.match(src, /at most 32768 on-screen copies/, 'cap hint names the screen cap for twice-repeating pictures (V2-BG-4)');
+  assert.match(src, /tiled pictures draw every copy on screen/, 'cap hint states tiles draw fully');
+});
+
+test('V2-BG-3: clampedPos never strands a repeating picture when spacing exceeds the room', () => {
+  // Verifier minimal cases: spacing wider than the room can phase-strand a folded anchor.
+  const cases = [
+    [{ layer: 'front', x: -20, y: 0, repeat: 2000 }, 480, 272],
+    [{ layer: 'front', x: 0, y: 9999, repeatY: 286 }, 480, 272],
+    [{ layer: 'front', x: 0, y: 1416, repeat: 1, repeatY: 286 }, 480, 272],
+    [{ layer: 'front', x: 5000, y: 5000, repeat: 4096, repeatY: 4096 }, 960, 544],
+  ];
+  for (const [it, W, H] of cases) {
+    const moved = { ...it, ...clampedPos(it, 20, 10, W, H) };
+    assert.ok(itemVisibleInRoom(moved, 20, 10, W, H), `still outside ${W}x${H} after clamp: ${JSON.stringify(moved)} (from ${JSON.stringify(it)})`);
+  }
+  // Small spacings still fold phase-preservingly (the BGL-8/Q4 contract unchanged):
+  const folded = clampedPos({ layer: 'back', x: 900, y: 10, repeat: 80 }, 20, 10, 480, 272);
+  assert.equal(((900 - folded.x) % 80 + 80) % 80, 0, 'ordinary fold keeps the copy phase');
 });
