@@ -478,3 +478,34 @@ test('share-ready: starting the editors on the committed data and maps changes n
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// npm run check audits every closable door, so the editors must say what that audit would:
+// otherwise a gate the editor accepted is refused later, with nothing on screen to fix.
+test('share-ready: what the door audit refuses in an editor room, the editor warns about first', async () => {
+  const [startId, bossId] = freshIds(2);
+  const wall = (c, r0, r1, ch = '#') => Array.from({ length: r1 - r0 + 1 }, (_, i) => ({ c, r: r0 + i, ch }));
+  // The boss room's door is on its left wall; its floor is one step above the doorway's.
+  const world = bossTiles => ({ ...EMPTY, doors: [[startId, bossId, {}]], rooms: {
+    [startId]: { name: 'Start', rects: [[1, 1, 1, 1]], world: 'gates', worldName: 'Gates', start: true, map: roomMap(CW, CH, [{ c: 8, r: CH - 3, ch: 'P' }]), params: {} },
+    [bossId]: { name: 'Boss', rects: [[2, 1, 1, 1]], world: 'gates', map: roomMap(CW, CH, bossTiles), params: {} },
+  } });
+  const fullGate = [...wall(8, 1, 11), ...wall(8, 12, 14, 'G')];
+  const cases = [
+    ['a full-height gate past the doorway', fullGate, null],
+    ['a short gate you can walk around', [...wall(8, 12, 12), ...wall(8, 13, 14, 'G')], /does not close off the door/],
+    ['rock right behind the gate', [...fullGate, ...wall(9, 1, 14)], /stays blocked even with its gate open/],
+  ];
+  for (const [what, tiles, warning] of cases) {
+    const s = sandbox(world(tiles));
+    try {
+      const built = s.exec(['tools/works/author-works.mjs']);
+      assert.ok(built.ok, `${what}: ${built.out}`);
+      const { MAPS: maps, DOOR_TABLE } = await s.maps();
+      const audit = auditRoom(bossId, maps[bossId], DOOR_TABLE[bossId]);
+      const strict = s.exec(['tools/works/author-works.mjs', '--check', '--strict']);
+      assert.equal(audit.issues.length === 0, !warning, `${what}: door audit ${JSON.stringify(audit.issues)}`);
+      assert.equal(strict.ok, !warning, `${what}: strict author ${strict.out}`);
+      if (warning) assert.match(built.out, warning, what);
+    } finally { s.done(); }
+  }
+});

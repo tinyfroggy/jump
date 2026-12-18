@@ -4,6 +4,7 @@
 // editor can never block a door). Every problem is pushed to `errors` in the author tool's words.
 import { room } from './world.mjs';
 import { VESSELS } from './secrets.mjs';
+import { auditRoom } from './door-rules.mjs';
 import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, FOE_BASES, FOE_GLYPH_POOL, foeHpCap, worldOf, WORLD_RE, MAIN_WORLD, GAME_BOSSES } from '../../js/works/custom/custom.js';
 import { RECTS, validRects, SOLID_TILE_SET } from '../../js/works/world/layout.js';
 import { roomSoundErrors } from '../../js/works/world/room-sound.js';
@@ -635,4 +636,23 @@ export function foeParamErrors(id, def, grid) {
     }
   }
   return out;
+}
+
+// The door audit (door-rules.mjs, part of npm run check) on every room made or repainted in
+// the editors, said in plain words while the person can still fix it. A gate with air past its
+// ends already has its own warning in checkArt.
+export function checkClosers(R, table, warnings) {
+  const custom = customRoomIds(), repainted = Object.keys(isObj(CUSTOM.overrides) ? CUSTOM.overrides : {}).filter(id => R[id] && !custom.includes(id));
+  for (const id of [...custom, ...repainted]) {
+    const g = R[id];
+    if (!g || !g.lines) continue;
+    const found = auditRoom(id, g.lines(), table[id] || []);
+    for (const { door, what } of found ? found.issues : []) {
+      const to = door.split('->')[1];
+      if (what.startsWith('closed door can be bypassed')) warnings.push(`${id}: the boss gate or shutter does not close off the door to ${to}, you can get around it — paint rock so the only way to that door goes through it`);
+      else if (what.startsWith('a shutter door with no closer')) warnings.push(`${id}: the shutter door to ${to} has no shutter tiles in its doorway — paint them there, or make it an ordinary door`);
+      else if (what === 'opened door is not traversable') warnings.push(`${id}: the door to ${to} stays blocked even with its gate open — clear the rock just behind the gate`);
+      else if (door.includes(' shutter ')) warnings.push(`${id}: a shutter does not seal — paint rock directly past both ends of it`);
+    }
+  }
 }
