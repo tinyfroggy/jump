@@ -45,24 +45,21 @@ async function freshHome(t) {
   const ctx = await browser.newContext();
   t.after(() => ctx.close());
   const page = await ctx.newPage();
-  await Promise.race([
-    page.goto(`${url.replace(/\/$/, '')}/editor/`, { waitUntil: 'domcontentloaded' }),
-    new Promise((_, rej) => globalThis.setTimeout(() => rej(new Error(`editor page load exceeded ${HTTP_TIMEOUT_MS} ms`)), HTTP_TIMEOUT_MS)),
-  ]);
-  await page.waitForFunction(() => [...document.querySelectorAll('iframe')].some(f => f.src.includes('/editor/home')));
+  // A cleared timer: one left running kept the process alive for minutes after both tests passed.
+  let limit;
+  try {
+    await Promise.race([
+      page.goto(`${url.replace(/\/$/, '')}/editor/`, { waitUntil: 'domcontentloaded', timeout: HTTP_TIMEOUT_MS }),
+      new Promise((_, rej) => { limit = globalThis.setTimeout(() => rej(new Error(`editor page load exceeded ${HTTP_TIMEOUT_MS} ms`)), HTTP_TIMEOUT_MS); }),
+    ]);
+  } finally { clearTimeout(limit); }
   return page;
 }
 
+// Click a Home card once Home has loaded in its frame and drawn it: the frame locator waits for
+// both. The iframe's src attribute is set long before either.
 async function clickHomeCard(page, label) {
-  const handles = await page.$$('iframe.page');
-  for (const h of handles) {
-    const frame = await h.contentFrame();
-    if (frame && frame.url().includes('/editor/home')) {
-      await frame.getByText(label, { exact: false }).first().click();
-      return true;
-    }
-  }
-  return false;
+  await page.frameLocator('iframe.page.on').locator('button.make-card', { hasText: label }).click({ timeout: HTTP_TIMEOUT_MS });
 }
 
 async function visibleFrameState(page, selector) {
@@ -79,16 +76,20 @@ async function visibleFrameState(page, selector) {
 
 test('BEG-1: Home "Make a level" opens the new-room dialog on a fresh frame', { skip: !run && 'needs PLAYWRIGHT_CORE pointing at a playwright-core install (no browser available here; the test starts its own dev server when JUMP_URL is unset)' }, async t => {
   const page = await freshHome(t);
-  assert.equal(await clickHomeCard(page, 'Make a level'), true, 'the Make a level card is there');
-  await page.waitForTimeout(5000);
+  await clickHomeCard(page, 'Make a level');
+  // Waits for the Rooms page to load, boot and take the queued press; the assert below reports.
+  await page.frameLocator('iframe.page.on').locator('dialog#dlg[open]').waitFor({ timeout: HTTP_TIMEOUT_MS }).catch(() => {});
   const dlg = await visibleFrameState(page, '#dlg');
   assert.deepEqual(dlg.open, true, `the new-room dialog opened (hash ${await page.evaluate(() => location.hash)}, dlg=${JSON.stringify(dlg)})`);
 });
 
 test('BEG-1: Home "New enemy" starts a new enemy on a fresh frame', { skip: !run && 'needs PLAYWRIGHT_CORE pointing at a playwright-core install (no browser available here; the test starts its own dev server when JUMP_URL is unset)' }, async t => {
   const page = await freshHome(t);
-  assert.equal(await clickHomeCard(page, 'New enemy'), true, 'the New enemy card is there');
-  await page.waitForTimeout(5000);
+  await clickHomeCard(page, 'New enemy');
+  await page.waitForFunction(() => [...document.querySelectorAll('iframe.page.on')].some(f => {
+    const doc = f.contentDocument;
+    return /Enemy 2/.test(`${doc?.querySelector('#name')?.value} ${doc?.querySelector('#enemyList')?.textContent}`);
+  }), null, { timeout: HTTP_TIMEOUT_MS }).catch(() => {}); // the asserts below report
   const hash = await page.evaluate(() => location.hash);
   assert.match(hash, /#enemies/, `the Enemies view opened (hash ${hash})`);
   const made = await page.evaluate(() => {

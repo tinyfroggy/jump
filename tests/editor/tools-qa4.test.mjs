@@ -237,6 +237,18 @@ test('tools QA4: check validates TMPDIR first and bounds a black-holed origin fe
     git('add', '-A'); git('commit', '-qm', 'tiny');
     const base = git('rev-parse', 'HEAD').stdout.trim();
     git('update-ref', 'refs/remotes/origin/main', base);
+    // V5-tests-4: check keeps the strict author step. An author tool that only fails a strict
+    // check must fail the whole run at that step. No origin yet, so nothing waits on a fetch.
+    const strictTmp = join(dir, 'tmp-strict');
+    mkdirSync(strictTmp);
+    writeFileSync(join(repo, 'tools/works/author-works.mjs'),
+      'const a = process.argv.slice(2); process.exit(a.includes("--check") && a.includes("--strict") ? 1 : 0);\n');
+    git('commit', '-qam', 'strict author step fails');
+    const strict = spawnSync(process.execPath, ['tools/check.mjs', '--at', 'HEAD'],
+      { cwd: repo, encoding: 'utf8', timeout: 240000, env: { ...process.env, TMPDIR: strictTmp } });
+    assert.notEqual(strict.status, 0, `check fails when the strict author gate fails:\n${out(strict).slice(-1500)}`);
+    assert.match(out(strict), /FAIL\s+author gate \(strict\)/, `the failing step is named:\n${out(strict).slice(-1500)}`);
+    git('reset', '-q', '--hard', base);
     git('remote', 'add', 'origin', `http://127.0.0.1:${port}/black-hole.git`);
 
     // Good TMPDIR: the fetch is attempted against the silent server, times out at 15 s, and check
