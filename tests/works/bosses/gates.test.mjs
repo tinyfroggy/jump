@@ -445,6 +445,43 @@ for (const side of ['L', 'R']) {
   });
 }
 
+// V8-rooms-2: a planless boss spawned with its centre inside the gate block (only reachable
+// through imported/legacy data; the editor refuses creating it now) walks out through the open
+// gate before the 1 s linger steps it clear. The gates must not then shut with the hero inside
+// the arena and the boss sealed in the vestibule behind them — they wait until the boss is on
+// the hero's side (stepped in if it comes back to the gate), and never shut before the hero has
+// crossed either (no fight in the vestibule). Damage is held off so a death-respawn cannot mask
+// the shut moment (the verifier's gates-separate property, gate 3 centre-in-gate replayed).
+for (const side of ['L', 'R']) {
+  for (const gateCol of [1, 3]) {
+    test(`boss gates: a planless boss spawned with its centre in the ${side} door's gate never seals the hero and the boss apart`, () => {
+      const sim = sideArena(side, gateCol, { boss: '5', extra: (g, at) => { g[14][at(20)] = '.'; g[12][at(gateCol)] = '5'; } }); // on a middle gate tile
+      sim.input.hold(sim.inKey);
+      let shut = false;
+      for (let i = 0; i < 3000 && !shut; i++) {
+        sim.p.iframeT = 9;
+        sim.step(1);
+        if (sim.run.roomId !== sim.arena || sim.world.level.gatesOpen) continue;
+        const boss = sim.boss();
+        assert.ok(sim.tail() >= gateCol + 1, `the gates shut with the hero ${sim.tail().toFixed(2)} tiles in, not past them`);
+        assert.ok(boss, 'the boss is shut in with the hero');
+        assert.ok(side === 'L' ? boss.x >= (gateCol + 1) * T : boss.x + boss.w <= (29 - gateCol) * T,
+          `the boss is on the hero's side of the gate at the shut (x ${boss.x})`);
+        shut = true;
+      }
+      sim.input.release(sim.inKey);
+      assert.ok(shut, 'the gates shut once the boss is on the hero\'s side');
+      sim.input.hold(sim.outKey);
+      for (let i = 0; i < 300; i++) { sim.p.iframeT = 9; sim.step(1); }
+      sim.input.release(sim.outKey);
+      assert.equal(sim.run.roomId, sim.arena, 'no walking back out through the shut gate');
+      damageEnemy(sim.world, sim.boss(), 999, 'sword');
+      sim.step(2);
+      assert.equal(sim.world.level.gatesOpen, true, 'gates open when the boss dies');
+    });
+  }
+}
+
 // A foe that keeps coming back into the gate (a patroller crossing it, or an anchored kind
 // pinned to a spawn inside it) is stepped clear a few times, then the gate shuts without it:
 // the hero inside is shut in either way, never crushed into the gate tile.

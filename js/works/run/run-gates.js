@@ -192,15 +192,39 @@ function arenaBosses(world, bosses) {
   // The walk still reaches a way in when a gap leads past a gate (no rock above it, say), or when
   // the hero is in front of the gates with a boss that ran out. Then the hero must also be on the
   // arena's side (where the boss was placed) of every gate between that way in and the arena.
-  const ways = (world.works.info.doors || []).map(d => doorway(level, d)).filter(w => w.cells.some(i => seen[i]));
-  if (!ways.length) return here;
+  const doors = (world.works.info.doors || []).map(d => doorway(level, d));
+  const ways = doors.filter(w => w.cells.some(i => seen[i]));
   const gates = gateBlocks(level);
+  // The arena side of a gate for a boss placed with its centre inside the gate block (home
+  // side 0): the side away from the nearest door, the way in this gate guards. Fixed per gate
+  // (not per reachable way, or a second door beyond the arena would argue the arena is behind
+  // the hero and the gates would never shut).
+  const arenaOf = g => {
+    let best = null, bestD = Infinity;
+    for (const w of doors) {
+      const m = w[g.axis], d = m < g.lo ? g.lo - m : m > g.hi ? m - g.hi : 0;
+      if (d < bestD) { bestD = d; best = w; }
+    }
+    const s = best ? sideOf(g, best) : 0;
+    return s ? -s : wholly(g, p);
+  };
   return here.filter(boss => {
     const home = { x: boss.spawnX, y: boss.spawnY, w: boss.w, h: boss.h };
-    return gates.every(g => ways.every(w => {
-      const arena = sideOf(g, home);
-      return sideOf(g, w) * arena >= 0 || wholly(g, p) === arena; // the whole body, not just past halfway
-    }));
+    return gates.every(g => {
+      const homeSide = sideOf(g, home), bossSide = wholly(g, boss), heroSide = wholly(g, p);
+      // The boss itself must be on the hero's side of the gate, not just placed there: a boss
+      // spawned with its centre inside the gate block (home side 0, only reachable through
+      // imported/legacy data — the editor refuses creating it) walks out through the open gate
+      // before the linger steps it clear, and shutting now would seal it in the vestibule with
+      // the hero inside the arena (V8-rooms-2). A boss straddling the gate (side 0) still
+      // counts — the step-out places it on the hero's side. A boss that broke into the hero's
+      // chamber from its own side (judged by where it is now, not where it was placed) counts
+      // too: it is on the hero's side of every gate here.
+      if (bossSide && heroSide && bossSide !== heroSide) return false;
+      if (!ways.length) return true;
+      const arena = homeSide || arenaOf(g);
+      return ways.every(w => !arena || sideOf(g, w) * arena >= 0 || heroSide === arena); // the whole body, not just past halfway
+    });
   });
 }
 
