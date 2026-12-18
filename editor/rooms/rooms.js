@@ -1101,7 +1101,7 @@ addEventListener('keyup', e => {
   if (e.key.startsWith('Arrow')) { clearTimeout(nudgeT); nudgeT = 0; commitHist(); }
 });
 addEventListener('resize', resize);
-addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+addEventListener('beforeunload', e => { if (dirty) { writeDraft(); e.preventDefault(); e.returnValue = ''; } }); // V2-beginner-5: flush the draft on the way out too
 
 // --- panels ----------------------------------------------------------------------------------
 function buildTools() {
@@ -1906,6 +1906,7 @@ function createRoom({ district, name, w, h: hh, x, y, likeWall, likeWallFit }) {
     : near.length ? `${id} created next to ${near.join(', ')}, but rock behind those walls is too thick for a door tunnel there`
     : `${id} created: it has no neighbour yet, so no door`) + (likeWall ? ` Its back wall is borrowed from ${likeWall}, stretched to fit — change it under Art layers › Room look.` : ''));
   if (bossForNewRoom) { const k = bossForNewRoom; bossForNewRoom = null; setRoomBoss(k); }
+  writeDraft(); // creation is durable NOW, not at the debounce (V2-beginner-5)
 }
 // A separate map: one start room (P on its floor, the default ground) at the top left of its own
 // grid. Everything else is up to the designer; the player starts there with the sword only.

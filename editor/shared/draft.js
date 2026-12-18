@@ -95,6 +95,25 @@ export function createDraftStore(key, { storage = undefined, delay = 700, onFail
         if (payload) api.write(payload);
       }, delay);
     },
+    // V2-beginner-5: write NOW (cancel any pending debounce). Creation paths call this so
+    // a brand-new drawing/enemy/boss/room is durable the moment it appears on screen —
+    // closing the window a moment later (even a crash with no unload event) cannot lose it.
+    flush(makePayload) {
+      clearTimeout(timer);
+      timer = 0;
+      let payload = null;
+      try { payload = makePayload(); } catch { payload = null; }
+      return payload ? api.write(payload) : false;
+    },
+    // Flush on unload while dirty: even a change made inside the debounce window is kept
+    // when the user closes the tab and accepts the Leave prompt. Returns an unregister fn.
+    guardUnload(isDirty, makePayload, target = undefined) {
+      const t = target !== undefined ? target : (typeof globalThis !== 'undefined' ? globalThis : null);
+      if (!t || typeof t.addEventListener !== 'function') return () => {};
+      const fn = () => { try { if (isDirty()) api.flush(makePayload); } catch { /* best effort */ } };
+      t.addEventListener('beforeunload', fn);
+      return () => { try { t.removeEventListener('beforeunload', fn); } catch { /* best effort */ } };
+    },
     clear() {
       clearTimeout(timer);
       timer = 0;

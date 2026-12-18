@@ -47,9 +47,9 @@ function recollect() {
 // keyed to the snapshot of the saved rooms/overrides it was taken against.
 const DRAFT_SECTIONS = ['rooms', 'overrides'];
 let draftStore = null; // owns the saved marker (draft.js): advanced only to what a save SENT (V3-PER-1)
-function scheduleDraft() {
-  if (draftStore) draftStore.schedule(() => ({ savedSnapshot: draftStore.savedSnapshot, sections: { rooms: data.rooms, overrides: data.overrides }, extra: { edits: [...edits.entries()], selectedKey } }));
-}
+function draftPayload() { return { savedSnapshot: draftStore.savedSnapshot, sections: { rooms: data.rooms, overrides: data.overrides }, extra: { edits: [...edits.entries()], selectedKey } }; }
+function scheduleDraft() { if (draftStore) draftStore.schedule(draftPayload); }
+function flushDraft() { if (draftStore) draftStore.flush(draftPayload); } // a made copy is durable NOW (V2-beginner-5)
 function setDirty(v) {
   dirty = v;
   $('#state').innerHTML = v ? '<span style="color:var(--gold)">● unsaved changes</span>' : '<span style="color:var(--green)">saved</span>';
@@ -190,6 +190,7 @@ function renderEditor() {
         if (!r.created) { toast('This room already has your own copy.'); return; }
         data = r.data;
         recollect();
+        flushDraft();
         renderList(); renderEditor(); drawPreview();
         toast(`Your own copy of ${e.room}'s words is ready to edit. Change the words and press Save — the game's room is untouched.`, 5000);
       } }, 'Make my own copy of these words')));
@@ -256,6 +257,7 @@ data = { ...EMPTY(), ...(await loadData()) };
 saver = textsSaver(() => data);
 draftStore = createDraftStore('jump-editor:draft:texts', { sections: DRAFT_SECTIONS, onFail: () => toast('Unsaved work could not be kept in this browser (storage full or blocked): with auto-save off, a reload would lose it.', 7000) });
 draftStore.init(data);
+draftStore.guardUnload(() => dirty, draftPayload);
 const adoptedDraft = draftStore.adopt();
 if (adoptedDraft) {
   const pairs = adoptedDraft.extra && Array.isArray(adoptedDraft.extra.edits) ? adoptedDraft.extra.edits : [];

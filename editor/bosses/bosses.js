@@ -48,9 +48,9 @@ const workFight = () => draft || (foe() && foe().fight) || starterFight();
 // exactly what the draft was taken against, cleared by any successful save.
 const DRAFT_SECTIONS = ['foes'];
 let draftStore = null; // owns the saved marker (draft.js): advanced only to what a save SENT (V3-PER-1)
-function scheduleDraft() {
-  if (draftStore) draftStore.schedule(() => ({ savedSnapshot: draftStore.savedSnapshot, sections: { foes: data.foes }, extra: { glyph: selGlyph, fightDraft: draft ? JSON.parse(JSON.stringify(draft)) : null } }));
-}
+function draftPayload() { return { savedSnapshot: draftStore.savedSnapshot, sections: { foes: data.foes }, extra: { glyph: selGlyph, fightDraft: draft ? JSON.parse(JSON.stringify(draft)) : null } }; }
+function scheduleDraft() { if (draftStore) draftStore.schedule(draftPayload); }
+function flushDraft() { if (draftStore) draftStore.flush(draftPayload); } // creation is durable NOW (V2-beginner-5)
 function markDirty() {
   dirty = true; changeCount++;
   $('#state').innerHTML = '<span style="color:var(--gold)">● unsaved changes</span>';
@@ -231,7 +231,7 @@ function renderSettings() {
         const r = duplicateFoe(data.foes, selGlyph);
         if (!r) return toast(`All ${FOE_GLYPH_POOL.length} paint keys are in use: delete one first.`);
         data.foes[r.glyph] = r.foe; commitDraft(); selGlyph = r.glyph; draft = null;
-        markDirty(); renderList(); renderSettings(); renderPhases(); renderPhasePick(); resetPreview();
+        markDirty(); flushDraft(); renderList(); renderSettings(); renderPhases(); renderPhasePick(); resetPreview();
         toast(`“${r.foe.name}” made with paint key ${r.glyph}.`);
       } }, 'Duplicate'),
       h('button', { class: 'danger', 'data-icon': 'trash', title: 'Delete this boss', onclick: confirmDelete }, 'Delete boss')),
@@ -324,7 +324,7 @@ function newBoss() {
   }
   data.foes[gl] = { name: 'New boss', base: 'charger', hp: 80, sprite: pick, size: 2, boss: true, tier: 'boss', air: false, fight: starterFight() };
   selGlyph = gl; draft = null; selPhase = 0; previewPhase = 0;
-  markDirty(); renderList(); renderSettings(); renderPhases(); renderPhasePick(); resetPreview();
+  markDirty(); flushDraft(); renderList(); renderSettings(); renderPhases(); renderPhasePick(); resetPreview();
   etrack('new_boss', { glyph: gl });
   toast('New boss made. Add moves below the preview.');
 }
@@ -692,6 +692,7 @@ async function boot() {
   saver = bossesSaver(() => data);
   draftStore = createDraftStore('jump-editor:draft:bosses', { sections: DRAFT_SECTIONS, onFail: () => toast('Unsaved work could not be kept in this browser (storage full or blocked): with auto-save off, a reload would lose it.', 7000) });
   draftStore.init(data);
+  draftStore.guardUnload(() => dirty, draftPayload);
   auto = autoSaver(() => save(true));
   const adoptedDraft = draftStore.adopt();
   if (adoptedDraft) {
