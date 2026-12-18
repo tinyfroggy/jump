@@ -24,7 +24,7 @@ import '../../js/chapter/enemies.js'; // registers the six proven behaviours the
 // The one foe contract (ENT-9): normalize, save shape, health cap by tier, glyph pool, delete
 // guard and duplicate live in editor/shared/foe-core.js and are re-exported here for the tests
 // and pages that already import them from this module.
-import { clampSpeed, clampDamage, clampHealth, clampSize, nextFreeGlyph, nextFreeDigit, normalizeFoe, foeToSave, allMaps, roomsUsingGlyph, foePlacement, deleteFoeWithErase, duplicateFoe, foeHpCap, FOE_GLYPH_POOL, adoptFreshFoes, foeNameClash } from '../shared/foe-core.js';
+import { clampSpeed, clampDamage, clampHealth, clampSize, nextFreeGlyph, nextFreeDigit, normalizeFoe, foeToSave, allMaps, roomsUsingGlyph, foePlacement, deleteFoeWithErase, duplicateFoe, foeHpCap, FOE_GLYPH_POOL, adoptFreshFoes, foeNameClash, foeSelection } from '../shared/foe-core.js';
 export { clampSpeed, clampDamage, clampHealth, clampSize, nextFreeGlyph, nextFreeDigit, normalizeFoe, foeToSave, allMaps, roomsUsingGlyph, FOE_GLYPH_POOL };
 
 // --- the movement cards (pure data, tested in tests/editor/enemy.test.mjs) ---------------------
@@ -103,9 +103,10 @@ function frameOf(sprite, i) {
 // taken against, cleared by any successful save.
 const DRAFT_SECTIONS = ['foes'];
 let draftStore = null; // owns the saved marker (draft.js): advanced only to what a save SENT (V3-PER-1)
-function draftPayload() { return { savedSnapshot: draftStore.savedSnapshot, sections: { foes: data.foes }, extra: { glyph, trash: foeTrash.pending ? JSON.parse(JSON.stringify(foeTrash.pending)) : null } }; }
-function scheduleDraft() { if (draftStore) draftStore.schedule(draftPayload); }
-function flushDraft() { if (draftStore) draftStore.flush(draftPayload); } // creation is durable NOW (V2-beginner-5)
+function draftPayload() { return { savedSnapshot: draftStore.savedSnapshot, sections: { foes: data.foes }, extra: { glyph: draftGlyph || glyph, trash: foeTrash.pending ? JSON.parse(JSON.stringify(foeTrash.pending)) : null } }; } // glyph = the foe being EDITED when the draft began (V3-coverage-4)
+let draftGlyph = null; // the foe the current draft's edits belong to; captured at first dirtying change
+function scheduleDraft() { if (!draftGlyph) draftGlyph = glyph; if (draftStore) draftStore.schedule(draftPayload); }
+function flushDraft() { if (!draftGlyph) draftGlyph = glyph; if (draftStore) draftStore.flush(draftPayload); } // creation is durable NOW (V2-beginner-5)
 function setDirty(v) {
   dirty = v; if (v) edits++;
   const el = $('#state'); if (el) el.innerHTML = v ? '<span style="color:var(--gold)">● unsaved changes</span>' : '<span style="color:var(--green)">saved</span>';
@@ -357,7 +358,7 @@ async function deleteEnemy() {
           if (r && r.ok) {
             adoptSavedFoeSections(data, r);
             if (draftStore) draftStore.markSaved(sentSnapshot);
-            if (draftStore) draftStore.clear();
+            if (draftStore) { draftStore.clear(); draftGlyph = null; }
             setDirty(false);
             const next = Object.keys(data.foes).sort()[0] || null;
             glyph = null; select(next);
@@ -656,10 +657,13 @@ async function boot() {
   const first = want && data.foes[want] ? want : Object.keys(data.foes).sort()[0] || null;
   glyph = first;
   const adoptedDraft = draftStore.adopt();
+  let draftGlyph = null;
   if (adoptedDraft) {
     if (adoptedDraft.sections.foes) data.foes = adoptedDraft.sections.foes;
     const dg = adoptedDraft.extra && adoptedDraft.extra.glyph;
-    if (!(want && data.foes[want]) && dg && data.foes[dg]) glyph = dg;
+    if (dg && data.foes[dg]) draftGlyph = dg;
+    glyph = foeSelection({ hashGlyph: want, draftGlyph, glyphs: Object.keys(data.foes).sort() }); // V3-coverage-4: resumed draft wins, hash names it below
+    if (draftGlyph && glyph === draftGlyph) { try { history.replaceState(null, '', `#enemy=${encodeURIComponent(draftGlyph)}`); } catch { /* private mode */ } }
     // The delete trash survives the reload with the draft (V3-content-6): Ctrl+Z still
     // brings the foe back, so the delete toast's promise stays true. canRestore still
     // refuses honestly if the key was taken meanwhile.

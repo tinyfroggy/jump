@@ -18,7 +18,7 @@ import { RoomLevel } from '../../js/chapter/room-level.js';
 import { enemyKindDef } from '../../js/entities/enemy.js';
 import { foeDrawFrame } from '../../js/works/custom/art-anim.js';
 import { MAPS } from '../../js/works/room-maps.js';
-import { foeTier, foeHpCap, nextFreeGlyph, FOE_GLYPH_POOL, normalizeFoe, foeToSave, foePlacement, deleteFoeWithErase, duplicateFoe, adoptFreshFoes, foeNameClash } from '../shared/foe-core.js';
+import { foeTier, foeHpCap, nextFreeGlyph, FOE_GLYPH_POOL, normalizeFoe, foeToSave, foePlacement, deleteFoeWithErase, duplicateFoe, adoptFreshFoes, foeNameClash, foeSelection } from '../shared/foe-core.js';
 import { updateHostiles } from '../../js/entities/hostile.js';
 import '../../js/chapter/enemies.js'; // registers the base kinds, for their sizes in the preview
 
@@ -48,9 +48,10 @@ const workFight = () => draft || (foe() && foe().fight) || starterFight();
 // exactly what the draft was taken against, cleared by any successful save.
 const DRAFT_SECTIONS = ['foes'];
 let draftStore = null; // owns the saved marker (draft.js): advanced only to what a save SENT (V3-PER-1)
-function draftPayload() { return { savedSnapshot: draftStore.savedSnapshot, sections: { foes: data.foes }, extra: { glyph: selGlyph, fightDraft: draft ? JSON.parse(JSON.stringify(draft)) : null, trash: bossTrash.pending ? JSON.parse(JSON.stringify(bossTrash.pending)) : null } }; }
-function scheduleDraft() { if (draftStore) draftStore.schedule(draftPayload); }
-function flushDraft() { if (draftStore) draftStore.flush(draftPayload); } // creation is durable NOW (V2-beginner-5)
+function draftPayload() { return { savedSnapshot: draftStore.savedSnapshot, sections: { foes: data.foes }, extra: { glyph: draftGlyph || selGlyph, fightDraft: draft ? JSON.parse(JSON.stringify(draft)) : null, trash: bossTrash.pending ? JSON.parse(JSON.stringify(bossTrash.pending)) : null } }; } // glyph = the boss being EDITED when the draft began (V3-coverage-4), not whatever a later stale-hash navigation selected before the unload flush
+let draftGlyph = null; // the boss the current draft's edits belong to; captured at first dirtying edit, cleared when the draft clears
+function scheduleDraft() { if (!draftGlyph) draftGlyph = selGlyph; if (draftStore) draftStore.schedule(draftPayload); }
+function flushDraft() { if (!draftGlyph) draftGlyph = selGlyph; if (draftStore) draftStore.flush(draftPayload); } // creation is durable NOW (V2-beginner-5)
 function markDirty() {
   dirty = true; changeCount++;
   $('#state').innerHTML = '<span style="color:var(--gold)">● unsaved changes</span>';
@@ -295,7 +296,7 @@ function confirmDelete() {
         if (r && r.ok) {
           adoptSavedFoeSections(data, r);
           if (draftStore) draftStore.markSaved(sentSnapshot);
-          if (draftStore) draftStore.clear();
+          if (draftStore) { draftStore.clear(); draftGlyph = null; }
           selGlyph = bossGlyphs()[0] || null; selPhase = 0; previewPhase = 0;
           etrack('delete_boss', { glyph: gone0, erased: where.join(',') });
           setSaved(); renderList(); renderSettings(); renderPhases(); renderPhasePick(); resetPreview();
@@ -659,7 +660,7 @@ async function save(isAuto) {
     : isAuto ? 'Auto-saved into the game.' : 'Saved into the game. Place the boss by its number in the Room editor.');
   if (r.ok) {
     if (draftStore) draftStore.markSaved(sentSnapshot);
-    if (!changedDuring) { setSaved(); if (draftStore) draftStore.clear(); }
+    if (!changedDuring) { setSaved(); if (draftStore) { draftStore.clear(); draftGlyph = null; } }
     else scheduleDraft(); // re-write with the NEW marker, or the during-flight draft can never be adopted (V3-PER-1)
     if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto && !changedDuring) toast('Saved.');
   }
@@ -697,10 +698,11 @@ async function boot() {
   draftStore.guardUnload(() => dirty, draftPayload);
   auto = autoSaver(() => save(true));
   const adoptedDraft = draftStore.adopt();
+  let draftGlyph = null;
   if (adoptedDraft) {
     if (adoptedDraft.sections.foes) data.foes = adoptedDraft.sections.foes;
     const dg = adoptedDraft.extra && adoptedDraft.extra.glyph;
-    if (dg && data.foes[dg]) selGlyph = dg;
+    if (dg && data.foes[dg]) { selGlyph = dg; draftGlyph = dg; } // adopted below via foeSelection too
     const fd = adoptedDraft.extra && adoptedDraft.extra.fightDraft;
     if (fd && typeof fd === 'object' && Array.isArray(fd.phases)) draft = fd;
     // Delete trash survives with the draft (V3-content-6), boss or fight plan alike.
@@ -744,7 +746,8 @@ async function boot() {
       : '<span style="color:var(--red)">No dev server: start it with npm start, or PORT=8080 node tools/serve.mjs</span>';
   });
   const wantBoss = () => { const w = /boss=([^&]+)/.exec(location.hash); let gl = null; try { gl = w && decodeURIComponent(w[1]); } catch { gl = w && w[1]; } return gl && bossGlyphs().includes(gl) ? gl : null; };
-  selGlyph = wantBoss() || selGlyph || bossGlyphs()[0] || null;
+  selGlyph = foeSelection({ hashGlyph: wantBoss(), draftGlyph, glyphs: bossGlyphs() }); // V3-coverage-4: the resumed draft's boss wins over a stale frame hash
+  if (draftGlyph && selGlyph === draftGlyph) { try { history.replaceState(null, '', `#boss=${encodeURIComponent(draftGlyph)}`); } catch { /* private mode: selection still applies */ } } // ...and the address names it, so the next reload agrees
   // The Studio (or a link) asks for another boss: #boss=7.
   addEventListener('hashchange', () => { const gl = wantBoss(); if (gl && gl !== selGlyph) selectBoss(gl); });
   renderList(); renderGameBosses(); renderSettings(); renderPalette(); renderPhases(); renderPhasePick(); resetPreview();

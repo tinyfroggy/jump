@@ -588,3 +588,11 @@ test('V2-beginner-4: foe delete paths never use native confirm() (silently refus
   }
   assert.match(readFileSync(join(ROOT, 'editor/enemies/enemies.js'), 'utf8'), /confirmAction\(/, 'Enemies delete confirms via the shared dialog');
 });
+
+test('V3-coverage-4: boot selection prefers the resumed draft glyph over a stale hash', async () => {
+  const { foeSelection } = await import('../../editor/shared/foe-core.js');
+  assert.equal(foeSelection({ hashGlyph: '2', draftGlyph: '3', glyphs: ['2', '3'] }), '3', 'draft wins over a hash naming another foe');
+  assert.equal(foeSelection({ hashGlyph: '3', draftGlyph: null, glyphs: ['2', '3'] }), '3', 'hash applies when there is no draft');
+  assert.equal(foeSelection({ hashGlyph: '9', draftGlyph: 'gone', glyphs: ['2', '3'] }), '2', 'unknown glyphs fall back to the first');
+  assert.equal(foeSelection({ glyphs: [] }), null);
+});

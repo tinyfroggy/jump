@@ -234,6 +234,15 @@ export function foeBrushForKey(data, key) {
   const k = String(key || '');
   return /^[1-9]$/.test(k) && data && data.foes && Object.hasOwn(data.foes, k) ? k : null;
 }
+// Which foe a foe editor opens on at boot (V3-coverage-4): the boss/enemy named by a restored
+// reload draft wins over a hash naming another foe (a stale Studio frame hash must not steal
+// the editor from the work being resumed); then the hash glyph; then the first glyph.
+export function foeSelection({ hashGlyph = null, draftGlyph = null, glyphs = [] } = {}) {
+  const list = glyphs || [];
+  if (draftGlyph && list.includes(draftGlyph)) return draftGlyph;
+  if (hashGlyph && list.includes(hashGlyph)) return hashGlyph;
+  return list[0] || null;
+}
 // Plain tier words for labels and tooltips.
 export const TIER_LABEL = { enemy: 'Enemy', mini: 'Mini-boss', boss: 'Boss' };
 export const tierLabel = f => TIER_LABEL[foeTier(f)] || 'Enemy';
