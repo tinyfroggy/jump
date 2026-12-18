@@ -200,6 +200,11 @@ function undoRedo(redo) {
   if (!redo && deleteTrash && back.includes(deleteTrash.name) && hasSprite(deleteTrash.name)) {
     for (const [k, v] of Object.entries(deleteTrash.blocks)) if (!Object.hasOwn(data.blocks, k)) data.blocks[k] = v;
     for (const [k, v] of Object.entries(deleteTrash.reskins)) if (!Object.hasOwn(data.reskins, k)) data.reskins[k] = v;
+    // Opening the restored drawing makes the recovery visible at once (it was deleted, which
+    // is why another drawing is open now).
+    select(deleteTrash.name);
+    setDirty(true);
+    return;
   }
   if (name && hasSprite(name)) {
     frame = Math.min(frame, spr().frames.length - 1);

@@ -608,6 +608,7 @@ async function boot() {
   $('#help').onclick = help;
   addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } });
   addEventListener('keydown', e => { if (foeTrash.key(e)) e.preventDefault(); }); // Ctrl+Z brings back a just-deleted enemy
+  const up = await serverUp();
   const srv = $('#server');
   if (srv) srv.innerHTML = up ? '<span style="color:var(--green)">dev server: saving on</span>' : '<span style="color:var(--red)">dev server not found: Export only</span>';
   $('#save').disabled = !up;
