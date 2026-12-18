@@ -122,16 +122,15 @@ export function standOnDoorFloor(level, p) {
 // `door` is the destination-side door actually crossed (matchingDoor); without it, the links
 // lookup (last door to `from`) is used, as before.
 export function entrySpawn(info, from, door = null) {
-  const ex = info.def.entries && info.def.entries[from];
-  // A saved entry is [col, row] of whole tiles inside the room; anything else (hand-saved
-  // data the gates did not see) falls through to the door's own landing instead of
-  // spawning the player outside the room or at NaN (E4-5).
-  if (Array.isArray(ex) && ex.length >= 2 && Number.isInteger(ex[0]) && Number.isInteger(ex[1])
-    && ex[0] >= 0 && ex[1] >= 0 && ex[0] < info.cols && ex[1] < info.rows)
-    return { x: ex[0] * TILE + TILE / 2, bottom: (ex[1] + 1) * TILE };
   const d = door || info.links[from], map = info.def.map;
-  if (!d) return null;
-  const solid = (c, r) => r < 0 || c < 0 || r >= info.rows || c >= info.cols || SOLIDS.has(map[r][c]) || '^v<>~'.includes(map[r][c]);
+  // Gates are OPEN on entry (enterRoom calls setGates(true) before any placement), and the
+  // real door crossing keeps the hero's world position and falls through — so a 'G' tile is
+  // air to an arriving hero, never a floor to stand on (V7-content-1: a flat gate painted
+  // across a ceiling/floor doorway, the placement the checklist teaches). The landing scan
+  // therefore passes through gate tiles to the real floor below or beside the hole the hero
+  // actually lands on; every judge (reach, entry fairness, Share) reads this one spot.
+  const solid = (c, r) => r < 0 || c < 0 || r >= info.rows || c >= info.cols
+    || (SOLIDS.has(map[r][c]) && map[r][c] !== 'G') || '^v<>~'.includes(map[r][c]);
   const floorBelow = (c, r0) => {
     for (let r = Math.max(0, r0); r < info.rows - 1; r++) {
       if (solid(c, r)) return null;
@@ -139,6 +138,19 @@ export function entrySpawn(info, from, door = null) {
     }
     return null;
   };
+  const ex = info.def.entries && info.def.entries[from];
+  // A saved entry is [col, row] of whole tiles inside the room; anything else (hand-saved
+  // data the gates did not see) falls through to the door's own landing instead of
+  // spawning the player outside the room or at NaN (E4-5). An entry standing on an open
+  // gate falls through it to the landing below, exactly as the placed hero does.
+  if (Array.isArray(ex) && ex.length >= 2 && Number.isInteger(ex[0]) && Number.isInteger(ex[1])
+    && ex[0] >= 0 && ex[1] >= 0 && ex[0] < info.cols && ex[1] < info.rows) {
+    if (map[ex[1]][ex[0]] === 'G' || map[ex[1] + 1]?.[ex[0]] === 'G') {
+      const r = floorBelow(ex[0], ex[1]);
+      if (r !== null) return { x: ex[0] * TILE + TILE / 2, bottom: (r + 1) * TILE };
+    } else return { x: ex[0] * TILE + TILE / 2, bottom: (ex[1] + 1) * TILE };
+  }
+  if (!d) return null;
   if (d.side === 'L' || d.side === 'R') {
     const dir = d.side === 'L' ? 1 : -1;
     for (let k = 1; k <= 5; k++) {

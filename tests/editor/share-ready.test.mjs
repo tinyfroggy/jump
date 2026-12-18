@@ -26,6 +26,8 @@ import { unknownRoomFields } from '../../editor/shared/room-refs.js';
 import { bossGatesSealed, levelChecklist } from '../../editor/rooms/level-checklist.js';
 import { loadWayBackGame, roomWayBack } from '../../editor/rooms/way-back.js';
 import { auditRoom } from '../../tools/works/door-audit.mjs';
+import { entrySpawn } from '../../js/works/run/run-room.js';
+import { gateComponents } from '../../js/works/world/gate-seal.js';
 import { startServe } from '../support/serve-kit.mjs';
 import { legacyWork, LEGACY_WARNINGS } from '../support/legacy-work.mjs';
 
@@ -631,6 +633,218 @@ test('share-ready V5-coverage-3: a trap pit and an unfair arrival refuse under s
       rmSync(dir, { recursive: true, force: true });
     }
   }
+});
+
+// V7-content-1: a flat gate across a ceiling/floor doorway is the placement the checklist
+// teaches ("as wide, for a floor doorway"), and it plays fine in the real game — the hero
+// falls/climbs through the OPEN gate and lands on real ground. The arrival spot must be
+// that landing, never a stand on the open gate tile: reach, entry fairness, Share and the
+// editor way-back all read entrySpawn, so the one rule fixes every judge. V7-content-3:
+// a simulated arrival that falls back out through its door must refuse in plain words
+// naming the room and door, never a synthetic judge id.
+test('share-ready V7-content-1/3: a flat gate across a ceiling/floor doorway arrives on real ground', () => {
+  const blank = (paint = []) => {
+    const g = Array.from({ length: 17 }, (_, r) => (r === 0 || r >= 15 ? '#'.repeat(30) : '#' + '.'.repeat(28) + '#').split(''));
+    for (const { c, r, ch } of paint) g[r][c] = ch;
+    return g.map(l => l.join(''));
+  };
+  const infoFor = (map, door, entries) => ({ id: 'A10', def: { map, ...(entries ? { entries } : {}) }, cols: 30, rows: 17, links: { A9: door } });
+  const supportOf = (map, sp) => map[sp.bottom / 16][Math.floor(sp.x / 16)];
+  // Ceiling door (drop in): gate rows 2.. painted across the door span, rock at both ends.
+  for (let thick = 1; thick <= 3; thick++) {
+    const paint = [];
+    for (let r = 2; r < 2 + thick; r++) for (let c = 13; c <= 16; c++) paint.push({ c, r, ch: 'G' });
+    for (let r = 1; r < 2 + thick; r++) { paint.push({ c: 12, r, ch: '#' }, { c: 17, r, ch: '#' }); }
+    const map = blank(paint);
+    const door = { side: 'T', wall: 0, a: 13, b: 16, to: 'A9' };
+    const sp = entrySpawn(infoFor(map, door), 'A9', door);
+    assert.ok(sp, `T door, gate thick ${thick}: an arrival spot exists`);
+    assert.equal(supportOf(map, sp), '#', `T door, gate thick ${thick}: arrival stands on the real floor, not the open gate`);
+    assert.equal(sp.bottom, 15 * 16, `T door, gate thick ${thick}: arrival is the floor landing`);
+    // A saved explicit entry standing on the open gate falls to the same landing.
+    const ex = entrySpawn(infoFor(map, door, { A9: [13, 1] }), 'A9', door);
+    assert.equal(ex.bottom, 15 * 16, `T door, gate thick ${thick}: an explicit entry over the gate falls through it`);
+  }
+  // Floor door (climb up): gate in the floor row, arrival lands on the floor beside the hole.
+  for (let thick = 1; thick <= 2; thick++) {
+    const paint = [];
+    for (let r = 15 - thick + 1; r <= 15; r++) for (let c = 13; c <= 16; c++) paint.push({ c, r, ch: 'G' });
+    for (let r = 15 - thick + 1; r <= 15; r++) { paint.push({ c: 12, r, ch: '#' }, { c: 17, r, ch: '#' }); }
+    for (let c = 13; c <= 16; c++) paint.push({ c, r: 16, ch: '.' });
+    const map = blank(paint);
+    const door = { side: 'B', wall: 16, a: 13, b: 16, to: 'A9' };
+    const sp = entrySpawn(infoFor(map, door), 'A9', door);
+    assert.ok(sp, `B door, gate thick ${thick}: an arrival spot exists`);
+    assert.equal(supportOf(map, sp), '#', `B door, gate thick ${thick}: arrival stands on real ground beside the hole, not the open gate`);
+  }
+  // Controls without a gate land exactly as before.
+  {
+    const door = { side: 'T', wall: 0, a: 13, b: 16, to: 'A9' };
+    const sp = entrySpawn(infoFor(blank(), door), 'A9', door);
+    assert.deepEqual(sp, { x: 13 * 16 + 8, bottom: 15 * 16 }, 'T door with no gate: unchanged landing');
+    const side = { side: 'L', wall: 0, a: 13, b: 14, to: 'A9' };
+    const sideMap = blank([{ c: 3, r: 13, ch: 'G' }, { c: 3, r: 14, ch: 'G' }, ...Array.from({ length: 12 }, (_, i) => ({ c: 3, r: 1 + i, ch: '#' }))]);
+    assert.deepEqual(entrySpawn(infoFor(sideMap, side), 'A9', side), { x: 16 + 8, bottom: 15 * 16 }, 'side door with a gate inside: unchanged landing');
+  }
+  // Genuine refusal preserved: a gate that is the only floor, with a pit below it and rock
+  // barring every other column the scan tries, has no arrival spot at all.
+  {
+    const paint = [];
+    for (let c = 1; c <= 28; c++) if (c < 13 || c > 16) paint.push({ c, r: 1, ch: '#' });
+    for (let c = 13; c <= 16; c++) { paint.push({ c, r: 2, ch: 'G' }, { c, r: 15, ch: '.' }, { c, r: 16, ch: '.' }); }
+    const door = { side: 'T', wall: 0, a: 13, b: 16, to: 'A9' };
+    assert.equal(entrySpawn(infoFor(blank(paint), door), 'A9', door), null, 'gate as the only floor over a pit: no arrival spot (judges refuse it plainly, not as a stand on G)');
+  }
+});
+
+// V7-content-1/3 end to end through the author: the taught flat-gate placements pass
+// --strict (and Share, which runs the same pass), and an arrival that falls back out
+// through its door refuses naming the room and door — never a synthetic id.
+test('share-ready V7-content-1/3: flat-gate worlds pass strict; a bounce-back arrival refuses in plain words', () => {
+  const [startId, belowId, aboveId] = freshIds(3);
+  const blank = paint => {
+    const g = Array.from({ length: 17 }, (_, r) => (r === 0 || r >= 15 ? '#'.repeat(30) : '#' + '.'.repeat(28) + '#').split(''));
+    for (const { c, r, ch } of paint) g[r][c] = ch;
+    return g.map(l => l.join(''));
+  };
+  const platforms = [];
+  for (const c of [9, 10, 11]) platforms.push({ c, r: 11, ch: '=' });
+  for (const c of [12, 13, 14]) platforms.push({ c, r: 7, ch: '=' });
+  for (const c of [15, 16, 17]) platforms.push({ c, r: 3, ch: '=' });
+  const gateFoe = { name: 'Gate Boss', base: 'charger', hp: 20, size: 1, boss: true, tier: 'boss', air: false, fight: { phases: [{ from: 1, moves: [{ move: 'wait', n: 2, wait: 1 }, { move: 'shoot', n: 1, wait: 1 }] }] } };
+  const doorSpec = { cell: 0, off: 13, size: 4 };
+  const gateWorld = {
+    ...EMPTY,
+    rooms: {
+      [startId]: { name: 'Start', rects: [[20, 20, 1, 1]], map: blank([{ c: 3, r: 14, ch: 'P' }, ...platforms]), params: { S: [] }, world: 'gatecheck', worldName: 'Gate Check', start: true },
+      [belowId]: { name: 'Below Boss', rects: [[20, 21, 1, 1]], map: blank([
+        { c: 24, r: 14, ch: '1' },
+        // Plank stairs back up to the gate: without them the drop-in room is a real pocket.
+        ...platforms,
+        ...[13, 14, 15, 16].map(c => ({ c, r: 2, ch: 'G' })),
+        { c: 12, r: 1, ch: '#' }, { c: 12, r: 2, ch: '#' }, { c: 17, r: 1, ch: '#' }, { c: 17, r: 2, ch: '#' },
+      ]), params: { S: [] }, world: 'gatecheck' },
+      [aboveId]: { name: 'Above Boss', rects: [[20, 19, 1, 1]], map: blank([
+        { c: 24, r: 14, ch: '1' },
+        ...[13, 14, 15, 16].map(c => ({ c, r: 15, ch: 'G' })),
+        { c: 12, r: 15, ch: '#' }, { c: 17, r: 15, ch: '#' },
+      ]), params: { S: [] }, world: 'gatecheck' },
+    },
+    doors: [[startId, belowId, doorSpec], [startId, aboveId, doorSpec]],
+    foes: { '1': gateFoe },
+  };
+  {
+    const s = sandbox(gateWorld);
+    try {
+      const strict = s.exec(['tools/works/author-works.mjs', '--check', '--strict']);
+      assert.ok(strict.ok, `flat gates across ceiling/floor doorways pass strict:\n${strict.out}`);
+      assert.doesNotMatch(strict.out, /ZSR/, 'no synthetic judge id in the strict output');
+    } finally { s.done(); }
+  }
+  // The bounce-back: the arrival ledge over a floor door is crumbling rock, so an idle
+  // hero falls through the doorway again. Strict must refuse it naming room and door.
+  const [cStart, cClimb] = freshIds(2);
+  const crumbleWorld = {
+    ...EMPTY,
+    rooms: {
+      [cStart]: { name: 'Start', rects: [[30, 20, 1, 1]], map: blank([{ c: 3, r: 14, ch: 'P' }, ...platforms]), params: { S: [] }, world: 'crumblecheck', worldName: 'Crumble Check', start: true },
+      [cClimb]: { name: 'Climb', rects: [[30, 19, 1, 1]], map: blank([
+        { c: 13, r: 14, ch: '%' },
+        ...[13, 14, 15, 16].map(c => ({ c, r: 15, ch: '.' })),
+      ]), params: { S: [] }, world: 'crumblecheck' },
+    },
+    doors: [[cStart, cClimb, doorSpec]],
+    foes: {},
+  };
+  {
+    const s = sandbox(crumbleWorld);
+    try {
+      const strict = s.exec(['tools/works/author-works.mjs', '--check', '--strict']);
+      assert.equal(strict.ok, false, `the bounce-back arrival is refused:\n${strict.out}`);
+      assert.match(strict.out, new RegExp(`${cClimb}: coming in by the door from ${cStart} bounces`), 'the refusal names the room and the door');
+      assert.doesNotMatch(strict.out, /ZSR/, 'no synthetic judge id leaks into the refusal');
+    } finally { s.done(); }
+  }
+});
+
+// V7-persistence-1: a new editor door INTO a shipped room (no repaint of the shipped
+// room) is judged on the shipped side too — Share/--strict refuse exactly what the
+// check suite's entry-fairness test refuses, naming the shipped room and the new door.
+test('share-ready V7-persistence-1: a new door into a shipped room is judged on the shipped side', () => {
+  const [annexId] = freshIds(1);
+  const taken = Object.values(RECTS).flat();
+  const overlaps = ([x, y, w, h]) => taken.some(([a, b, aw, bh]) => x < a + aw && a < x + w && y < b + bh && b < y + h);
+  const [ax, ay] = RECTS.A2[0];
+  const rect = [[ax + 2, ay, 1, 1], [ax, ay + 1, 1, 1], [ax - 1, ay, 1, 1], [ax, ay - 1, 1, 1]].find(c => !overlaps(c));
+  assert.ok(rect, 'a free annex cell next to A2');
+  const annexMap = Array.from({ length: 17 }, (_, r) => (r === 0 || r >= 15 ? '#'.repeat(30) : '#' + '.'.repeat(28) + '#'));
+  const world = off => ({
+    ...EMPTY,
+    rooms: { [annexId]: { name: 'Annex', rects: [rect], map: annexMap, params: {} } },
+    doors: [[annexId, 'A2', off == null ? {} : { off }]],
+  });
+  {
+    const s = sandbox(world(null));
+    try {
+      const strict = s.exec(['tools/works/author-works.mjs', '--check', '--strict']);
+      assert.equal(strict.ok, false, `strict refuses the unfair shipped-side arrival:\n${strict.out}`);
+      assert.match(strict.out, new RegExp(`A2: unfair arrival — coming in by the door from ${annexId}`), 'the refusal names the shipped room and the new door');
+      assert.doesNotMatch(strict.out, /ZSR/, 'no synthetic judge id in the refusal');
+      const check = s.exec(['tools/works/author-works.mjs', '--check']);
+      assert.ok(check.ok, `a plain save still builds (warning, not error):\n${check.out}`);
+      assert.match(check.out, new RegExp(`warning: A2: unfair arrival — coming in by the door from ${annexId}`), 'the plain-save warning names the shipped-side arrival');
+    } finally { s.done(); }
+  }
+  // Control: the same annex door moved along the wall arrives somewhere fair and passes.
+  {
+    const s = sandbox(world(24));
+    try {
+      const strict = s.exec(['tools/works/author-works.mjs', '--check', '--strict']);
+      assert.ok(strict.ok, `the fair placement passes strict:\n${strict.out}`);
+    } finally { s.done(); }
+  }
+});
+
+// V7-rooms-4/5: the seal rule is the game's own — a touching run of closers (G boss gates
+// and H shutters alike) is ONE block; sealing follows the rock caps past its ends, while
+// the reported orientation mirrors the game's shape-based block direction
+// (run-gates.js gateBlocks) without conflating the two. Every judge (checklist, Share,
+// door audit) reads that one rule.
+test('share-ready V7-rooms-4/5: mixed G/H closers seal as one block; one-way caps seal in every judge', () => {
+  const blank = (paint = []) => {
+    const g = Array.from({ length: 17 }, (_, r) => (r === 0 || r >= 15 ? '#'.repeat(30) : '#' + '.'.repeat(28) + '#').split(''));
+    for (const { c, r, ch } of paint) g[r][c] = ch;
+    return g.map(l => l.join(''));
+  };
+  const col = (c, rows, chs) => rows.map((r, i) => ({ c, r, ch: chs[i] }));
+  const cases = [
+    // Mixed G/H column, rock past both ends: one block, sealed.
+    ['mixed G/H sealed', blank([...col(10, [6, 7, 8, 9], ['G', 'H', 'G', 'H']), { c: 10, r: 5, ch: '#' }, { c: 10, r: 10, ch: '#' }]), true],
+    // The same column open at the bottom: unsealed.
+    ['mixed G/H open below', blank([...col(10, [6, 7, 8, 9], ['G', 'H', 'G', 'H']), { c: 10, r: 5, ch: '#' }]), false],
+    // One-way caps: a block capped only along its non-shape axis still seals by its
+    // caps (the physical question), while `orientation` mirrors the game's own block
+    // direction by shape — the two are kept apart on purpose (V7-rooms-5, gate-seal.js).
+    ['tall gate capped only sideways', blank([...col(10, [6, 7], ['G', 'G']), ...[6, 7].flatMap(r => [{ c: 9, r, ch: '#' }, { c: 11, r, ch: '#' }])]), true],
+    ['wide gate capped only top and bottom', blank([{ c: 10, r: 6, ch: 'G' }, { c: 11, r: 6, ch: 'G' }, { c: 10, r: 5, ch: '#' }, { c: 11, r: 5, ch: '#' }, { c: 10, r: 7, ch: '#' }, { c: 11, r: 7, ch: '#' }]), true],
+    // Controls sealed in the game's own direction.
+    ['tall gate capped top and bottom', blank([...col(10, [6, 7], ['G', 'G']), { c: 10, r: 5, ch: '#' }, { c: 10, r: 8, ch: '#' }]), true],
+    ['wide gate capped left and right', blank([{ c: 10, r: 6, ch: 'G' }, { c: 11, r: 6, ch: 'G' }, { c: 9, r: 6, ch: '#' }, { c: 12, r: 6, ch: '#' }]), true],
+  ];
+  for (const [what, map, sealed] of cases) {
+    const data = { ...EMPTY, rooms: { A9: { name: 'Gate', rects: [[30, 30, 1, 1]], map, params: {} } } };
+    assert.equal(bossGatesSealed(map), sealed, `${what}: checklist`);
+    assert.equal(unsealedGateErrors(data).length === 0, sealed, `${what}: share (${unsealedGateErrors(data).join(' | ')})`);
+    const audit = auditRoom('A9', map, []);
+    assert.equal(!audit.issues.some(i => i.what.startsWith('a closed door with air')), sealed, `${what}: door audit (${JSON.stringify(audit.issues)})`);
+    for (const g of gateComponents(map, 'GH')) {
+      if (g.orientation !== 'both') assert.equal(g.orientation, g.gameWay, `${what}: orientation is the game's direction`);
+      assert.equal(g.sealed, sealed, `${what}: gate-seal sealed`);
+    }
+  }
+  // The mixed column is one block to the audit, not a sealed G part and a dangling H part.
+  const mixed = blank([...col(10, [6, 7, 8, 9], ['G', 'H', 'G', 'H']), { c: 10, r: 5, ch: '#' }, { c: 10, r: 10, ch: '#' }]);
+  assert.equal(gateComponents(mixed, 'GH').length, 1, 'a touching G/H run is one closer block');
 });
 
 // V5-coverage-6: boxed-foe messages name the enemy (its own name, or the shipped

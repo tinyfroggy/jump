@@ -56,10 +56,20 @@ export function playabilityWarningsForRoom({ id, lines, doors = [] }) {
   const warnings = [];
   if (!lines || !lines.length) return warnings;
   const syn = `ZSR${++seq}`;
-  const fakeDoors = doors.map((d, i) => ({ side: d.side, wall: d.wall, a: d.a, b: d.b, shutter: !!d.shutter, deep: !!d.deep, to: `ZSR-door-${i}` }));
+  const fakeDoors = doors.map((d, i) => ({ side: d.side, wall: d.wall, a: d.a, b: d.b, shutter: !!d.shutter, deep: !!d.deep, to: `${syn}-door-${i}` }));
   ROOMS[syn] = { ...defOf(id), name: syn, district: 'A', zone: 'Test', zoneId: 'wk_intake', map: lines };
   DOOR_TABLE[syn] = fakeDoors;
   RECTS[syn] = [[0, 0, Math.ceil(lines[0].length / 30), Math.ceil(lines.length / 17)]];
+  // A stub room beyond each fake door (the same painted room, dooring back here): an idle
+  // arrival that falls back out through its door crosses into it instead of throwing on an
+  // unregistered id, so the fairness sim ends with the plain bounce verdict naming the
+  // user's room and door — never a synthetic judge id (V7-content-3).
+  const stubs = fakeDoors.map(d => d.to);
+  for (const stub of stubs) {
+    ROOMS[stub] = { ...defOf(id), name: stub, district: 'A', zone: 'Test', zoneId: 'wk_intake', map: lines, boss: undefined, cond: {} };
+    DOOR_TABLE[stub] = [{ ...fakeDoors.find(d => d.to === stub), to: syn }];
+    RECTS[stub] = RECTS[syn];
+  }
   try {
     // --- reach: no way out, no pocket (sword row of reach.test (b)) ---
     const glyphs = lines.join('');
@@ -121,6 +131,7 @@ export function playabilityWarningsForRoom({ id, lines, doors = [] }) {
     }
   } finally {
     delete ROOMS[syn]; delete DOOR_TABLE[syn]; delete RECTS[syn];
+    for (const stub of stubs) { delete ROOMS[stub]; delete DOOR_TABLE[stub]; delete RECTS[stub]; reach.forgetRoom(stub); }
     reach.forgetRoom(syn);
   }
   return warnings;
@@ -137,8 +148,10 @@ export function playabilityWarnings(rooms) {
       warnings.push(...playabilityWarningsForRoom(room));
     } catch (e) {
       // A room the simulator itself cannot judge must not pass strict silently:
-      // name it, so the sharing refusal is plain and fixable in the editor.
-      warnings.push(`${room.id}: this room could not be checked for traps or unfair arrivals (${String((e && e.message) || e)})`);
+      // name it, so the sharing refusal is plain and fixable in the editor. Synthetic
+      // judge ids (the ZSR rooms above) never reach the person: say where, plainly.
+      const detail = String((e && e.message) || e).replace(/ZSR[\w-]*/g, 'the room beyond the door');
+      warnings.push(`${room.id}: this room could not be checked for traps or unfair arrivals (${detail})`);
     }
   }
   return warnings;
