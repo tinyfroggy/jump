@@ -124,6 +124,21 @@ test('make a level: steps tick off as the room grows', () => {
   assert.equal(hasPocket(pit(true)), false, 'steps back up remove the pocket');
   assert.equal(levelChecklist({ map: pit(false), doors: 1 }).find(s => s.id === 'way-back').done, false);
   assert.equal(levelChecklist({ map: pit(true), doors: 1 }).find(s => s.id === 'way-back').done, true);
+
+  // The gate warning is visible whenever a gate is painted (boss or not), and clears
+  // once it seals: saving stays free throughout (wave 3 — warning, not a refusal).
+  const loneGate = [...Array(4).fill('.'.repeat(20)), '.....G..............', '#'.repeat(20), '#'.repeat(20)];
+  const gateStep = levelChecklist({ map: loneGate, doors: 1 }).find(s => s.id === 'boss-gates');
+  assert.ok(gateStep, 'a painted gate shows the warning step even without a boss yet');
+  assert.equal(gateStep.done, false);
+  assert.equal(gateStep.optional, true, 'without a boss it advises, it does not block the must-do steps');
+  assert.match(gateStep.hint, /does not seal yet/, 'the warning says the gate does not seal yet');
+  const sealedGate = loneGate.map((l, r) => {
+    if (r === 2) return l.slice(0, 5) + '#' + l.slice(6); // rock above the gate column
+    if (r === 3) return l.slice(0, 5) + 'G' + l.slice(6); // gate column rows 3-4, floor below
+    return l;
+  });
+  assert.equal(levelChecklist({ map: sealedGate, doors: 1 }).find(s => s.id === 'boss-gates').done, true, 'rock past both ends seals it and clears the warning');
 });
 
 test('copy a game drawing: a deep copy, the white hit flash frame dropped', () => {

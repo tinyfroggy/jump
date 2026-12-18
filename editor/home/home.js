@@ -5,7 +5,7 @@ import { $, h, toast, download, pickFile, loadData, serverUp, frameCanvas, lastR
 import { startIcons, icon } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { readRecent } from '../shared/recent.js';
-import { parseShareFile, downloadShareFile } from '../shared/share.js';
+import { parseShareFile, downloadShareFile, unsealedGateErrors } from '../shared/share.js';
 import { planWorkAddition, saveWorkAddition } from '../shared/save-paths.js';
 import { conflictText } from '../shared/save-merge.js';
 import { openView, markBooted } from '../shared/embed.js'; // markBooted: Find presses (#shareWork…) wait for boot (BEG-1)
@@ -118,8 +118,15 @@ function renderPlaces() {
 }
 
 async function shareMyWork() {
+  // Sharing gate, not a save gate: an unsealed boss gate saves freely while being
+  // painted, but a friend cannot import it until it seals — say so plainly here.
+  const gateWarnings = unsealedGateErrors(await loadData());
   const file = await downloadShareFile(null, { loadData, download });
-  if (file) { etrack('share', { rooms: file.header.roomCount }); toast('Saved one file. Send it to a friend to add to their work.'); }
+  if (file) {
+    etrack('share', { rooms: file.header.roomCount });
+    if (gateWarnings.length) toast(`Heads up: ${gateWarnings[0]} The file downloaded as-is; seal the gate before your friend adds it.`);
+    else toast('Saved one file. Send it to a friend to add to their work.');
+  }
 }
 
 function previewDialog(parsed) {

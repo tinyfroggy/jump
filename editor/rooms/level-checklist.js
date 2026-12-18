@@ -153,7 +153,15 @@ export function levelChecklist({ map = [], doors = 0, boss = null, played = fals
     { id: 'reward', label: 'Leave a reward', hint: 'A heart piece (3 make a heart), a gun, a module, the Hook or a sign at the end.', done: count(map, ch => 'ogmkS'.includes(ch)) > 0, optional: true, fix: { brush: 'o' } },
     ...(boss ? [
       { id: 'boss-anchor', label: 'Place the Boss anchor', hint: (advice.find(a => a.brush === 'K') || {}).text || 'The boss hangs at the Boss anchor (K).', done: count(map, ch => ch === 'K') === 1, fix: { brush: 'K' } },
-      { id: 'boss-gates', label: 'Close the arena with Boss gates', hint: 'Boss gates (G) across the doorways close while the fight runs. Paint rock directly above and below each gate (or at both ends, for a gate across a floor doorway) so nobody can jump over it.', done: bossGatesSealed(map), fix: { brush: 'G' } },
+    ] : []),
+    // The gate step shows whenever a gate is painted, boss or not: painting the gate
+    // first and the sealing rock next is a normal way to build, and the warning stays
+    // visible on the room until it seals (saving is never refused for it — this is a
+    // warning here, a sharing gate in share validation and the door audit).
+    ...(boss || count(map, ch => ch === 'G') > 0 ? [
+      { id: 'boss-gates', label: 'Close the arena with Boss gates', hint: count(map, ch => ch === 'G') > 0 && !bossGatesSealed(map)
+        ? 'This gate does not seal yet — paint rock directly past both ends of it (above and below, or at both ends for a floor doorway) so nobody can jump over it or stand on it.'
+        : 'Boss gates (G) across the doorways close while the fight runs. Paint rock directly above and below each gate (or at both ends, for a gate across a floor doorway) so nobody can jump over it.', done: bossGatesSealed(map), ...(boss ? {} : { optional: true }), fix: { brush: 'G' } },
     ] : []),
     { id: 'save', label: 'Save it into the game', hint: 'Ctrl+S, or leave auto-save on.', done: !!saved, fix: { save: true } },
     { id: 'play', label: 'Play it', hint: 'Play here (P) and try every jump.', done: !!played, fix: { play: true } },

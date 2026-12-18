@@ -188,7 +188,7 @@ test('share-ready: a beginner world (separate map + main-map room) passes author
   assert.equal(bossGatesSealed(unsealed), false, 'a lone gate tile is not sealed');
   const bossStep = levelChecklist({ map: unsealed, boss: 'clerk' }).find(s => s.id === 'boss-gates');
   assert.equal(bossStep.done, false, 'the checklist does not tick an unsealed gate');
-  assert.match(bossStep.hint, /rock directly above and below/, 'the hint says how to seal it');
+  assert.match(bossStep.hint, /does not seal yet — paint rock directly past both ends/, 'the hint says the gate does not seal yet and how to seal it');
 
   // The way-back warning: the tall room's steps climb back to its door; the same
   // tower with the steps removed is a pocket the checklist flags plainly.
@@ -263,9 +263,12 @@ test('share-ready: a beginner world (separate map + main-map room) passes author
   } finally { fixture.done(); }
 });
 
-test('share-ready: the author gate refuses an unsealed boss gate before saving, in plain words', () => {
-  // The editor's save and live checks run this same gate: a lone G tile (the v2
-  // beginner's boss-room gate) is refused with the fix named, on any map.
+test('share-ready wave 3: an unsealed gate saves freely (work in progress) but sharing refuses it in plain words', () => {
+  // Saving/loading is never refused for a design-quality rule: a lone G tile (the v2
+  // beginner's boss-room gate) passes the author gate every editor save runs, and a
+  // legacy work file containing it boots fine. Sharing is the gate: share validation
+  // (browser import + the merge tool) refuses it with the fix named, and the door
+  // audit in `npm run check` gates every map.
   const [roomId] = freshIds(1);
   const bad = {
     ...EMPTY,
@@ -279,9 +282,21 @@ test('share-ready: the author gate refuses an unsealed boss gate before saving, 
   };
   const s = sandbox(bad);
   try {
-    const r = s.exec(['tools/works/author-works.mjs', '--check']);
-    assert.equal(r.ok, false, `unsealed gate refused:\n${r.out}`);
-    assert.match(r.out, new RegExp(`${roomId}: a boss gate at 5,14 does not seal`), 'the refusal names the room and tile');
-    assert.match(r.out, /paint rock directly past both ends of the gate/, 'the refusal says how to seal it');
+    const built = s.exec(['tools/works/author-works.mjs']);
+    assert.ok(built.ok, `author builds (saves) a work-in-progress unsealed gate:\n${built.out}`);
   } finally { s.done(); }
+  const errs = validateShareData(bad, { shippedRooms: shippedIds(), knownRooms: [...shippedIds(), roomId] });
+  assert.ok(errs.some(e => e.includes(`Room ${roomId}: a boss gate at 5,14 does not seal`)), `share validation refuses it plainly: ${errs.join(' | ')}`);
+  assert.ok(errs.some(e => /paint rock directly past both ends of the gate/.test(e)), 'the refusal says how to seal it');
+  // The merge tool (the non-browser sharing path) refuses the same file, writing nothing.
+  const dir = mkdtempSync(join(tmpdir(), 'jump-gate-merge-'));
+  try {
+    const file = join(dir, 'gate-work.json');
+    writeFileSync(file, JSON.stringify(bad));
+    const before = readFileSync(join(ROOT, 'js/works/custom-data.js'), 'utf8');
+    const r = spawnSync(process.execPath, ['tools/works/merge-editor-data.mjs', file, '--dry-run'], { cwd: ROOT, encoding: 'utf8', timeout: 120000 });
+    assert.notEqual(r.status, 0, `merge refuses an unsealed gate:\n${r.stdout}${r.stderr}`);
+    assert.match(`${r.stdout}${r.stderr}`, /does not seal/, 'the merge refusal names the gate');
+    assert.equal(readFileSync(join(ROOT, 'js/works/custom-data.js'), 'utf8'), before, 'nothing was written');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

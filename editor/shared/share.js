@@ -607,6 +607,41 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
     else if (v === '') errors.push(`Redrawn game art “${k}” is broken: it needs the name of a drawing.`);
     else if (!drawingThere(v)) errors.push(`Redrawn game art “${k}” is broken: no drawing called '${v}'.`);
   }
+  errors.push(...unsealedGateErrors(data));
+  return errors;
+}
+
+// A boss gate (G) that does not seal is a fence a player can jump over or stand on.
+// This is a sharing rule, not a save rule: work-in-progress gates save freely in the
+// editor (the checklist warns there), but a file carrying an unsealed gate is refused
+// on import/merge here with the fix named, and the door audit in `npm run check`
+// gates every map the same way. Flush rule as tools/works/door-audit.mjs: each
+// maximal G run has solid rock (or the room's edge) directly past both ends; a run
+// inside a longer perpendicular run is that run.
+export function unsealedGateErrors(data) {
+  const errors = [];
+  if (!isObj(data)) return errors;
+  const SEAL = new Set(['#', '%', 'X', 'Y', 'A', 'H']);
+  const judge = (id, rows) => {
+    if (!Array.isArray(rows) || !rows.length || rows.some(r => typeof r !== 'string')) return;
+    const H = rows.length, W = rows[0].length;
+    const at = (c, r) => (c < 0 || r < 0 || c >= W || r >= H ? '#' : rows[r][c]);
+    const unsealed = (c, r) => errors.push(`Room ${id}: a boss gate at ${c},${r} does not seal — paint rock directly past both ends of the gate so nobody can jump over it or stand on it.`);
+    for (let c = 0; c < W; c++) for (let r = 0; r < H; r++) {
+      if (rows[r][c] !== 'G' || (r > 0 && rows[r - 1][c] === 'G')) continue;
+      let r1 = r; while (r1 + 1 < H && rows[r1 + 1][c] === 'G') r1++;
+      if (r1 === r && (at(c - 1, r) === 'G' || at(c + 1, r) === 'G')) continue;
+      if (!SEAL.has(at(c, r - 1)) || !SEAL.has(at(c, r1 + 1))) unsealed(c, r);
+    }
+    for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+      if (rows[r][c] !== 'G' || (c > 0 && rows[r][c - 1] === 'G')) continue;
+      let c1 = c; while (c1 + 1 < W && rows[r][c1 + 1] === 'G') c1++;
+      if (c1 === c && (at(c, r - 1) === 'G' || at(c, r + 1) === 'G')) continue;
+      if (!SEAL.has(at(c - 1, r)) || !SEAL.has(at(c1 + 1, r))) unsealed(c, r);
+    }
+  };
+  if (isObj(data.rooms)) for (const [id, room] of Object.entries(data.rooms)) if (isObj(room)) judge(id, room.map);
+  if (isObj(data.overrides)) for (const [id, room] of Object.entries(data.overrides)) if (isObj(room)) judge(id, room.map);
   return errors;
 }
 
