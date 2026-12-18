@@ -61,7 +61,6 @@ import { MAPS } from '../../js/works/room-maps.js';
 import { markBooted } from '../shared/embed.js'; // Studio presses (#new) wait for boot (BEG-1)
 import { humanSpriteName } from '../shared/words.js'; // plain drawing names first (V2-coverage-7)
 import { FOE_GLYPH_POOL, foeTier, foeHpCap, foePlacement, deleteFoeWithErase, duplicateFoe } from '../shared/foe-core.js';
-import { humanSpriteName } from '../shared/words.js';
 
 const CHARS = L.CHARS;
 const MAXPX = 512;
