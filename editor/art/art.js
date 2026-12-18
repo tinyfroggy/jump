@@ -58,6 +58,7 @@ function askTextDialog({ title, label, value = '', validate = null }) {
 import { createHistory } from './art-history.js';
 import { MAPS } from '../../js/works/room-maps.js';
 import { markBooted } from '../shared/embed.js'; // Studio presses (#new) wait for boot (BEG-1)
+import { humanSpriteName } from '../shared/words.js'; // plain drawing names first (V2-coverage-7)
 import { FOE_GLYPH_POOL, foeTier, foeHpCap, foePlacement, deleteFoeWithErase, duplicateFoe } from '../shared/foe-core.js';
 
 const CHARS = L.CHARS;
@@ -542,9 +543,9 @@ function renderList() {
   list.replaceChildren(...names.map(n => {
     const s = data.sprites[n], c = thumb(s, 48);
     const badges = uses(n).map(u => h('span', { class: 'badge' }, u));
-    return h('div', { class: 'item ae-drawing' + (n === name ? ' on' : ''), onclick: () => select(n), title: s.frames && s.frames[0] ? `${s.frames[0][0].length} x ${s.frames[0].length}` : 'This drawing has no pictures' },
+    return h('div', { class: 'item ae-drawing' + (n === name ? ' on' : ''), onclick: () => select(n), title: s.frames && s.frames[0] ? `${n} — ${s.frames[0][0].length} x ${s.frames[0].length}` : 'This drawing has no pictures' },
       h('span', { class: 'ae-drawing-thumb' }, c),
-      h('span', { class: 'ae-drawing-meta' }, h('span', { class: 'ae-drawing-name' }, n), badges.length ? h('span', { class: 'ae-drawing-badges' }, ...badges) : ''));
+      h('span', { class: 'ae-drawing-meta' }, h('span', { class: 'ae-drawing-name' }, humanSpriteName(n)), badges.length ? h('span', { class: 'ae-drawing-badges' }, ...badges) : ''));
   }));
 }
 // Whole pixels for small drawings, shrunk to fit for big ones.

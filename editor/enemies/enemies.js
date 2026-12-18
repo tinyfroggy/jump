@@ -9,7 +9,8 @@ import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { GAME_ENEMIES } from '../shared/game-things.js';
 import { markBooted } from '../shared/embed.js'; // Studio presses (#new) wait for boot (BEG-1)
-import { glyphKeyText } from '../shared/words.js'; // plain paint-key words (BEG-6)
+import { glyphKeyText, humanSpriteName } from '../shared/words.js'; // plain paint-key/drawing words (BEG-6, V2-coverage-7)
+import { confirmAction } from '../shared/confirm-dialog.js'; // shared custom dialogs (V2-coverage-4)
 import { copyForEditing } from '../art/art-logic.js';
 import { foeDrawFrame } from '../../js/works/custom/art-anim.js';
 import { MAPS } from '../../js/works/room-maps.js';
@@ -146,7 +147,17 @@ function renderSettings() {
   const mv = movementOf(f.base);
   const nameIn = h('input', { id: 'foeName', value: f.name, style: 'width:170px', title: 'Its name (a boss shows it on its health bar)' });
   nameIn.addEventListener('input', () => { commit({ name: nameIn.value }); renderList(); });
-  nameIn.addEventListener('change', () => { nameIn.value = data.foes[glyph].name; });
+  // V2-coverage-10: leaving the name empty used to save silently as "Enemy" (foeToSave's
+  // default) with no notice. Say so once, on the change that settles it, and show the name.
+  nameIn.addEventListener('change', () => {
+    if (!nameIn.value.trim()) {
+      commit({ name: 'Enemy' });
+      nameIn.value = 'Enemy';
+      toast('No name typed — called it Enemy for now. You can rename it any time.', 4500);
+      return;
+    }
+    nameIn.value = data.foes[glyph].name;
+  });
   const digitSel = h('select', { id: 'foeDigit', title: 'The key that paints this enemy in a room (digits 1-9 first, then spare letters)' },
     [...FOE_GLYPH_POOL].filter(d => d === glyph || !data.foes[d]).map(d => h('option', { value: d, selected: d === glyph }, d)));
   digitSel.addEventListener('change', () => moveDigit(digitSel.value));
@@ -156,7 +167,7 @@ function renderSettings() {
   const drawKids = drawings.length ? drawings.map(n => {
     const c = thumb(frameCanvas(data.sprites[n], 0), 44);
     const d = dimsOf(data.sprites[n]);
-    return h('button', { class: 'drawPick' + (n === f.sprite ? ' on' : ''), title: d ? `${n} (${d[0]} × ${d[1]})` : n, onclick: () => { commit({ sprite: n }); renderSettings(); renderList(); spawnPreview(); } }, c, h('span', {}, n), d ? h('span', { class: 'sub' }, `${d[0]}×${d[1]}`) : '');
+    return h('button', { class: 'drawPick' + (n === f.sprite ? ' on' : ''), title: d ? `${n} (${d[0]} × ${d[1]})` : n, onclick: () => { commit({ sprite: n }); renderSettings(); renderList(); spawnPreview(); } }, c, h('span', {}, humanSpriteName(n)), d ? h('span', { class: 'sub' }, `${d[0]}×${d[1]}`) : '');
   }) : [h('div', { class: 'hint' }, 'No drawings yet: your enemy will wear a borrowed game look until you draw one.')];
   // Size-fit coach (ENT-11): the chosen drawing against the base movement's own picture.
   const fitLine = (() => {
@@ -282,7 +293,7 @@ function duplicateEnemy(from) {
 // Deleting (ENT-3): a placed foe's glyph must never be left painted in a room with no definition
 // (every save then fails). The only destructive path erases it from those rooms first, in the
 // same edit, and says so before it happens.
-function deleteEnemy() {
+async function deleteEnemy() {
   if (!glyph || !data.foes[glyph]) return;
   const where = foePlacement(data, glyph, MAPS), nm = data.foes[glyph].name || 'Enemy', gone0 = glyph;
   const finishDelete = () => {
@@ -327,7 +338,7 @@ function deleteEnemy() {
     dlg.showModal();
     return;
   }
-  if (!confirm(`Delete enemy ${gone0} (${nm})?`)) return;
+  if (!(await confirmAction({ title: `Delete enemy ${gone0} (${nm})?`, message: 'It is not placed in any room, so deleting it removes it from the game. The History button in the Room or Art editor can bring back an earlier saved copy.', confirmLabel: 'Delete enemy', cancelLabel: 'Keep it', danger: true }))) return;
   finishDelete();
 }
 function showErr(text) {
@@ -343,7 +354,7 @@ async function refreshDrawings() {
 }
 function newEnemy() {
   const d = nextFreeGlyph(data.foes);
-  if (!d) return toast(`All ${FOE_GLYPH_POOL.length} enemy glyphs (${FOE_GLYPH_POOL}) are in use: delete one first.`);
+  if (!d) return toast(`All ${FOE_GLYPH_POOL.length} enemy paint keys (${FOE_GLYPH_POOL}) are in use: delete one first.`);
   // A kind-appropriate first drawing (ENT-11/BEG-10): an enemy drawing if there is one, never
   // simply the alphabetically first (which could be a huge boss picture).
   const names = Object.keys(data.sprites).sort();
@@ -362,7 +373,7 @@ async function copyFromGame(gl) {
   const g = GAME_ENEMIES[gl];
   if (!g) return toast('That is not one of the game\'s enemies.');
   const d = nextFreeGlyph(data.foes);
-  if (!d) return toast(`All ${FOE_GLYPH_POOL.length} enemy glyphs (${FOE_GLYPH_POOL}) are in use: delete one first.`);
+  if (!d) return toast(`All ${FOE_GLYPH_POOL.length} enemy paint keys (${FOE_GLYPH_POOL}) are in use: delete one first.`);
   let sprite = '', latest = null, drawnName = null, drawnSprite = null;
   const src = GAME[g.sprite];
   if (src && src.frames && src.frames[0]) {
@@ -545,7 +556,7 @@ async function save(isAuto) {
   return r.ok;
 }
 function help() {
-  const rows = [['Ctrl+S', 'save into the game'], ['New enemy', 'make one (glyphs 1-9, then spare letters)'], ['Enemy number', 'the glyph used to place it in the Room editor'], ['Click / ← → in preview', 'move the hero, to feel how it behaves']];
+  const rows = [['Ctrl+S', 'save into the game'], ['New enemy', 'make one (paint keys 1-9, then spare letters)'], ['Paint key', 'the number or letter that paints it in the Room editor'], ['Click / ← → in preview', 'move the hero, to feel how it behaves']];
   const dlg = $('#dlg');
   dlg.replaceChildren(h('h3', {}, 'Enemy editor'),
     h('table', { class: 'help' }, rows.map(([a, b]) => h('tr', {}, h('td', {}, h('span', { class: 'kbd' }, a)), h('td', {}, b)))),

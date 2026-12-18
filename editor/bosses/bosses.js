@@ -10,6 +10,7 @@ import { startTracking, etrack } from '../shared/track.js';
 import { GAME_BOSSES, GAME_BOSS_INFO } from '../shared/game-things.js';
 import { openView, markBooted } from '../shared/embed.js'; // markBooted: Studio presses (#new) wait for boot (BEG-1)
 import { glyphKeyText } from '../shared/words.js'; // plain paint-key words (BEG-6)
+import { confirmAction } from '../shared/confirm-dialog.js'; // shared custom dialogs (V2-coverage-4)
 import { BOSS_MOVES, BOSS_MOVE_IDS, BOSS_FIGHT_LIMITS, makeMove, starterFight } from '../../js/works/bosses/moves.js';
 import { sanitizeFight, createFightState, stepFight, fightNow } from '../../js/works/bosses/fight.js';
 import { RoomLevel } from '../../js/chapter/room-level.js';
@@ -150,7 +151,7 @@ function renderSettings() {
   const box = $('#settings'), f = foe();
   if (!f) { box.replaceChildren(h('div', { class: 'hint' }, 'Pick New boss above (or make a boss in the Art editor first).')); return; }
   const touched = () => { markDirty(); renderList(); resetPreview(); };
-  const nm = h('input', { value: f.name || '', style: 'width:118px', onchange: () => { f.name = nm.value.trim() || 'Boss'; touched(); } }); // ENT-5: a rename is an edit, like every sibling control
+  const nm = h('input', { value: f.name || '', style: 'width:118px', onchange: () => { const empty = !nm.value.trim(); f.name = nm.value.trim() || 'Boss'; if (empty) { nm.value = 'Boss'; toast('No name typed — called it Boss for now. You can rename it any time.', 4500); } touched(); } }); // ENT-5: a rename is an edit; V2-coverage-10: an empty name says so
   const sprNames = Object.keys(data.sprites || {}).sort();
   const sprSel = h('select', { onchange: () => { f.sprite = sprSel.value; touched(); } },
     sprNames.length ? '' : h('option', { value: '' }, '(no drawings yet)'),
@@ -190,7 +191,7 @@ function renderSettings() {
     ? h('div', { class: 'row' }, h('label', {}, 'Placed in'), ...placed.slice(0, 6).map(id => h('a', { class: 'chip', href: `../rooms/#room=${id}`, title: `Open ${id} in the Room editor` }, id)), placed.length > 6 ? h('span', { class: 'hint' }, `+${placed.length - 6} more`) : '')
     : h('div', { class: 'hint' }, `Not placed in any room yet: ${glyphKeyText(selGlyph)} in the Room editor.`);
   const fightRow = f.fight
-    ? h('div', { class: 'row' }, h('button', { class: 'danger', 'data-icon': 'trash', title: 'Remove the fight plan for good (this is the only way a fight plan is deleted)', onclick: () => { if (confirm('Remove its fight plan for good? The boss keeps its body style, as before. This cannot be undone.')) { delete f.fight; draft = null; touched(); renderSettings(); renderPhases(); } } }, 'Remove fight plan'))
+    ? h('div', { class: 'row' }, h('button', { class: 'danger', 'data-icon': 'trash', title: 'Remove the fight plan for good (this is the only way a fight plan is deleted)', onclick: async () => { if (await confirmAction({ title: 'Remove its fight plan for good?', message: 'The boss keeps its body style, as before. This cannot be undone from this page — the History button in the Room or Art editor can bring back an earlier saved copy.', confirmLabel: 'Remove fight plan', cancelLabel: 'Keep it', danger: true })) { delete f.fight; draft = null; touched(); renderSettings(); renderPhases(); } } }, 'Remove fight plan'))
     : '';
   const size = h('select', { onchange: () => { f.size = +size.value; touched(); } },
     [1, 2, 3, 4].map(n => h('option', { value: n, selected: (f.size || 1) === n ? '' : false }, n === 1 ? '1 — small' : n === 4 ? '4 — huge' : `${n}`)));
@@ -212,12 +213,12 @@ function renderSettings() {
     h('div', { class: 'row' }, h('label', { class: 'tog' }, fly, 'Flying'), infoTip('tick if it should hover in the air instead of walking')),
     fightRow,
     h('div', { class: 'row' },
-      h('button', { 'data-icon': 'copy', title: 'Make a copy with a new glyph (same drawing and fight)', onclick: () => {
+      h('button', { 'data-icon': 'copy', title: 'Make a copy with a new paint key (same drawing and fight)', onclick: () => {
         const r = duplicateFoe(data.foes, selGlyph);
-        if (!r) return toast(`All ${FOE_GLYPH_POOL.length} glyphs are in use: delete one first.`);
+        if (!r) return toast(`All ${FOE_GLYPH_POOL.length} paint keys are in use: delete one first.`);
         data.foes[r.glyph] = r.foe; commitDraft(); selGlyph = r.glyph; draft = null;
         markDirty(); renderList(); renderSettings(); renderPhases(); renderPhasePick(); resetPreview();
-        toast(`“${r.foe.name}” made as glyph ${r.glyph}.`);
+        toast(`“${r.foe.name}” made with paint key ${r.glyph}.`);
       } }, 'Duplicate'),
       h('button', { class: 'danger', 'data-icon': 'trash', title: 'Delete this boss', onclick: confirmDelete }, 'Delete boss')),
   );
@@ -269,7 +270,7 @@ function confirmDelete() {
 }
 function newBoss() {
   const gl = nextFreeGlyph(data.foes || {});
-  if (!gl) return toast(`All ${FOE_GLYPH_POOL.length} boss/enemy glyphs (${FOE_GLYPH_POOL}) are in use: delete one first.`);
+  if (!gl) return toast(`All ${FOE_GLYPH_POOL.length} boss/enemy paint keys (${FOE_GLYPH_POOL}) are in use: delete one first.`);
   const sprNames = Object.keys(data.sprites || {}).sort();
   const pick = sprNames.find(n => (data.sprites[n] || {}).kind === 'boss') || sprNames[0];
   commitDraft();

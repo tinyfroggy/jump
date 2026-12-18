@@ -129,6 +129,7 @@ addEventListener('message', e => {
     if (v) showView(v.id, m.inner || '', { press: m.press || null });
   }
   if (m.type === 'studio:find') openFinder();
+  if (m.type === 'studio:keys') openKeys(); // ? pressed inside a frame (V2-coverage-3)
   if (m.type === 'studio:workspace') goWorkspace(m.n);
 });
 // The address follows the page (a room opened, a drawing picked) without a new history step.
@@ -233,6 +234,9 @@ function choose(r) {
 }
 $('#findInput').addEventListener('input', () => { pick = 0; renderFinder(); });
 $('#findInput').addEventListener('keydown', e => {
+  // V2-coverage-2: a type=search field eats the first Esc to clear the text, so the dialog
+  // never saw a cancel and stayed open. Esc always closes, query or not (as the footer says).
+  if (e.key === 'Escape') { e.preventDefault(); $('#finder').close(); return; }
   if (e.key === 'ArrowDown') { e.preventDefault(); pick = Math.min(results.length - 1, pick + 1); markPick(); }
   else if (e.key === 'ArrowUp') { e.preventDefault(); pick = Math.max(0, pick - 1); markPick(); }
   else if (e.key === 'Enter') { e.preventDefault(); if (results[pick]) choose(results[pick]); }

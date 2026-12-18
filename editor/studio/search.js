@@ -46,24 +46,24 @@ export function buildIndex(data = {}, rooms = {}) {
   for (const id of [...roomIds].sort(byRoomId)) {
     const mine = (data.rooms || {})[id];
     const name = (mine && mine.name) || rooms[id] || '';
-    out.push({ kind: 'room', id, label: roomLabel(id, name), sub: mine ? 'Your room' : (data.overrides || {})[id] ? 'Changed by you' : 'Room', words: `${id} ${name}`, view: 'rooms', inner: `room=${id}` });
+    out.push({ kind: 'room', id, label: roomLabel(id, name), sub: mine ? 'Your room' : (data.overrides || {})[id] ? 'Changed by you' : 'Room', words: `${id} ${name}`, view: 'rooms', inner: `room=${id}`, own: !!(mine || (data.overrides || {})[id]) });
   }
   for (const [n, s] of Object.entries(data.sprites || {}).sort(([a], [b]) => a.localeCompare(b))) {
     const f = s && s.frames && s.frames[0];
     const size = f && f.length ? `${f[0].length} x ${f.length}` : '';
     const frames = s && s.frames ? s.frames.length : 0;
-    out.push({ kind: 'drawing', id: n, label: n, sub: [s && s.kind, size, frames > 1 ? `${frames} frames` : ''].filter(Boolean).join(' · '), words: `${n} ${s && s.kind || ''}`, view: 'art', inner: `sprite=${encodeURIComponent(n)}`, sprite: n });
+    out.push({ kind: 'drawing', id: n, label: humanSpriteName(n), sub: [s && s.kind, size, frames > 1 ? `${frames} frames` : '', n && s && s.kind !== n ? n : ''].filter(Boolean).join(' · '), words: `${n} ${humanSpriteName(n)} ${s && s.kind || ''}`, view: 'art', inner: `sprite=${encodeURIComponent(n)}`, sprite: n, own: true });
   }
   // Your blocks (V2-content-3): definitions like foes and drawings — findable, openable in the Library.
   for (const [n, b] of Object.entries(data.blocks || {}).sort(([a], [b]) => a.localeCompare(b))) {
     if (!b) continue;
     const baseName = { '#': 'solid rock', '=': 'plank', X: 'cracked', Y: 'reinforced', '^': 'spikes up', v: 'spikes down', '<': 'spikes left', '>': 'spikes right', '~': 'slag', '.': 'decoration' }[b.base] || b.base || '';
-    out.push({ kind: 'block', id: n, label: n, sub: `Your block · behaves like ${baseName}`, words: `${n} block ${b.art || ''} ${baseName} mine yours`, view: 'library', inner: `block=${encodeURIComponent(n)}`, sprite: b.art });
+    out.push({ kind: 'block', id: n, label: n, sub: `Your block · behaves like ${baseName}`, words: `${n} block ${b.art || ''} ${baseName} mine yours`, view: 'library', inner: `block=${encodeURIComponent(n)}`, sprite: b.art, own: true });
   }
   for (const [gl, f] of Object.entries(data.foes || {}).sort(([a], [b]) => a.localeCompare(b))) {
     if (!f) continue;
     const tier = foeTier(f), boss = tier !== 'enemy';
-    out.push({ kind: boss ? 'boss' : 'enemy', id: gl, label: `${f.name || (boss ? 'Boss' : 'Enemy')} (your ${tier === 'mini' ? 'mini-boss' : tier} ${gl})`, sub: `${f.base || ''}, ${f.hp || '?'} health${f.sprite ? `, looks like ${humanSpriteName(f.sprite)} (${f.sprite})` : ''}`, words: `${f.name || ''} ${f.base || ''} ${f.sprite || ''} ${gl} ${tier}`, view: boss ? 'bosses' : 'enemies', inner: boss ? `boss=${encodeURIComponent(gl)}` : `enemy=${encodeURIComponent(gl)}`, sprite: f.sprite });
+    out.push({ kind: boss ? 'boss' : 'enemy', id: gl, label: `${f.name || (boss ? 'Boss' : 'Enemy')} (your ${tier === 'mini' ? 'mini-boss' : tier} ${gl})`, sub: `${f.base || ''}, ${f.hp || '?'} health${f.sprite ? `, looks like ${humanSpriteName(f.sprite)} (${f.sprite})` : ''}`, words: `${f.name || ''} ${f.base || ''} ${f.sprite || ''} ${gl} ${tier}`, view: boss ? 'bosses' : 'enemies', inner: boss ? `boss=${encodeURIComponent(gl)}` : `enemy=${encodeURIComponent(gl)}`, sprite: f.sprite, own: true });
   }
   return out;
 }
@@ -96,7 +96,9 @@ export function score(entry, query) {
     total += s;
   }
   const kindBonus = { action: 6, view: 5, room: 3, drawing: 2, enemy: 2, boss: 2, block: 2 }[entry.kind] || 0;
-  return total + kindBonus - Math.min(8, label.length / 12);
+  // V2-coverage-8: the user's own work outranks a shipped room on a name match ("bell" found
+  // Bell Chapel before the user's own Bell-Flayed drawing and enemies).
+  return total + kindBonus + (entry.own ? 8 : 0) - Math.min(8, label.length / 12);
 }
 const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // 'drwg' in 'drawing': the letters in order, gaps allowed (a last resort for typos and shorthand).
