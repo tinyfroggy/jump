@@ -14,7 +14,7 @@
 import { FOE_BASES, BLOCK_BASES, FOE_GLYPH_POOL, foeHpCap, foeTier, GAME_BOSSES, WORLD_RE } from '../../js/works/custom/custom.js';
 import { foeParamOk } from './foe-core.js';
 import { GAME_ENEMIES } from './game-things.js';
-import { unsealedGateComponents } from '../../js/works/world/gate-seal.js';
+import { unsealedGateComponents, gateComponents } from '../../js/works/world/gate-seal.js';
 import { animErrors } from '../../js/works/custom/art-anim.js';
 import { drawingKeyErrors, isHexColour } from '../../js/works/custom/drawing-check.js';
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
@@ -677,13 +677,70 @@ const foeBodyInGateTiles = (rows, W, H, c, r, def) => {
   }
   return false;
 };
+// Does a boss-tier foe painted at (c, r) sit between a door and its boss gate (in the
+// vestibule)? The share-file mirror of checkFoeSpots' foeInVestibule (author tool): a gate's
+// arena is past the gate from the door it guards (an L/R door for an upright gate, T/B for a
+// flat one), and a boss on that nearest door's side of the gate would have its gates shut in
+// front of the entering hero (V9-coverage-2). Door sides here come from this file's door specs
+// (a spec naming a room only the recipient has cannot be judged here; the author gate, which
+// runs in Node for every share, judges those).
+const foeInVestibuleTiles = (rows, W, H, c, r, def, doorSides) => {
+  const base = FOE_BASE_DIMS[def.base];
+  if (!base || !doorSides.length) return false;
+  const size = Math.max(1, Math.min(4, Math.round(def.size) || 1));
+  const centre = { x: c + 0.5, y: def.air ? r + 0.5 : r + 1 - (base[1] * size) / 32 };
+  const doorM = side => side === 'L' || side === 'T' ? 0.5 : side === 'R' ? W - 0.5 : H - 0.5;
+  for (const comp of gateComponents(rows, 'G')) {
+    const axis = comp.gameWay === 'v' ? 'x' : 'y';
+    const lo = axis === 'x' ? comp.c0 : comp.r0, hi = (axis === 'x' ? comp.c1 : comp.r1) + 1;
+    const m = axis === 'x' ? centre.x : centre.y;
+    const bossSide = m < lo ? -1 : m > hi ? 1 : 0;
+    if (!bossSide) continue;
+    let doorSide = 0, bestD = Infinity;
+    for (const side of doorSides) {
+      const axial = axis === 'x' ? (side === 'L' || side === 'R') : (side === 'T' || side === 'B');
+      if (!axial) continue;
+      const dm = doorM(side);
+      const dist = dm < lo ? lo - dm : dm > hi ? dm - hi : 0;
+      if (dist < bestD) { bestD = dist; doorSide = dm < lo ? -1 : dm > hi ? 1 : 0; }
+    }
+    if (doorSide && bossSide === doorSide) return true;
+  }
+  return false;
+};
 export function foeSpotErrors(data) {
   const errors = [];
   if (!isObj(data)) return errors;
   const SOLID = new Set(['#', '%', 'X', 'Y', 'A', 'H', 'G']);
+  const rectsOf = rid => {
+    const rr = isObj(data.rooms) && data.rooms[rid];
+    if (rr && validRects(rr.rects)) return rr.rects;
+    return RECTS[rid] || null;
+  };
+  const rectCentre = rects => [(Math.min(...rects.map(x => x[0])) + Math.max(...rects.map(x => x[0] + x[2]))) / 2, (Math.min(...rects.map(x => x[1])) + Math.max(...rects.map(x => x[1] + x[3]))) / 2];
+  const axialDoorSides = id => {
+    const out = [];
+    if (!Array.isArray(data.doors)) return out;
+    const ra = rectsOf(id);
+    if (!ra) return out;
+    const [acx, acy] = rectCentre(ra);
+    for (const d of data.doors) {
+      if (!Array.isArray(d) || typeof d[0] !== 'string' || typeof d[1] !== 'string') continue;
+      if (d[0] !== id && d[1] !== id) continue;
+      const rb = rectsOf(d[0] === id ? d[1] : d[0]);
+      if (!rb) continue;
+      const o = isObj(d[2]) ? d[2] : {};
+      const w = sharedWallOf(ra, rb, o.orient === 'V' || o.orient === 'H' ? o.orient : undefined);
+      if (!w) continue;
+      const [bcx, bcy] = rectCentre(rb);
+      out.push(w.orient === 'V' ? (bcx < acx ? 'L' : 'R') : (bcy < acy ? 'T' : 'B'));
+    }
+    return out;
+  };
   const judge = (id, rows) => {
     if (!Array.isArray(rows) || !rows.length || rows.some(r => typeof r !== 'string')) return;
     const H = rows.length, W = rows[0].length;
+    const doorSides = axialDoorSides(id);
     const solid = (c, r) => c >= 0 && r >= 0 && c < W && r < H && SOLID.has(rows[r][c]);
     for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
       const ch = rows[r][c];
@@ -694,6 +751,10 @@ export function foeSpotErrors(data) {
       const label = own || GAME_ENEMIES[ch]?.name || `'${ch}'`;
       if (ownDef && foeBodyInGateTiles(rows, W, H, c, r, { ...ownDef, air: ownDef.air === true })) {
         errors.push(`Room ${id}: ${label} at ${c},${r} is standing in a boss gate (its body overlaps a gate tile) — paint it a tile away from the gate, on open air.`);
+        continue;
+      }
+      if (ownDef && foeTier(ownDef) === 'boss' && foeInVestibuleTiles(rows, W, H, c, r, { ...ownDef, air: ownDef.air === true }, doorSides)) {
+        errors.push(`Room ${id}: ${label} at ${c},${r} is between the door and its boss gate (on the door side of the gate) — the gates would shut in front of the player coming through that door; paint it past the gate, on the far side of the gate from the door.`);
         continue;
       }
       const grounded = GROUNDED_SHIPPED.has(ch) || (ownDef && ownDef.air !== true);

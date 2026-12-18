@@ -604,6 +604,94 @@ test('boss gates: planless centre-in-gate boss waits while hero and boss are bot
   }
 });
 
+// V9-coverage-2: a boss PAINTED between the door and the gate (in the vestibule, body clear of
+// the gate tiles) used to define the vestibule as its arena (arena side taken from its home
+// side), so the gates shut IN FRONT of the entering hero — hero and boss sealed in the doorway
+// pocket, the real arena empty beyond the shut gate. The gates must wait until the hero is past
+// the gate (and the boss with them); a boss that never crosses keeps the gates open rather than
+// shutting the hero in front of the gate.
+for (const side of ['L', 'R']) {
+  test(`boss gates: a planless boss painted in the ${side} door's vestibule waits until hero and boss are past the gate`, () => {
+    const gateCol = 4;
+    const sim = sideArena(side, gateCol, { boss: '5', extra: (g, at) => { g[14][at(20)] = '.'; g[14][at(1)] = '5'; } });
+    sim.input.hold(sim.inKey);
+    let shut = false;
+    for (let i = 0; i < 3000 && !shut; i++) {
+      sim.p.iframeT = 9;
+      sim.step(1);
+      if (sim.run.roomId !== sim.arena || sim.world.level.gatesOpen) continue;
+      const boss = sim.boss();
+      assert.ok(sim.tail() >= gateCol + 1, `the gates shut with the hero ${sim.tail().toFixed(2)} tiles in, not past the gate`);
+      assert.ok(boss, 'the boss is shut in with the hero');
+      assert.ok(side === 'L' ? boss.x >= (gateCol + 1) * T : boss.x + boss.w <= (29 - gateCol) * T,
+        `the boss is past the gate on the hero's side at the shut (x ${boss.x})`);
+      shut = true;
+    }
+    sim.input.release(sim.inKey);
+    assert.ok(shut, 'the gates shut once hero and boss are past the gate');
+    damageEnemy(sim.world, sim.boss(), 999, 'sword');
+    sim.step(2);
+    assert.equal(sim.world.level.gatesOpen, true, 'gates open when the boss dies');
+  });
+}
+
+test('boss gates: a fight-plan boss painted in the vestibule never shuts the hero out of the arena', () => {
+  const sim = sideArena('L', 4, { boss: '6', extra: (g, at) => { g[14][at(20)] = '.'; g[14][at(1)] = '6'; } });
+  sim.input.hold('right');
+  let past = false;
+  for (let i = 0; i < 900 && !past; i++) {
+    sim.p.iframeT = 9;
+    sim.step(1);
+    past = sim.run.roomId === sim.arena && sim.tail() >= 6;
+    assert.equal(sim.world.level.gatesOpen, true, `gates shut in front of the hero (step ${i}, tail ${sim.tail().toFixed(2)})`);
+  }
+  sim.input.release('right');
+  assert.ok(past, 'the hero got past the gate into the arena');
+  // The wait-plan boss stays in the vestibule: the gates wait (open, hero free to retreat).
+  sim.step(240);
+  assert.equal(sim.world.level.gatesOpen, true, 'the gates wait while the boss stays in front of the gate');
+  sim.input.hold('left');
+  let back = false;
+  for (let i = 0; i < 900 && !back; i++) {
+    sim.p.iframeT = 9;
+    sim.step(1);
+    back = sim.tail() < 4;
+    assert.equal(sim.world.level.gatesOpen, true, 'the gates shut while the hero retreats');
+  }
+  sim.input.release('left');
+  assert.ok(back, 'the hero retreated past the gate (never locked out)');
+});
+
+test('boss gates: a boss painted above a flat gate (in the ceiling-door pocket) waits', () => {
+  const arena = blank(), hall = blank();
+  fill(arena, 13, 16, 5, 5, 'G');
+  fill(arena, 12, 12, 1, 5, '#'); fill(arena, 17, 17, 1, 5, '#');
+  arena[4][14] = '5'; // painted in the pocket above the gate, between the ceiling door and it
+  for (let i = 13; i <= 16; i++) arena[0][i] = '.';
+  const A = `ZGG${n}`, B = `ZGH${n}`; n++;
+  for (const [id, g] of [[A, hall], [B, arena]]) {
+    ROOMS[id] = { name: id, district: 'A', zone: 'Test', zoneId: 'wk_intake', map: g.map(r => r.join('')) };
+  }
+  DOOR_TABLE[A] = [{ to: B, side: 'R', wall: 29, a: 11, b: 14 }];
+  DOOR_TABLE[B] = [{ to: A, side: 'T', wall: 0, a: 13, b: 16 }];
+  RECTS[B] = [[cell, 40, 1, 1]]; RECTS[A] = [[cell - 1, 40, 1, 1]]; cell += 4;
+  const sim = worksSim(B);
+  sim.world.damagePlayer = () => {};
+  sim.idle();
+  const boss = () => sim.world.enemies.find(e => e.kind === 'wk_custom5' && !e.dead);
+  assert.ok(boss(), 'boss spawned in the pocket above the gate');
+  // Both bodies are held in the pocket (above the open gate) by hand for the check.
+  for (let i = 0; i < 300; i++) {
+    const b = boss();
+    assert.ok(b, 'boss still in the pocket');
+    b.x = 13.5 * T; b.y = 3.5 * T; b.vx = 0; b.vy = 0;
+    sim.p.x = 16 * T; sim.p.y = 3 * T; sim.p.vx = 0; sim.p.vy = 0;
+    sim.p.iframeT = 9;
+    sim.step(1);
+    assert.equal(sim.world.level.gatesOpen, true, 'the gates wait above the flat gate');
+  }
+});
+
 // A foe that keeps coming back into the gate (a patroller crossing it, or an anchored kind
 // pinned to a spawn inside it) is stepped clear a few times, then the gate shuts without it:
 // the hero inside is shut in either way, never crushed into the gate tile.

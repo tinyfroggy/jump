@@ -195,33 +195,40 @@ function arenaBosses(world, bosses) {
   const doors = (world.works.info.doors || []).map(d => doorway(level, d));
   const ways = doors.filter(w => w.cells.some(i => seen[i]));
   const gates = gateBlocks(level);
-  // The arena side of a gate for a boss placed with its centre inside the gate block (home
-  // side 0): the side away from the way in this gate guards. Fixed per gate (not per reachable
-  // way, or a second door beyond the arena would argue the arena is behind the hero and the
-  // gates would never shut). A door in from the direction the gate is crossed (L/R for an
-  // upright gate, T/B for a flat one) is that way in — the gate plugs the corridor from it,
-  // wherever along its wall it sits — so the arena is away from the nearest such door. When
-  // the room has no such door, the gate guards a pocket beside the main room (a ceiling door
+  // The arena side of a gate: the side away from the way in this gate guards. Fixed per gate
+  // (not per reachable way, or a second door beyond the arena would argue the arena is behind
+  // the hero and the gates would never shut). A door in from the direction the gate is crossed
+  // (L/R for an upright gate, T/B for a flat one) is that way in — the gate plugs the corridor
+  // from it, wherever along its wall it sits — so the arena is away from the nearest such door.
+  // That side wins even over where the boss was placed: a boss painted between that door and
+  // the gate (in the vestibule) must not redefine the vestibule as its arena, or the gates
+  // shut in front of the entering hero, sealing the empty arena away (V9-coverage-2). When the
+  // room has no such door, the gate guards a pocket beside the main room (a ceiling door
   // beside an upright gate, a side door below a flat gate) and the nearest door overall may
   // lie in the arena itself: taking the side away from it flipped the arena to the pocket, so
-  // the gates never shut (V9-content-1). Then the arena is the gate's larger side.
-  const arenaOf = g => {
-    const nearest = list => {
-      let best = null, bestD = Infinity;
-      for (const w of list) {
-        const m = w[g.axis], d = m < g.lo ? g.lo - m : m > g.hi ? m - g.hi : 0;
-        if (d < bestD) { bestD = d; best = w; }
-      }
-      return best;
-    };
-    const axial = doors.filter(w => g.axis === 'x' ? (w.side === 'L' || w.side === 'R') : (w.side === 'T' || w.side === 'B'));
-    if (axial.length) {
-      const s = sideOf(g, nearest(axial));
-      return s ? -s : wholly(g, p);
+  // the gates never shut (V9-content-1). Then a placed boss's side defines the arena, and for
+  // a boss placed with its centre inside the gate block (home side 0) the gate's larger side
+  // does.
+  const nearest = (g, list) => {
+    let best = null, bestD = Infinity;
+    for (const w of list) {
+      const m = w[g.axis], d = m < g.lo ? g.lo - m : m > g.hi ? m - g.hi : 0;
+      if (d < bestD) { bestD = d; best = w; }
     }
+    return best;
+  };
+  const axialArena = g => {
+    const axial = doors.filter(w => g.axis === 'x' ? (w.side === 'L' || w.side === 'R') : (w.side === 'T' || w.side === 'B'));
+    if (!axial.length) return 0;
+    const s = sideOf(g, nearest(g, axial));
+    return s ? -s : 0;
+  };
+  const arenaOf = g => {
+    const a = axialArena(g);
+    if (a) return a;
     const [minus, plus] = sideCounts(level, g);
     if (minus !== plus) return minus > plus ? -1 : 1;
-    const near = nearest(doors), s = near ? sideOf(g, near) : 0;
+    const near = nearest(g, doors), s = near ? sideOf(g, near) : 0;
     return s || wholly(g, p);
   };
   return here.filter(boss => {
@@ -238,7 +245,7 @@ function arenaBosses(world, bosses) {
       // too: it is on the hero's side of every gate here.
       if (bossSide && heroSide && bossSide !== heroSide) return false;
       if (!ways.length) return true;
-      const arena = homeSide || arenaOf(g);
+      const arena = axialArena(g) || homeSide || arenaOf(g);
       return ways.every(w => !arena || sideOf(g, w) * arena >= 0 || heroSide === arena); // the whole body, not just past halfway
     });
   });

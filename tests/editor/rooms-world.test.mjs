@@ -834,6 +834,50 @@ test('rooms-world: author warns about a foe whose body stands in a boss gate (V7
   } finally { fine.done(); }
 });
 
+// V9-coverage-2: a boss painted between the door and its gate (in the vestibule) is warned
+// about by name while editing (plain save succeeds), strict refuses it, and the same foe past
+// the gate — or a plain enemy in the vestibule, which never shuts gates — is not flagged.
+test('rooms-world: author warns about a boss painted between the door and its gate (V9-coverage-2)', () => {
+  const vestibuleRoom = (glyph, col) => {
+    const extra = [];
+    for (let r = 1; r <= 14; r++) extra.push({ c: 3, r, ch: r <= 10 ? '#' : 'G' });
+    extra.push({ c: col, r: 14, ch: glyph });
+    return { name: 'Vestibule Boss Hall', rects: [[1, 11, 1, 1]], map: blank(1, 1, extra), params: {} };
+  };
+  const dataFor = (glyph, col, foe) => ({
+    ...EMPTY,
+    rooms: {
+      A9: vestibuleRoom(glyph, col),
+      A10: { name: 'Entry Hall', rects: [[0, 11, 1, 1]], map: blank(1, 1), params: {} },
+    },
+    doors: [['A10', 'A9', {}]],
+    foes: { [glyph]: foe },
+    sprites: { pic: { palette: { a: '#ff0000' }, frames: [['aa']] } },
+  });
+  const bossFoe = { name: 'Vestibule Boss', base: 'charger', hp: 80, size: 2, tier: 'boss', boss: true, sprite: 'pic', fight: { phases: [{ from: 1, moves: [{ move: 'wait', wait: 2 }] }] } };
+  const bad = sandbox(dataFor('1', 1, bossFoe));
+  try {
+    const r = bad.author('--check');
+    assert.ok(r.ok, `a boss in the vestibule saves with a warning, never a refusal:\n${r.out}`);
+    assert.match(r.out, /warning: A9: Vestibule Boss at 1,14 is between the door and its boss gate/);
+    const strict = bad.author('--check', '--strict');
+    assert.equal(strict.ok, false, 'strict mode refuses a boss between the door and its gate');
+    assert.match(strict.out, /A9: Vestibule Boss at 1,14 is between the door and its boss gate/);
+  } finally { bad.done(); }
+  const past = sandbox(dataFor('1', 20, bossFoe));
+  try {
+    const r = past.author('--check');
+    assert.ok(r.ok, `the same boss past the gate passes:\n${r.out}`);
+    assert.doesNotMatch(r.out, /between the door and its boss gate/);
+  } finally { past.done(); }
+  const enemy = sandbox(dataFor('2', 1, { name: 'Doorstep Enemy', base: 'charger', hp: 10, size: 2, sprite: 'pic' }));
+  try {
+    const r = enemy.author('--check');
+    assert.ok(r.ok, `a plain enemy in the vestibule passes:\n${r.out}`);
+    assert.doesNotMatch(r.out, /between the door and its boss gate/);
+  } finally { enemy.done(); }
+});
+
 test('rooms-world: the gate hint says which way the rock goes (V5-RM-8)', async () => {
   const doors = [{ side: 'B', wall: 16, a: 13, b: 16 }, { side: 'L', wall: 0, a: 11, b: 14 }];
   assert.equal(gateAcross(14, 15, doors), true, 'across the floor doorway');

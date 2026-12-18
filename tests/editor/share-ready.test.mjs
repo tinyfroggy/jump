@@ -899,6 +899,35 @@ test('share-ready: a foe whose body stands in a boss gate is named (V7-content-2
   assert.ok(!errs.some(e => e.includes('Small Crawler')), `a foe whose body clears the gate is not flagged: ${errs.join(' | ')}`);
 });
 
+// V9-coverage-2: a boss painted between the door and its gate (in the vestibule) is named by
+// the share gate in the same plain words as the author warning; the same boss past the gate,
+// and a plain enemy in the vestibule (which never shuts gates), are not flagged.
+test('share-ready: a boss painted between the door and its gate is named (V9-coverage-2)', () => {
+  const makeData = (glyph, col, foe) => {
+    const rows = []; for (let r = 0; r < 17; r++) rows.push((r === 0 || r >= 16 ? '#'.repeat(30) : '#' + '.'.repeat(28) + '#').split(''));
+    for (let r = 1; r <= 10; r++) rows[r][3] = '#';
+    for (let r = 11; r <= 14; r++) rows[r][3] = 'G';
+    rows[14][col] = glyph;
+    const plain = []; for (let r = 0; r < 17; r++) plain.push((r === 0 || r >= 16 ? '#'.repeat(30) : '#' + '.'.repeat(28) + '#'));
+    return {
+      ...EMPTY,
+      rooms: {
+        A9: { name: 'Vestibule Boss Hall', rects: [[30, 30, 1, 1]], map: rows.map(r => r.join('')), params: {} },
+        A10: { name: 'Entry Hall', rects: [[29, 30, 1, 1]], map: plain, params: {} },
+      },
+      doors: [['A10', 'A9', {}]],
+      foes: { [glyph]: foe },
+    };
+  };
+  const bossFoe = { name: 'Vestibule Boss', base: 'charger', hp: 80, size: 2, tier: 'boss', boss: true };
+  const errs = foeSpotErrors(makeData('1', 1, bossFoe));
+  assert.ok(errs.some(e => e.includes('Vestibule Boss at 1,14 is between the door and its boss gate')), `the vestibule boss is named: ${errs.join(' | ')}`);
+  const past = foeSpotErrors(makeData('1', 20, bossFoe));
+  assert.ok(!past.some(e => e.includes('between the door and its boss gate')), `the same boss past the gate is not flagged: ${past.join(' | ')}`);
+  const enemy = foeSpotErrors(makeData('2', 1, { name: 'Doorstep Enemy', base: 'charger', hp: 10, size: 2 }));
+  assert.ok(!enemy.some(e => e.includes('between the door and its boss gate')), `a plain enemy in the vestibule is not flagged: ${enemy.join(' | ')}`);
+});
+
 // A heart piece a person painted may lie in the open, but not sealed where nobody can ever
 // pick it up, and a repainted shipped room keeps its own hidden one. Both only warn while
 // editing; the strict author (npm run check, the merge tool) refuses them.

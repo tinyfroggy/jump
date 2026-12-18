@@ -5,10 +5,10 @@
 import { room } from './world.mjs';
 import { VESSELS } from './secrets.mjs';
 import { auditRoom } from './door-rules.mjs';
-import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, FOE_BASES, FOE_GLYPH_POOL, foeHpCap, worldOf, WORLD_RE, MAIN_WORLD, GAME_BOSSES } from '../../js/works/custom/custom.js';
+import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, FOE_BASES, FOE_GLYPH_POOL, foeHpCap, foeTier, worldOf, WORLD_RE, MAIN_WORLD, GAME_BOSSES } from '../../js/works/custom/custom.js';
 import { RECTS, validRects, SOLID_TILE_SET } from '../../js/works/world/layout.js';
 import { carveDoor, doorLanding, buriedDoor } from '../../js/works/world/door-carve.js';
-import { unsealedGateComponents } from '../../js/works/world/gate-seal.js';
+import { unsealedGateComponents, gateComponents } from '../../js/works/world/gate-seal.js';
 import { roomSoundErrors } from '../../js/works/world/room-sound.js';
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
 import { TRAP_RULES } from '../../js/works/world/traps.js';
@@ -107,7 +107,37 @@ function foeBodyInGate(g, c, r, def) {
   return false;
 }
 
-export function checkFoeSpots(R, errors, warnings = errors) {
+// Does a boss-tier foe painted at (c, r) sit between a door and its boss gate (in the
+// vestibule)? A gate's arena is past the gate from the door it guards (an L/R door for an
+// upright gate, T/B for a flat one — run-gates.js axialArena). A boss whose centre is on that
+// nearest such door's side of the gate would have its gates shut in front of the entering
+// hero, sealing the empty arena away (V9-coverage-2; the runtime now waits in that case, and
+// this names the layout while editing). Mirrored in editor/shared/share.js foeSpotErrors.
+function foeInVestibule(g, c, r, def, doors) {
+  const base = FOE_BASE_DIMS[def.base];
+  if (!base || !doors || !doors.length) return false;
+  const size = Math.max(1, Math.min(4, Math.round(def.size) || 1));
+  const centre = { x: c + 0.5, y: def.air ? r + 0.5 : r + 1 - (base[1] * size) / 32 };
+  for (const comp of gateComponents(g.lines(), 'G')) {
+    const axis = comp.gameWay === 'v' ? 'x' : 'y';
+    const lo = axis === 'x' ? comp.c0 : comp.r0, hi = (axis === 'x' ? comp.c1 : comp.r1) + 1;
+    const m = axis === 'x' ? centre.x : centre.y;
+    const bossSide = m < lo ? -1 : m > hi ? 1 : 0;
+    if (!bossSide) continue;
+    let doorSide = 0, bestD = Infinity;
+    for (const d of doors) {
+      const axial = axis === 'x' ? (d.side === 'L' || d.side === 'R') : (d.side === 'T' || d.side === 'B');
+      if (!axial) continue;
+      const dm = d.wall + 0.5;
+      const dist = dm < lo ? lo - dm : dm > hi ? dm - hi : 0;
+      if (dist < bestD) { bestD = dist; doorSide = dm < lo ? -1 : dm > hi ? 1 : 0; }
+    }
+    if (doorSide && bossSide === doorSide) return true;
+  }
+  return false;
+}
+
+export function checkFoeSpots(R, errors, warnings = errors, TABLE = null) {
   const ids = [...customRoomIds(), ...Object.keys(isObj(CUSTOM.overrides) ? CUSTOM.overrides : {}).filter(id => R[id] && !customRoomIds().includes(id))];
   const ownFoes = new Map(customFoes().map(f => [f.glyph, f]));
   for (const id of ids) {
@@ -123,6 +153,10 @@ export function checkFoeSpots(R, errors, warnings = errors) {
       const def = ownFoes.get(ch);
       if (def && foeBodyInGate(g, c, r, def)) {
         warnings.push(`${id}: ${label} at ${c},${r} is standing in a boss gate (its body overlaps a gate tile) — paint it a tile away from the gate, on open air`);
+        continue;
+      }
+      if (def && TABLE && foeTier(def) === 'boss' && foeInVestibule(g, c, r, def, TABLE[id])) {
+        warnings.push(`${id}: ${label} at ${c},${r} is between the door and its boss gate (on the door side of the gate) — the gates would shut in front of the player coming through that door; paint it past the gate, on the far side of the gate from the door`);
         continue;
       }
       if (AIR_FOES.has(ch)) continue;
