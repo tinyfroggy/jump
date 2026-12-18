@@ -1,7 +1,7 @@
 // JUMP Studio › Home (editor/home/): what to make, what you have made, your recent work, sharing,
 // and where everything is. Inside the Studio (editor/index.html) its buttons open the other views;
 // opened alone (?solo) they open the pages.
-import { $, h, toast, download, pickFile, loadData, serverUp, frameCanvas, lastRoom } from '../shared/common.js';
+import { $, h, toast, toastSaveText, download, pickFile, loadData, serverUp, frameCanvas, lastRoom } from '../shared/common.js';
 import { startIcons, icon } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { readRecent } from '../shared/recent.js';
@@ -194,10 +194,15 @@ function previewDialog(parsed) {
     }
     // Base is the snapshot the merged work was built from: other editors' newer saves made
     // while the dialog was open are merged instead of overwritten (R-ART-7).
+    // V9-COV-3: fresh server warnings are deferred into this dialog's outcome instead of
+    // saveSections' own toast — that toast was overwritten in the same tick by the success
+    // toast below (its once-per-page marker already spent), and the reload wiped the rest.
+    plan.opts.deferWarnings = true;
     const r = await saveWorkAddition(plan);
     etrack('open_shared', { ok: !!r.ok, rooms: summary.roomCount, conflicts: merged.conflicts.length, notes: merged.notes.length });
+    const warn = r.freshWarnings || '';
     if (!r.ok) {
-      msg.replaceChildren(h('span', { class: 'err' }, ['Nothing was added: the combined work does not pass the checks.', ...(r.errors || [])].join('\n')));
+      msg.replaceChildren(h('span', { class: 'err' }, ['Nothing was added: the combined work does not pass the checks.', ...(r.errors || []), warn].filter(Boolean).join('\n')));
       addBtn.disabled = false;
       return;
     }
@@ -206,9 +211,21 @@ function previewDialog(parsed) {
       ? `Rooms you both changed (${merged.conflicts.join(', ')}) took the shared file's version.`
       : `Rooms you both changed (${merged.conflicts.join(', ')}) kept yours.`);
     if (r.conflicts && r.conflicts.length) notes.push(conflictText(r.conflicts));
-    msg.replaceChildren(h('span', { class: 'ok' }, ['Added and saved.', ...notes].filter(Boolean).join('\n')));
-    toast('Added to your work. Reloading…');
-    setTimeout(() => location.reload(), 1500);
+    msg.replaceChildren(
+      h('span', { class: 'ok' }, ['Added and saved.', ...notes].filter(Boolean).join('\n')),
+      warn ? h('span', { class: 'warn' }, `\n${warn}`) : '');
+    if (warn) {
+      // Hold the reload until the warning has been read: it stays in this dialog and in
+      // the toast; the buttons become the way onward (reload now, or close and reload later).
+      toastSaveText(r, 'Added to your work. Please read the warning in the dialog first.', 9000);
+      addBtn.disabled = false;
+      addBtn.textContent = 'Reload the page now';
+      addBtn.onclick = () => location.reload();
+      cancelBtn.textContent = 'Close';
+    } else {
+      toast('Added to your work. Reloading…');
+      setTimeout(() => location.reload(), 1500);
+    }
   };
   dlg.addEventListener('close', () => dlg.remove(), { once: true });
   dlg.showModal();
