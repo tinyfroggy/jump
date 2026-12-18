@@ -14,7 +14,7 @@ import { TRAP_RULES } from '../../js/works/world/traps.js';
 import { EFFECTS } from '../../js/works/art/astra/library.js';
 import { animErrors } from '../../js/works/custom/art-anim.js';
 import { drawingKeyErrors, isHexColour } from '../../js/works/custom/drawing-check.js';
-import { FIT_MODES, REPEAT_MAX, itemLost } from '../../js/works/view/layer-fit.js';
+import { FIT_MODES, REPEAT_MAX, itemLost, itemShownPx } from '../../js/works/view/layer-fit.js';
 import { FOE_OF, AIR_FOES } from '../../js/works/foes/glyphs.js';
 
 // Malformed editor data (a section of the wrong type, a room that is not an object) is a
@@ -403,8 +403,15 @@ export function checkArt(R, errors, warnings = errors) {
         if (typeof it.effect === 'string' && Object.hasOwn(EFFECTS, it.effect)) { iw = EFFECTS[it.effect].w; ih = EFFECTS[it.effect].h; }
         else if (typeof it.art === 'string' && art[it.art] && !framesBad(art[it.art].frames)) { iw = art[it.art].frames[0][0].length; ih = art[it.art].frames[0].length; }
         const lost = itemLost(it, iw, ih, R[id].w * TILE, R[id].h * TILE);
-        if (lost === 'outside') warnings.push(`${where}: the picture at ${it.x},${it.y} is outside the room — bring it inside or remove it`);
-        if (lost === 'unseen') warnings.push(`${where}: the picture at ${it.x},${it.y} never shows on screen at its depth — bring it in, or set its Depth to "Moves with the room"`);
+        // A sliver still reaches the screen (under MIN_SHOWN_PX of it), so only the truly
+        // unseen get "never"/"outside" — the words must stay true (V6-backdrops-3).
+        const shownPx = lost ? itemShownPx(it, iw, ih, R[id].w * TILE, R[id].h * TILE) : 0;
+        if (lost === 'outside') warnings.push(shownPx > 0
+          ? `${where}: the picture at ${it.x},${it.y} shows at most ${shownPx} px on screen — bring it in to show it properly`
+          : `${where}: the picture at ${it.x},${it.y} is outside the room — bring it inside or remove it`);
+        if (lost === 'unseen') warnings.push(shownPx > 0
+          ? `${where}: the picture at ${it.x},${it.y} shows at most ${shownPx} px on screen at its depth — bring it in, or set its Depth to "Moves with the room"`
+          : `${where}: the picture at ${it.x},${it.y} never shows on screen at its depth — bring it in, or set its Depth to "Moves with the room"`);
       }
     });
     // All three look flags are booleans at both gates (E7-7: the preview gate already refused
