@@ -63,32 +63,62 @@ export function carveDoor(g, door) {
   return rows;
 }
 
+// A door whose whole opening the build keeps as floor (carveDoor's floor band fills it
+// when the painted floor rises to the door's top row): the doorway tiles stay rock, so a
+// hero arriving through it lands inside the rock, is stood on top of the floor, and cannot
+// walk back through. Judged with the same carve the build uses, on the painted tiles:
+// every row of the opening kept as floor, and the doorway tiles themselves still rock
+// after the carve. The one buried-door rule, shared by the Room editor's checklist
+// (editor/rooms/level-checklist.js) and the author (tools/works/custom-apply.mjs), so the
+// guide, the save checks and --strict name the same fault with the same remedy (V8-RM-3).
+export function buriedDoor(map, door) {
+  if (!door || (door.side !== 'L' && door.side !== 'R')) return false;
+  const rows = (map || []).map(r => [...String(r)]);
+  const g = { at: (c, r) => rows[r]?.[c], set: (c, r, ch) => { if (rows[r]?.[c] !== undefined) rows[r][c] = ch; } };
+  const info = carveDoor(g, door);
+  return info.length > 0 && info.every(x => x.floor) && info.every(x => tunnels(g.at(door.wall, x.ir)));
+}
+
 // Whether a side door (L/R) has a landing inside it, on the room as built (doors already
-// cut in), judged the way tests/works/world/doors.test.mjs judges it with real physics:
-// the hero (8x14 px, js/entities/player.js) is placed just inside the opening, centred in
-// the first tile in, feet on the opening's bottom row boundary (b+1), and held toward the
-// door — no jump. This mirrors that placement, the physics push-out for a body that starts
-// embedded in rock (ejectFromSolid in js/world/physics.js: the smallest Manhattan exit
-// that leaves the box free, in bounds first, diagonals only when nearer than the best
-// pure-axis exit), and the held walk/fall to the wall at tile granularity (the box always
-// sits inside one tile after the eject, so the walk is exact). A door whose inside drops
-// away (a tall room's top door over the shaft, V7BEGIN-1) fails here however well the hero
-// could jump back in from lower down, and so does a thin rock slab at the opening's bottom
-// rows: the placed hero embeds in it and the push-out throws him sideways off the ledge
-// (V7-BEG-1b). Full-solid tiles are the shared SOLID_TILE_SET minus 'G' (gates stand open
-// outside a fight; 'H' shutters are rock until their flag, liveMap in run-room.js), planks
-// '=' are standable one-ways. Top/bottom doors are not judged here (the hero drops or jumps
-// through them by construction). Lines may be strings or char arrays; they must already
-// have this door cut in (carvedLines).
+// cut in), judged exactly the way tests/works/world/doors.test.mjs judges it with real
+// physics: the hero (8x14 px, js/entities/player.js) is placed just inside the opening,
+// centred in the first tile in, feet on the opening's bottom row boundary (b+1), and held
+// toward the door for 240 steps at 1/120 s — no jump. "Lands" therefore means the real
+// crossing happens, hazards and crumbles included, step for step as the engine plays it:
+// runAndBrake/gravity/wall-slide (player.js, MOVE in config.js), moveBody with its
+// push-out eject (physics.js), then afterMove's order (run.js): the crossing check first
+// (centre past the wall tile's middle while the feet row is within the span), then the
+// hazard hit on the shrunk box — spikes knock the hero away with i-frames and hitstop
+// (a spike below the opening can bounce him back up into the span and across), slag and
+// pit falls return him to his last firm foothold at the cost of a heart, death respawns
+// him at the entry spot with the room rebuilt — then crumble contact (a '%' under his
+// feet or pressed at his side cracks in 0.45 s and is gone 2.2 s, which can open a
+// crumble plug in his walk path or drop the floor from under him). A crumble floor he
+// crosses before it cracks, a spike he takes a knockback from and still crosses, and a
+// slag surface he must step onto (hazard return) are therefore judged as the game plays
+// them, not by tile kind alone (V8-RM-1). Gates stand open outside a fight ('G' is air);
+// 'H' is rock except the shutter tiles of this door itself, which open for its flag, as
+// doors.test grants. Foes, traps and boss fights are not simulated (the placement is
+// beside the door and the crossing is decided within it, as before). Top/bottom doors
+// are not judged here (the hero drops or jumps through them by construction). Lines may
+// be strings or char arrays; they must already have this door cut in (carvedLines).
 export function doorLanding(lines, door) {
   if (!door || (door.side !== 'L' && door.side !== 'R')) return true;
   const rows = lines?.length || 0, cols = lines[0]?.length || 0;
   if (!rows || !cols) return false;
-  const TILE = 16, HW = 8, HH = 14;
+  const TILE = 16, HW = 8, HH = 14, DT = 1 / 120, STEPS = 240;
   const { wall, a, b, side } = door;
   const glyph = (c, r) => lines[r]?.[c];
-  const fullSolidCh = ch => SOLID_TILE_SET.has(ch) && ch !== 'G';
-  const standableCh = ch => fullSolidCh(ch) || ch === '=';
+  const heldDir = side === 'L' ? -1 : 1;
+  // Dynamic tiles: crumbles start idle (solid); the rest of the level's solidity is the
+  // shared SOLID_TILE_SET minus 'G' (see above) — '%' overrides by its live state.
+  const crumbles = new Map();
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (glyph(c, r) === '%') crumbles.set(r * cols + c, { c, r, state: 'idle', t: 0 });
+  const solidGlyph = (c, r, ch) => {
+    if (ch === '%') { const cr = crumbles.get(r * cols + c); return !cr || cr.state !== 'gone'; }
+    if (ch === 'H') return !(door.shutter && c === wall && r >= a && r <= b);
+    return SOLID_TILE_SET.has(ch) && ch !== 'G';
+  };
   // Level solidity (RoomLevel.isSolidTile): below the room is open, beyond the door's own
   // edge the opening span is open, everything else outside the grid is solid.
   const solidTile = (c, r) => {
@@ -96,96 +126,266 @@ export function doorLanding(lines, door) {
     if (r < 0) return true;
     if (c < 0) return !(side === 'L' && wall === 0 && r >= a && r <= b);
     if (c >= cols) return !(side === 'R' && wall === cols - 1 && r >= a && r <= b);
-    return fullSolidCh(glyph(c, r));
+    return solidGlyph(c, r, glyph(c, r));
   };
-  const hitsSolid = (x, y) => {
-    const c0 = Math.floor(x / TILE), c1 = Math.floor((x + HW - 0.001) / TILE);
-    const r0 = Math.floor(y / TILE), r1 = Math.floor((y + HH - 0.001) / TILE);
+  const hitsSolid = (bx, by, bw = HW, bh = HH) => {
+    const c0 = Math.floor(bx / TILE), c1 = Math.floor((bx + bw - 0.001) / TILE);
+    const r0 = Math.floor(by / TILE), r1 = Math.floor((by + bh - 0.001) / TILE);
     for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) if (solidTile(c, r)) return true;
     return false;
   };
   const ic = wall + (side === 'L' ? 1 : -1);
   if (ic < 0 || ic >= cols) return false;
-  let x = ic * TILE + (TILE - HW) / 2, y = (b + 1) * TILE - HH;
   // The push-out (ejectFromSolid, js/world/physics.js), same candidate order: pure-axis
   // exits extended tile by tile, nearest first; a diagonal only when strictly nearer than
   // the best in-bounds pure exit; out-of-bounds exits only as a last resort. (Diagonals
   // are generated to a 96px cap instead of the engine's lazy heap walk; placement boxes
   // overlap at most the one tile at (ic, b), so the nearest exits are always within it.)
-  if (hitsSolid(x, y)) {
-    const c0 = Math.floor(x / TILE), c1 = Math.floor((x + HW - 0.001) / TILE);
-    const r0 = Math.floor(y / TILE), r1 = Math.floor((y + HH - 0.001) / TILE);
+  const ejectFrom = (x0, y0) => {
+    let ex = x0, ey = y0;
+    if (!hitsSolid(ex, ey)) return [ex, ey];
+    const c0 = Math.floor(ex / TILE), c1 = Math.floor((ex + HW - 0.001) / TILE);
+    const r0 = Math.floor(ey / TILE), r1 = Math.floor((ey + HH - 0.001) / TILE);
     let minC = Infinity, maxC = -Infinity, minR = Infinity, maxR = -Infinity;
     for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) if (solidTile(c, r)) {
       if (c < minC) minC = c; if (c > maxC) maxC = c;
       if (r < minR) minR = r; if (r > maxR) maxR = r;
     }
-    if (minC !== Infinity) {
-      const inBounds = (dx, dy) => x + dx >= 0 && y + dy >= 0 && x + dx + HW <= cols * TILE && y + dy + HH <= rows * TILE;
-      const free = (dx, dy, inside) => (!inside || inBounds(dx, dy)) && !hitsSolid(x + dx, y + dy);
-      const reach = Math.max(32, cols + rows + 2);
-      const pure = [];
-      for (let k = 0; k <= reach; k++) for (const [bx, by] of [
-        [minC * TILE - (x + HW), 0], [(maxC + 1) * TILE - x, 0],
-        [0, minR * TILE - (y + HH)], [0, (maxR + 1) * TILE - y],
-      ]) {
-        const dx = bx !== 0 ? bx + Math.sign(bx) * k * TILE : 0;
-        const dy = by !== 0 ? by + Math.sign(by) * k * TILE : 0;
-        pure.push({ dx, dy, d: Math.abs(dx) + Math.abs(dy) });
+    if (minC === Infinity) return [ex, ey];
+    const inBounds = (dx, dy) => ex + dx >= 0 && ey + dy >= 0 && ex + dx + HW <= cols * TILE && ey + dy + HH <= rows * TILE;
+    const free = (dx, dy, inside) => (!inside || inBounds(dx, dy)) && !hitsSolid(ex + dx, ey + dy);
+    const reach = Math.max(32, cols + rows + 2);
+    const pure = [];
+    for (let k = 0; k <= reach; k++) for (const [bx, by] of [
+      [minC * TILE - (ex + HW), 0], [(maxC + 1) * TILE - ex, 0],
+      [0, minR * TILE - (ey + HH)], [0, (maxR + 1) * TILE - ey],
+    ]) {
+      const dx = bx !== 0 ? bx + Math.sign(bx) * k * TILE : 0;
+      const dy = by !== 0 ? by + Math.sign(by) * k * TILE : 0;
+      pure.push({ dx, dy, d: Math.abs(dx) + Math.abs(dy) });
+    }
+    pure.sort((p, q) => p.d - q.d); // stable: generation order (k, then L/R/U/D) breaks ties, as the engine
+    const pureBest = pure.find(e => free(e.dx, e.dy, true)) || null;
+    const pureAny = pure.find(e => free(e.dx, e.dy, false)) || null;
+    const axisOpts = bases => {
+      const opts = [], seen = new Set();
+      for (let k = 0; k <= reach; k++) for (let s = 0; s < 2; s++) {
+        const v0 = bases[s], v = v0 !== 0 ? v0 + Math.sign(v0) * k * TILE : 0;
+        if (v === 0 || seen.has(v)) continue;
+        seen.add(v); opts.push({ v, d: Math.abs(v), k, s });
       }
-      pure.sort((p, q) => p.d - q.d); // stable: generation order (k, then L/R/U/D) breaks ties, as the engine
-      const pureBest = pure.find(e => free(e.dx, e.dy, true)) || null;
-      const pureAny = pure.find(e => free(e.dx, e.dy, false)) || null;
-      const axisOpts = bases => {
-        const opts = [], seen = new Set();
-        for (let k = 0; k <= reach; k++) for (let s = 0; s < 2; s++) {
-          const v0 = bases[s], v = v0 !== 0 ? v0 + Math.sign(v0) * k * TILE : 0;
-          if (v === 0 || seen.has(v)) continue;
-          seen.add(v); opts.push({ v, d: Math.abs(v), k, s });
-        }
-        opts.sort((p, q) => p.d - q.d || p.k - q.k || p.s - q.s);
-        return opts;
-      };
-      const dxOpts = axisOpts([maxC * TILE - (x + HW), (minC + 1) * TILE - x]);
-      const dyOpts = axisOpts([maxR * TILE - (y + HH), (minR + 1) * TILE - y]);
-      const pairGen = (xo, yo) => ((xo.k * 2 + xo.s) * (reach + 1) + yo.k) * 2 + yo.s;
-      const diagFirst = (inside, maxDist) => {
-        const pairs = [];
-        for (const xo of dxOpts) { if (xo.d >= maxDist) continue; for (const yo of dyOpts) { const d = xo.d + yo.d; if (d < maxDist) pairs.push({ dx: xo.v, dy: yo.v, d, g: pairGen(xo, yo) }); } }
-        pairs.sort((p, q) => p.d - q.d || p.g - q.g);
-        for (const p of pairs.slice(0, 2048)) if (free(p.dx, p.dy, inside)) return p;
-        return null;
-      };
-      const applied = diagFirst(true, pureBest ? pureBest.d : (pureAny ? pureAny.d : 96)) || pureBest || pureAny || diagFirst(false, 96);
-      if (applied) { x += applied.dx; y += applied.dy; }
+      opts.sort((p, q) => p.d - q.d || p.k - q.k || p.s - q.s);
+      return opts;
+    };
+    const dxOpts = axisOpts([maxC * TILE - (ex + HW), (minC + 1) * TILE - ex]);
+    const dyOpts = axisOpts([maxR * TILE - (ey + HH), (minR + 1) * TILE - ey]);
+    const pairGen = (xo, yo) => ((xo.k * 2 + xo.s) * (reach + 1) + yo.k) * 2 + yo.s;
+    const diagFirst = (inside, maxDist) => {
+      const pairs = [];
+      for (const xo of dxOpts) { if (xo.d >= maxDist) continue; for (const yo of dyOpts) { const d = xo.d + yo.d; if (d < maxDist) pairs.push({ dx: xo.v, dy: yo.v, d, g: pairGen(xo, yo) }); } }
+      pairs.sort((p, q) => p.d - q.d || p.g - q.g);
+      for (const p of pairs.slice(0, 2048)) if (free(p.dx, p.dy, inside)) return p;
+      return null;
+    };
+    const applied = diagFirst(true, pureBest ? pureBest.d : (pureAny ? pureAny.d : 96)) || pureBest || pureAny || diagFirst(false, 96);
+    if (applied) { ex += applied.dx; ey += applied.dy; }
+    return [ex, ey];
+  };
+  let [x, y] = ejectFrom(ic * TILE + (TILE - HW) / 2, (b + 1) * TILE - HH);
+  // Hazards (RoomLevel.hazardHit): spike danger boxes are the pointed half of their tile;
+  // slag bites when the box's feet pass the tile's top 4 px. Spikes win over slag.
+  const SPIKE_BOX = { '^': [1, 9, 14, 7], v: [1, 0, 14, 7], '>': [0, 1, 7, 14], '<': [9, 1, 7, 14] };
+  const spikes = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { const sb = SPIKE_BOX[glyph(c, r)]; if (sb) spikes.push({ ch: glyph(c, r), x: c * TILE + sb[0], y: r * TILE + sb[1], w: sb[2], h: sb[3] }); }
+  const hazardHitBox = (bx, by, bw, bh) => {
+    for (const s of spikes) if (bx < s.x + s.w && bx + bw > s.x && by < s.y + s.h && by + bh > s.y) return { cause: 'spikes', ch: s.ch, cx: s.x + s.w / 2, cy: s.y + s.h / 2 };
+    const c0 = Math.floor(bx / TILE), c1 = Math.floor((bx + bw - 0.001) / TILE);
+    const r0 = Math.floor(by / TILE), r1 = Math.floor((by + bh - 0.001) / TILE);
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) if (glyph(c, r) === '~' && by + bh > r * TILE + 4) return { cause: 'slag', ch: '~', cx: c * TILE + TILE / 2, cy: r * TILE + TILE / 2 };
+    return null;
+  };
+  // Where a hazard return or a death respawn puts the hero (devEnterRoom's spawn spot in
+  // doors.test's placement: the room's P if it has one, else this door's arrival scan —
+  // entrySpawn in run-room.js — else the room's centre floor).
+  const entrySpot = () => {
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (glyph(c, r) === 'P') return { x: c * TILE + TILE / 2, bottom: (r + 1) * TILE };
+    const scanSolid = (c, r) => r < 0 || c < 0 || r >= rows || c >= cols || (SOLID_TILE_SET.has(glyph(c, r)) && glyph(c, r) !== 'G') || '^v<>~'.includes(glyph(c, r) || '');
+    const floorBelow = (c, r0) => {
+      for (let r = Math.max(0, r0); r < rows - 1; r++) {
+        if (scanSolid(c, r)) return null;
+        const below = glyph(c, r + 1);
+        if ((scanSolid(c, r + 1) && !'^v<>~'.includes(below || '')) || below === '=') return r;
+      }
+      return null;
+    };
+    const dirC = side === 'L' ? 1 : -1;
+    for (let k = 1; k <= 5; k++) { const r = floorBelow(wall + dirC * k, a); if (r !== null) return { x: (wall + dirC * k) * TILE + TILE / 2, bottom: (r + 1) * TILE }; }
+    return { x: cols * TILE / 2, bottom: (rows - 1) * TILE };
+  };
+  const rest = entrySpot();
+  let safe = { ...rest };
+  let hp = 3, iframeT = 0, hurtT = 0, wallLockT = 0, hitstop = 0, fade = null;
+  let vx = 0, vy = 0, grounded = false, facing = heldDir, touchL = false, touchR = false;
+  const placeAt = pt => { x = pt.x - HW / 2; y = pt.bottom - HH; vx = 0; vy = 0; grounded = false; };
+  const dieFade = () => {
+    fade = { t: 0, mid: 0.3, end: 0.5, done: false, act: () => { hp = 3; for (const cr of crumbles.values()) { cr.state = 'idle'; cr.t = 0; } safe = { ...rest }; placeAt(rest); facing = 1; iframeT = 0.35; hurtT = 0; } };
+  };
+  const hazardReturnFade = () => {
+    fade = { t: 0, mid: 0.3, end: 0.44, done: false, act: () => { placeAt(safe); iframeT = 1.0; hurtT = 0; } };
+  };
+  // run.js hazard(): spikes cost a heart with knockback + i-frames (never while i-framed);
+  // slag and pit falls cost a heart and return to the foothold. Returns true when the hit
+  // landed, which ends this step's afterMove exactly as in the game.
+  const applyHazard = hz => {
+    if (hz.cause === 'spikes') {
+      if (iframeT > 0) return false;
+      hp = Math.max(0, hp - 1); iframeT = 1.0; hurtT = 1.0; wallLockT = 0.1;
+      hitstop = Math.min(0.06, Math.max(hitstop, 0.06));
+      const dir = Math.sign(x + HW / 2 - hz.cx) || -facing;
+      vx = dir * 150;
+      if (hz.ch === '^' || hz.ch === 'v') {
+        const dy = y + HH / 2 - hz.cy;
+        vy = dy !== 0 ? Math.sign(dy) * 170 : hz.ch === 'v' ? 170 : -170;
+      } else vy = -170;
+      if (hp <= 0) dieFade();
+      return true;
     }
-  }
-  // The held walk/fall at tile granularity: after the eject the box sits inside exactly
-  // one tile (x offset 4 or 8 mod 16, y offset 0 or 2), so this walk is the physics walk.
-  let c = Math.floor(x / TILE), r = Math.floor(y / TILE);
-  const standableTile = (cc, rr) => cc >= 0 && cc < cols && rr >= 0 && rr < rows && standableCh(glyph(cc, rr));
-  const surfaceBelow = (cc, from) => { for (let s = Math.max(from, 0); s < rows; s++) if (standableTile(cc, s)) return s; return null; };
-  for (let guard = 0; guard < 4 * (cols + rows + 4); guard++) {
-    if (c < 0 || c >= cols) return r >= a && r <= b; // pushed out through the room's edge: crossed iff within the span
-    if (fullSolidCh(glyph(c, r)) && !(c === wall && glyph(c, r) === 'H' && door.shutter)) return false; // still embedded after the eject: wedged, never crosses (a shutter door's own H at the wall opens for its flag, as doors.test grants)
-    const grounded = standableTile(c, r + 1);
-    if (c === wall) {
-      if (r >= a && r <= b) return true; // in the doorway span: crossing
-      if (grounded) return false; // standing in the wall column outside the span: outward is solid edge
-      const s = surfaceBelow(c, r + 1);
-      if (s == null) return false;
-      if (s - 1 >= a && r + 1 <= b) return true; // falls through the opening span
-      r = s - 1; continue;
+    hp = Math.max(0, hp - 1);
+    if (hp <= 0) { dieFade(); return true; }
+    hazardReturnFade();
+    return true;
+  };
+  const approach = (v, target, maxDelta) => v < target ? Math.min(v + maxDelta, target) : Math.max(v - maxDelta, target);
+  const runAndBrake = ix => {
+    const accel = grounded ? 1400 : 900, maxRun = 110;
+    if (ix !== 0) {
+      if (Math.sign(vx) !== ix || Math.abs(vx) < maxRun) {
+        const before = vx;
+        vx += ix * accel * DT;
+        if (Math.abs(before) <= maxRun && Math.abs(vx) > maxRun && Math.sign(vx) === ix) vx = ix * maxRun;
+      } else vx = approach(vx, ix * maxRun, (grounded ? 700 : 90) * DT);
+    } else if (wallLockT <= 0) {
+      const over = Math.abs(vx) > maxRun;
+      vx = approach(vx, 0, (grounded ? (over ? 700 : 1600) : (over ? 90 : 450)) * DT);
     }
-    if (!grounded) {
-      const s = surfaceBelow(c, r + 1);
-      if (s == null || s - 1 > b) return false; // falls below the opening's bottom row: misses the crossing
-      r = s - 1; continue; // lands (pushed sideways onto a ledge) and walks on
+  };
+  const onewaySurfaceAt = () => {
+    const bottom = y + HH, r = Math.round(bottom / TILE);
+    if (Math.abs(bottom - r * TILE) > 0.6) return null;
+    const c0 = Math.floor(x / TILE), c1 = Math.floor((x + HW - 0.001) / TILE);
+    for (let c = c0; c <= c1; c++) if (glyph(c, r) === '=') return r * TILE;
+    return null;
+  };
+  const landOneway = prevBottom => {
+    if (vy < 0) return false;
+    const bottom = y + HH;
+    const r0 = Math.floor((prevBottom - 0.01) / TILE) + 1, r1 = Math.floor(bottom / TILE);
+    const c0 = Math.floor(x / TILE), c1 = Math.floor((x + HW - 0.001) / TILE);
+    for (let r = Math.max(0, r0); r <= r1; r++) {
+      const top = r * TILE;
+      if (prevBottom > top + 0.01 || bottom < top) continue;
+      for (let c = c0; c <= c1; c++) if (glyph(c, r) === '=') { y = top - HH; return true; }
     }
-    const nc = c + Math.sign(wall - c);
-    const blockedCh = glyph(nc, r);
-    if (fullSolidCh(blockedCh) && !(blockedCh === 'H' && door.shutter)) return false; // rock at body row blocks the walk (a shutter door's own H opens for its flag, as doors.test grants)
-    c = nc;
+    return false;
+  };
+  const settleNow = () => {
+    if (vy < 0) return false;
+    if (hitsSolid(x, y + 0.5)) {
+      const ny = Math.ceil((y + HH - 1e-6) / TILE) * TILE - HH;
+      if (ny !== y && Math.abs(ny - y) <= 0.5 && !hitsSolid(x, ny)) y = ny;
+      return true;
+    }
+    const surf = onewaySurfaceAt();
+    if (surf === null) return false;
+    const ny = surf - HH;
+    if (ny !== y && !hitsSolid(x, ny)) y = ny;
+    return true;
+  };
+  const moveNow = () => {
+    const [ex, ey] = ejectFrom(x, y);
+    x = ex; y = ey;
+    const speed = Math.hypot(vx, vy);
+    if (speed > 900) { vx *= 900 / speed; vy *= 900 / speed; }
+    const biggest = Math.max(Math.abs(vx * DT), Math.abs(vy * DT));
+    const subs = biggest > TILE / 2 ? Math.ceil(biggest / (TILE / 2)) : 1, sdt = DT / subs;
+    for (let i = 0; i < subs; i++) {
+      const dx = vx * sdt;
+      x += dx;
+      if (dx !== 0 && hitsSolid(x, y)) { x = dx > 0 ? Math.floor((x + HW) / TILE) * TILE - HW : (Math.floor(x / TILE) + 1) * TILE; vx = 0; }
+      const dy = vy * sdt, prevBottom = y + HH;
+      y += dy;
+      let hitY = 0;
+      if (dy !== 0 && hitsSolid(x, y)) { y = dy > 0 ? Math.floor((y + HH) / TILE) * TILE - HH : (Math.floor(y / TILE) + 1) * TILE; hitY = Math.sign(dy); vy = 0; }
+      if (!hitY && dy !== 0 && landOneway(prevBottom)) vy = 0;
+    }
+    grounded = settleNow();
+  };
+  // run.js's stable-foothold test (firmUnder over both feet plus FOOT_MARGIN of plain
+  // stone, no hazard in the wider box): where a slag/pit return sends the hero next.
+  const firmUnderAt = bx => {
+    const bottom = y + HH, r = Math.round(bottom / TILE);
+    if (Math.abs(bottom - r * TILE) > 0.6) return false;
+    const c0 = Math.floor(bx / TILE), c1 = Math.floor((bx + HW + 12 - 0.001) / TILE);
+    for (let c = c0; c <= c1; c++) if (glyph(c, r) !== '#') return false;
+    return true;
+  };
+  // crossedDoor (run.js): centre past the wall tile's middle while the feet row is within
+  // the span. The hero always steers into the door in this judge, so a hurt hero is never
+  // held at the threshold.
+  const crossedNow = () => {
+    const along = (y + HH - 1) / TILE;
+    if (along < a - 0.5 || along > b + 1.5) return false;
+    const mid = (wall + 0.5) * TILE, cx = x + HW / 2;
+    return side === 'L' ? cx < mid : cx > mid;
+  };
+  for (let step = 0; step < STEPS; step++) {
+    // A fade (hazard return / death) holds the whole simulation, crumble timers included;
+    // hitstop freezes it likewise (game.js stepSim, run.js hold).
+    if (fade) {
+      fade.t += DT;
+      if (!fade.done && fade.t >= fade.mid) { fade.done = true; fade.act(); }
+      if (fade.t >= fade.end) fade = null;
+      continue;
+    }
+    if (hitstop > 0) { hitstop = Math.max(0, hitstop - DT); continue; }
+    // updatePlayer: no jump is ever pressed in this judge, so the jump buffer stays empty.
+    facing = heldDir;
+    wallLockT -= DT; hurtT -= DT;
+    touchL = hitsSolid(x - 1, y + 2, HW, HH - 4);
+    touchR = hitsSolid(x + 1, y + 2, HW, HH - 4);
+    runAndBrake(wallLockT > 0 ? 0 : heldDir);
+    vy += 900 * DT;
+    const sliding = !grounded && vy > 0 && ((touchL && heldDir < 0) || (touchR && heldDir > 0));
+    vy = Math.min(vy, sliding ? 70 : 430);
+    moveNow();
+    // afterMove, in the game's order.
+    iframeT = Math.max(0, iframeT - DT);
+    if (crossedNow()) return true;
+    if (y > rows * TILE + 8) {
+      hp = Math.max(0, hp - 1);
+      if (hp <= 0) dieFade(); else hazardReturnFade();
+      continue;
+    }
+    const hz = hazardHitBox(x + 1, y + 2, HW - 2, HH - 2);
+    if (hz && applyHazard(hz)) continue;
+    if (grounded || touchL || touchR) {
+      const c0 = Math.floor((x - 1) / TILE), c1 = Math.floor((x + HW + 1) / TILE);
+      const r0 = Math.floor(y / TILE), r1 = Math.floor((y + HH + 1) / TILE);
+      for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+        const cr = crumbles.get(r * cols + c);
+        if (cr && cr.state === 'idle') { cr.state = 'cracking'; cr.t = 0.45; }
+      }
+    }
+    for (const cr of crumbles.values()) {
+      if (cr.state === 'idle') continue;
+      cr.t -= DT;
+      if (cr.t > 0) continue;
+      if (cr.state === 'cracking') { cr.state = 'gone'; cr.t = 2.2; continue; }
+      const tx = cr.c * TILE, ty = cr.r * TILE;
+      if (x < tx + TILE && x + HW > tx && y < ty + TILE && y + HH > ty) { cr.t = 0.1; continue; }
+      cr.state = 'idle';
+    }
+    if (grounded && firmUnderAt(x - 6) && !hazardHitBox(x - 8, y - 4, HW + 16, HH + 10)) safe = { x: x + HW / 2, bottom: y + HH };
   }
   return false;
 }

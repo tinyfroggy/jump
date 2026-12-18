@@ -48,6 +48,21 @@ test('a buried door is one warning in plain words, not two near-identical ones',
   assert.deepEqual(countByRoom(problems), { A10: 1 });
 });
 
+// V8-RM-3: the author's buried-door line (the door-landing judge), the reach line and the
+// fairness line are one fault. The Checks panel shows it once, in the floor remedy's words.
+test('a buried door is one Checks warning with the floor remedy (V8-RM-3)', () => {
+  const author = 'A10: the door to A9 (L) is covered by the floor — clear the tiles in front of it or move the door';
+  const reach = 'A10: no spot to arrive on from the door from A9 — clear the doorway so the hero lands inside the room';
+  const fairness = 'A10: no arrival spot from the door from A9 — clear the doorway so the hero lands inside the room';
+  const problems = parseProblems([author, reach, fairness]);
+  assert.equal(problems.length, 1, 'the three reports of one buried door dedupe to one problem');
+  const text = friendlyMessage(problems[0]);
+  assert.match(text, /floor covers this door/i);
+  assert.match(text, /clear the tiles in front of it/i);
+  assert.doesNotMatch(text, /ledge/i, 'a buried door never gets the add-a-ledge remedy');
+  assert.doesNotMatch(problems[0].raw, /opens over a drop/);
+});
+
 // V7BEGIN-1: a side door with no landing just inside (the author warns "opens over a
 // drop") reads in plain words, naming the ledge fix — never the build's shorthand.
 test('a door over a drop is one plain warning naming the ledge', () => {

@@ -693,6 +693,31 @@ test('wave8: the author warns by name about a door opening over a drop, and stri
   } finally { fine.done(); }
 });
 
+// --- wave 10 (V8-RM-3): a buried door gets the floor remedy everywhere, once -------------------
+test('wave10: a buried door is warned once, with the floor remedy, in check and strict', () => {
+  const westId = freeRoomId(EMPTY, 'A');
+  const eastId = freeRoomId({ rooms: { [westId]: {} } }, 'A');
+  // The west room's floor is painted up over the whole door (rows 12-15): the build keeps
+  // the band as floor, so the doorway tiles stay rock — buried, not a drop.
+  const raised = [];
+  for (let r = 12; r <= 14; r++) for (let c = 1; c <= 28; c++) raised.push({ c, r, ch: '#' });
+  const west = { name: 'Buried West', rects: [[40, 40, 1, 1]], map: blank(1, 1, raised), params: {} };
+  const east = { name: 'East Room', rects: [[41, 40, 1, 1]], map: blank(1, 1), params: {} };
+  const doorSpec = [[westId, eastId, { cell: 0, off: 12, size: 4, deep: true }]];
+  const box = sandbox({ ...EMPTY, rooms: { [westId]: west, [eastId]: east }, doors: doorSpec });
+  try {
+    const r = box.author('--check');
+    assert.ok(r.ok, `a buried door saves with a warning, never a refusal:\n${r.out}`);
+    assert.match(r.out, new RegExp(`warning: ${westId}: the door to ${eastId} \\(R\\) is covered by the floor — clear the tiles in front of it or move the door`));
+    assert.doesNotMatch(r.out, /opens over a drop/, 'the buried door must not get the drop remedy (add a ledge at the border row)');
+    const strict = box.author('--check', '--strict');
+    assert.equal(strict.ok, false, 'strict mode refuses a buried door');
+    const faultLines = strict.out.split('\n').filter(l => /covered by the floor|no spot to arrive on|no arrival spot/.test(l));
+    assert.equal(faultLines.length, 1, `one buried fault, reported once:\n${strict.out}`);
+    assert.match(faultLines[0], /covered by the floor/);
+  } finally { box.done(); }
+});
+
 test('wave5: isEdgeTile marks the room border ring only', async () => {
   const { isEdgeTile } = await import('../../editor/rooms/room-edits.js');
   const cells = [{ c0: 0, r0: 0, c1: 29, r1: 16 }];

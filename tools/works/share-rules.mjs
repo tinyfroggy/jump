@@ -79,12 +79,15 @@ export function playabilityWarningsForRoom({ id, lines, doors = [] }) {
       ...(glyphs.includes('j') ? [{ from: 'lift', label: 'the lift' }] : []),
       ...(glyphs.includes('u') ? [{ from: 'hatch', label: 'the hatch' }] : []),
     ];
+    // Reach and entry fairness both report a missing arrival spot for the same entrance
+    // ("no spot to arrive on…" / "no arrival spot…"): one fault, reported once (V8-RM-3).
+    const noArrivalSeen = new Set();
+    const pushNoArrival = (key, msg) => { if (noArrivalSeen.has(key)) return; noArrivalSeen.add(key); warnings.push(msg); };
     for (const { from, label } of entrances) {
       const r = reach.leaveCheck(syn, from, [], false);
       if (!r.ok) {
-        warnings.push(r.why === 'no entry spot'
-          ? `${id}: no spot to arrive on from ${label} — clear the doorway so the hero lands inside the room`
-          : `${id}: no way out — from ${label} there is no door or Goal you can reach${r.why ? ` (${r.why})` : ''}; carve a way out or open the rock`);
+        if (r.why === 'no entry spot') pushNoArrival(from, `${id}: no spot to arrive on from ${label} — clear the doorway so the hero lands inside the room`);
+        else warnings.push(`${id}: no way out — from ${label} there is no door or Goal you can reach${r.why ? ` (${r.why})` : ''}; carve a way out or open the rock`);
       } else if (r.pockets && r.pockets.length) {
         const [c, row] = r.pockets[0];
         warnings.push(`${id}: a trap with no way back — from ${label} the hero can reach ${c},${row} but never climb out; add steps or platforms there, or fill the pit`);
@@ -106,7 +109,8 @@ export function playabilityWarningsForRoom({ id, lines, doors = [] }) {
       arrivals.push({ how: `${e.type} from ${e.to}`, pt: { x: e.x, bottom: e.bottom }, grace: false });
     for (const a of arrivals) {
       if (!a.pt) {
-        warnings.push(`${id}: no arrival spot from ${a.how} — clear the doorway so the hero lands inside the room`);
+        const key = a.doorFrom || (a.how === 'waking at the start spot' ? 'P' : a.how.startsWith('the lift from') ? 'lift' : a.how.startsWith('the hatch from') ? 'hatch' : a.how);
+        pushNoArrival(key, `${id}: no arrival spot from ${a.how} — clear the doorway so the hero lands inside the room`);
         continue;
       }
       const s = makeSim('flat');

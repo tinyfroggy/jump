@@ -22,6 +22,11 @@ const COORD = /\bat\s+'?(-?\d+),(-?\d+)'?/;
 const RULES = [
   { id: 'opening-not-door', match: /opening at .* is not a door/, text: () => 'There is a gap in the wall here, but it is not a door. Fill it with rock, or add a door here.' },
   { id: 'rock-behind-door', match: /rock behind door/, text: () => 'Rock is right behind a door. Clear the space just inside the door so the player can step through.' },
+  // The author's own buried-door line (checkDoorLandings, V8-RM-3): the floor covers the
+  // door, so the remedy is clearing the tiles in front of it — never "add a ledge" (the
+  // ledge tile is the border rock of the floor that buries it). parseProblems dedupes this
+  // against the reach/fairness pair below: one fault, one warning.
+  { id: 'door-floor', match: /covered by the floor/, text: () => 'The floor covers this door, so the hero has nowhere to land inside. Clear the tiles in front of it, or move the door.' },
   // Reach and entry fairness both report a door buried under a raised floor (V7-rooms-3),
   // in near-identical words; both lines land here, and parseProblems keeps only the first.
   { id: 'door-buried', match: /no (?:spot to arrive on|arrival spot) from the door from (\S+)/, text: (m, p) => `The floor covers the door from ${m[1]}, so the hero has nowhere to land inside ${p.room || 'the room'}. Clear the tiles in front of the door, or move the door.` },
@@ -97,10 +102,12 @@ export function parseProblems(lines) {
   for (const line of lines || []) {
     const p = parseProblem(line);
     if (!p) continue;
-    if (p.kind === 'door-buried') {
-      // The reach check and the entry-fairness check report the same buried door twice
-      // ("no spot to arrive on…" and "no arrival spot…"): one fault, one warning.
-      const m = /from the door from (\S+)/.exec(p.detail);
+    if (p.kind === 'door-buried' || p.kind === 'door-floor' || p.kind === 'door-drop') {
+      // The reach check, the entry-fairness check and the author's door-landing judge can
+      // all report the same door ("no spot to arrive on…", "no arrival spot…", "covered by
+      // the floor…"): one fault on one door, one warning — the first line's wording wins
+      // (the author's, which names the remedy for the fault it found, V8-RM-3).
+      const m = /door (?:to|from) (\S+)/.exec(p.detail);
       const key = `${p.room}|${m ? m[1] : ''}`;
       if (buriedSeen.has(key)) continue;
       buriedSeen.add(key);

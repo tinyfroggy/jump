@@ -7,7 +7,7 @@ import { VESSELS } from './secrets.mjs';
 import { auditRoom } from './door-rules.mjs';
 import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, FOE_BASES, FOE_GLYPH_POOL, foeHpCap, worldOf, WORLD_RE, MAIN_WORLD, GAME_BOSSES } from '../../js/works/custom/custom.js';
 import { RECTS, validRects, SOLID_TILE_SET } from '../../js/works/world/layout.js';
-import { carveDoor, doorLanding } from '../../js/works/world/door-carve.js';
+import { carveDoor, doorLanding, buriedDoor } from '../../js/works/world/door-carve.js';
 import { unsealedGateComponents } from '../../js/works/world/gate-seal.js';
 import { roomSoundErrors } from '../../js/works/world/room-sound.js';
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
@@ -177,8 +177,19 @@ export function checkDoorLandings(R, TABLE, errors, warnings = errors) {
     const g = R[id];
     if (!g) continue;
     const lines = g.lines();
+    // The room as painted (before the build carved it): a buried door is judged on the
+    // painted tiles by the one buriedDoor rule (door-carve.js), exactly as the editor
+    // checklist judges it, so save/Checks and --strict say "the floor covers this door"
+    // with its remedy — never "add a ledge" under a floor that already covers the door
+    // (V8-RM-3). Buried wins over the drop wording, as in the checklist.
+    const own = CUSTOM.rooms && CUSTOM.rooms[id];
+    const painted = (own && own.map) || (isObj(CUSTOM.overrides) && CUSTOM.overrides[id] && CUSTOM.overrides[id].map) || null;
     for (const d of TABLE[id] || []) {
       if (d.side !== 'L' && d.side !== 'R') continue;
+      if (Array.isArray(painted) && buriedDoor(painted, d)) {
+        warnings.push(`${id}: the door to ${d.to} (${d.side}) is covered by the floor — clear the tiles in front of it or move the door`);
+        continue;
+      }
       if (doorLanding(lines, d)) continue;
       const ic = d.wall + (d.side === 'L' ? 1 : -1);
       warnings.push(`${id}: the door to ${d.to} (${d.side}) opens over a drop — add a ledge under this door (paint rock or a plank at ${ic},${d.b + 1}), or move the door down`);
