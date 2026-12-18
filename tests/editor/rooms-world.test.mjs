@@ -326,6 +326,53 @@ test('rooms-world: the author refuses a door tunnel thicker than 6 tiles, pocket
   } finally { s.done(); }
 });
 
+test('rooms-world: a tunnelling door into a REPAINTED shipped room is carved by the author, not refused (V4-ROOMS-1)', async () => {
+  // Property: anything checkDoor accepts (tunnel depth <= 6), the author accepts — override
+  // or not — and the generated shipped room has the open passage. Depth 7: both refuse.
+  const { MAPS } = await import('../../js/works/room-maps.js');
+  const { checkDoor } = await import('../../editor/rooms/door-drag.js');
+  const shippedA1 = MAPS.A1.map(row => String(row).replaceAll('1', '.'));
+  const withDepth = d => {
+    const g = shippedA1.map(l => [...l]);
+    for (let c = 13; c <= 16; c++) {
+      for (let r = 1; r <= d; r++) g[r][c] = '#';
+      if (g[d + 1]) g[d + 1][c] = '.';
+    }
+    return g.map(l => l.join(''));
+  };
+  const dataFor = d => ({
+    ...EMPTY,
+    rooms: { A12: { name: 'Above', rects: [[1, 9, 1, 1]], map: blank(), params: {} } },
+    doors: [['A1', 'A12', {}]],
+    overrides: { A1: { map: withDepth(d) } },
+  });
+  for (const d of [1, 2, 4, 6]) {
+    const overrideMap = withDepth(d);
+    const inward = (step, i) => overrideMap[step] && overrideMap[step][13 + i];
+    assert.equal(checkDoor({ cell: 0, off: 13, size: 4 }, { orient: 'H', cells: [9] }, { inward: [inward] }).ok, true, `editor accepts depth ${d}`);
+    const s = sandbox(dataFor(d));
+    try {
+      const r = s.author();
+      assert.ok(r.ok, `author accepts depth ${d} with an override:\n${r.out}`);
+      const gen = await s.maps();
+      for (let c = 13; c <= 16; c++) {
+        assert.equal(gen.MAPS.A1[0][c], '.', `top wall open at col ${c} (depth ${d})`);
+        for (let r2 = 1; r2 <= d; r2++) assert.equal(gen.MAPS.A1[r2][c], '.', `tunnel open at col ${c} row ${r2} (depth ${d})`);
+      }
+    } finally { s.done(); }
+  }
+  // Depth 7: editor and author refuse together.
+  const overrideMap = withDepth(7);
+  const inward7 = (step, i) => overrideMap[step] && overrideMap[step][13 + i];
+  assert.equal(checkDoor({ cell: 0, off: 13, size: 4 }, { orient: 'H', cells: [9] }, { inward: [inward7] }).code, 'rock', 'editor refuses depth 7');
+  const s7 = sandbox(dataFor(7));
+  try {
+    const r = s7.author('--check');
+    assert.equal(r.ok, false, 'author refuses depth 7 with an override too');
+    assert.match(r.out, /rock behind door T->A12[^\n]*tiles thick/);
+  } finally { s7.done(); }
+});
+
 test('rooms-world: entry landing follows the door actually crossed, not the last door of the pair (RDA-6)', async () => {
   const { entrySpawn, matchingDoor } = await import('../../js/works/run/run-room.js');
   // A room entered from the left through two doors: a high one over a ledge at row 6 and the
