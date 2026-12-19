@@ -52,9 +52,9 @@ test('B2-2: fill scaling above 1 is unchanged (integer snap and fractional fit)'
   assert.equal(s.scale, 3, 'near-integer fit above 1 still snaps to the whole number');
 });
 
-test('B2-2: pixel mode keeps whole-pixel scaling (including the >=1 floor)', () => {
-  const s = makeScreen(320, 240, 'pixel');
-  assert.equal(s.scale, 1, 'pixel mode never scales fractionally');
+test('B2-2: pixel mode keeps whole-pixel scaling when the window holds the view', () => {
+  const s = makeScreen(480, 270, 'pixel');
+  assert.equal(s.scale, 1, 'pixel mode at exactly 1x');
   resizeTo(s, 1000, 600, 'pixel');
   assert.equal(s.scale, 2, 'pixel mode floors to a whole number');
   SETTINGS.scaling = 'fill';

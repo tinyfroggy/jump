@@ -4,8 +4,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { worksSim, col, FEET } from '../../support/works-kit.mjs';
-import { createEnemy, registerEnemyKind, enemyKindDef } from '../../../js/entities/enemy.js';
-import { customFoeDef } from '../../../js/works/foes/roles.js';
+import { createEnemy, damageEnemy, registerEnemyKind, enemyKindDef } from '../../../js/entities/enemy.js';
+import { customFoeDef, registerCustomFoe, FOE_OF } from '../../../js/works/foes/roles.js';
+import { CUSTOM } from '../../../js/works/custom/custom.js';
 import { sanitizeFight, fightNow } from '../../../js/works/bosses/fight.js';
 import { BOSS_FIGHT_LIMITS, makeMove } from '../../../js/works/bosses/moves.js';
 import { checkFight } from '../../../tools/works/custom-apply.mjs';
@@ -151,6 +152,9 @@ test('boss fight: save-time checks accept a good plan and refuse bad ones', () =
   const good = [];
   checkFight(foe(FIGHT), good);
   assert.deepEqual(good, []);
+  const dormant = [];
+  checkFight(foe(FIGHT, false), dormant);
+  assert.deepEqual(dormant, [], 'ENT-2: a dormant fight plan on a non-boss is valid data (kept, unused)');
 
   const cases = [
     [foe({ phases: [{ from: 1, moves: [{ move: 'fly' }] }] }), /unknown move 'fly'/],
@@ -162,7 +166,7 @@ test('boss fight: save-time checks accept a good plan and refuse bad ones', () =
     [foe({ phases: [{ from: 1, moves: [{ move: 'hunt', n: 99 }] }] }), /seconds must be 1 to 4/],
     [foe({ phases: [{ from: 1, moves: [{ move: 'charge', n: 2 }] }] }), /takes no count/],
     [foe({ phases: [{ from: 1, moves: [{ move: 'wait', wait: 9 }] }] }), /pause after must be 0 to 3/],
-    [foe(FIGHT, false), /only a boss can have a fight plan/],
+    [foe({ phases: [{ from: 1, moves: [{ move: 'fly' }] }] }, false), /unknown move 'fly'/], // ENT-2: a dormant plan's shape is still checked
   ];
   for (const [f, want] of cases) {
     const errors = [];
@@ -228,4 +232,82 @@ test('boss fight: a charge that reaches the plank end stops dead instead of skid
   }
   assert.ok(sawChargeGo, 'the boss charged toward the edge');
   assert.ok(startX - minX > 200, `the charge really crossed the plank toward the edge (${Math.round(startX - minX)}px)`);
+});
+
+// R-GAMEPLAY-2: an editor boss whose borrowed body is a floating pod is harmless on ordinary
+// contact, but the fight runner's charge / slam / hunt moves must still hurt on touch. The
+// custom shape provider reports no contact attack shape for a pod, so hotTouch must test the
+// visible body hurtboxes instead.
+test('boss fight: a drawn pod-bodied custom boss hurts on charge, slam and hunt touch', () => {
+  const prev = CUSTOM.sprites.test_pod_boss;
+  CUSTOM.sprites.test_pod_boss = { palette: { a: '#ffca42', '.': null }, frames: [['aaaaa', 'aaaaa', 'aaaaa', 'aaaaa', 'aaaaa']] };
+  try {
+    for (const move of ['charge', 'slam', 'hunt']) {
+      registerCustomFoe('5', {
+        name: 'Pod Boss', base: 'pod', hp: 100, sprite: 'test_pod_boss', size: 2, air: true, boss: true,
+        fight: { phases: [{ from: 1, moves: [{ move, wait: 0.2 }] }] },
+      });
+      const sim = worksSim('ZF');
+      for (const o of sim.world.enemies) { o.dead = true; o.respawnT = Infinity; }
+      const startCol = move === 'slam' ? 23 : 30; // close enough for the slam gather to reach the hero
+      const e = createEnemy({ kind: 'wk_custom5', x: col(startCol), bottom: FEET });
+      sim.world.enemies.push(e);
+      sim.place(col(20), FEET);
+      const causes = [];
+      sim.world.damagePlayer = (amount, x, y, cause) => { causes.push(cause); };
+      let sawMove = false;
+      for (let i = 0; i < 960 && !causes.includes(`custom_${move}`); i++) {
+        sim.place(col(20), FEET);
+        sim.p.iframeT = 0; sim.p.invulnT = 0;
+        sim.step(1);
+        const now = fightNow(e);
+        if (now && now.kind === move && now.mode === 'move') sawMove = true;
+      }
+      assert.ok(sawMove, `${move}: the fight plan reached the ${move} move`);
+      assert.ok(causes.includes(`custom_${move}`), `a pod-bodied custom boss hurts the hero on its ${move} touch`);
+    }
+  } finally {
+    if (prev === undefined) delete CUSTOM.sprites.test_pod_boss; else CUSTOM.sprites.test_pod_boss = prev;
+  }
+});
+
+// --- V4-BEG-9: a glyph boss's fight closes the room's G gates and stays in the room -------------
+{
+  const rows = [];
+  for (let r = 0; r < 17; r++) rows.push((r === 0 || r === 16 ? '#'.repeat(60) : `#${'.'.repeat(58)}#`).split(''));
+  rows[15][4] = 'P';
+  rows[15][20] = '6'; // the glyph boss
+  rows[13][2] = 'G'; rows[14][2] = 'G'; // boss gates inside the left doorway
+  for (let r = 12; r <= 15; r++) rows[r][0] = '.', rows[r][1] = '.';
+  ROOMS.ZBOSS = { name: 'Test ZBOSS', district: 'A', zone: 'Test', zoneId: 'wk_intake', map: rows.map(r => r.join('')) };
+  RECTS.ZBOSS = [[3100, 40, 2, 1]];
+}
+FOE_OF['6'] = 'wk_custom6';
+registerCustomFoe('6', { name: 'Gate Boss', base: 'charger', hp: 20, size: 2, boss: true, tier: 'boss', air: false, fight: FIGHT });
+
+test('V4-BEG-9: a glyph boss with a fight plan closes G gates while it lives, opens them on death, and cannot charge out of the room', () => {
+  const sim = worksSim('ZBOSS');
+  sim.idle();
+  const boss = sim.world.enemies.find(e => e.kind === 'wk_custom6');
+  assert.ok(boss && boss.fightPhases, 'the glyph boss spawned with its fight plan');
+  sim.world.damagePlayer = () => {};
+  // Scripted hits land and drop the bar (pistol damage through the common damage path, aimed at the body).
+  const hp0 = boss.hp;
+  damageEnemy(sim.world, boss, 3, 'pistol');
+  assert.equal(boss.hp, hp0 - 3, 'a pistol hit drops the boss bar');
+  // Gates close while the fight runs.
+  sim.step(2);
+  assert.equal(sim.world.level.gatesOpen, false, 'G gates close while the glyph boss fight runs');
+  assert.equal(sim.world.level.isSolidAt(2 * 16 + 8, 13 * 16 + 8), true, 'closed gate tiles are solid');
+  // Charge toward a hero standing in the doorway: the boss is clamped inside the room.
+  sim.place(col(1));
+  let minX = Infinity;
+  for (let i = 0; i < 1200; i++) { sim.step(1); minX = Math.min(minX, boss.x); }
+  assert.ok(minX >= 0, `boss stayed inside the room (minX ${minX})`);
+  assert.equal(sim.world.level.gatesOpen, false, 'gates still closed during the fight');
+  // Kill: gates open again.
+  damageEnemy(sim.world, boss, 999, 'sword');
+  sim.step(2);
+  assert.equal(boss.dead, true);
+  assert.equal(sim.world.level.gatesOpen, true, 'gates open when the glyph boss dies');
 });

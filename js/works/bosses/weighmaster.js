@@ -18,16 +18,18 @@
 // rebuilds) restarts the fight from phase 1 through create().
 //
 // The art is js/works/art/actors/weighmaster.js (BOSSES.weighmaster), which also draws renderFx.
-import { TILE } from '../../config.js';
 import { center, norm, rand } from '../../core/math.js';
 import { ART } from '../../core/art.js';
 import { play } from '../../core/audio.js';
 import { registerEnemyKind } from '../../entities/enemy.js';
+import { playerOverlapsBox } from '../../entities/hitboxes.js';
 import { fireHostile } from '../../entities/hostile.js';
 import { registerBoss } from './registry.js';
+import { fire, gold, milk } from '../../core/palette.js';
 import { ENV_OPTS } from '../../env/env.js';
+import { POSE_TUNING } from './pose-tuning.js';
 import {
-  arenaOf, wellInside, addPart, place, overlaps, burst, clang, spawnAdds, tendAdds, dropAdds,
+  arenaOf, wellInside, addPart, place, burst, clang, spawnAdds, tendAdds, dropAdds,
   clearEnemyShots, banner, drawBossBar,
 } from './counterweight.js';
 
@@ -38,10 +40,10 @@ export const WM = {
   rest: [0.55, 0.35],
   walk: { speed: [46, 62], time: [1.0, 0.8] },
   // reach: how far in front of his feet the coal pan lands (px); wave: the rolling coal's box.
-  tithe: { tele: [0.85, 0.65], slam: 0.16, reach: 49, pan: { w: 28, h: 16 }, speed: [185, 230], spent: [1.8, 1.4], rise: 0.45, back: [false, true] },
+  tithe: { tele: [0.85, 0.65], slam: POSE_TUNING.weighmaster.titheSlam, reach: 49, pan: { w: 28, h: 16 }, speed: [185, 230], spent: [1.8, 1.4], rise: 0.45, back: [false, true] },
   wave: { w: 22, h: 18 },
   skulls: { tele: [0.65, 0.55], n: [3, 5], gap: [0.36, 0.26], speed: [135, 160], after: 0.45 },
-  stomp: { hug: 0.6, near: 44, tele: [0.6, 0.5], reach: 76, h: 12, hot: 0.16, after: 0.35 },
+  stomp: { hug: 0.6, near: 44, tele: [0.6, 0.5], reach: 76, h: 12, hot: POSE_TUNING.weighmaster.stompHot, after: 0.35 },
   // Attack order per phase (cycles forever). The stomp interrupts a rest or a walk.
   order: [['tithe', 'walk', 'skulls', 'walk'], ['tithe', 'skulls', 'walk', 'tithe', 'walk']],
   adds: [null, ['wk_salvager', 1]], // called in when the phase starts
@@ -51,8 +53,11 @@ export const WM = {
 
 // --- parts ------------------------------------------------------------------------------------
 // The body is the only part: its hits go to the boss (open, or a returned skull), else it clangs.
+// The body rect is centred on the floor line (straddlesFloor): its lower half sits in the
+// floor tiles by design. It is never moved by moveBody, so the tile overlap is intentional
+// (GAMEPLAY-5: soak checks exempt anchored, floor-straddling parts).
 registerEnemyKind('wm_body', {
-  w: WM.body.w, h: WM.body.h, hp: Infinity, anchored: true,
+  w: WM.body.w, h: WM.body.h, hp: Infinity, anchored: true, straddlesFloor: true,
   init(e) { e.contact = false; },
   update() {},
   block(world, e, amount) { return !(e.boss && takeHit(world, e.boss, amount, e.hitBy === 'reflect')); },
@@ -189,7 +194,7 @@ function update(world, st, dt) {
         play('explosion', { boss: 'cw', ev: 'crush' });
         world.effects.addShake(6);
         burst(world, x, A.floorY - 2, 18, ['#ff4c26', '#ffca42', '#3a2026'], 150, 0.5);
-        if (overlaps(p, x - WM.tithe.pan.w / 2, A.floorY - WM.tithe.pan.h, WM.tithe.pan.w, WM.tithe.pan.h, 2) && world.damagePlayer) world.damagePlayer(1, x, A.floorY - 8, 'wm_slam');
+        if (playerOverlapsBox(p, world, x - WM.tithe.pan.w / 2, A.floorY - WM.tithe.pan.h, WM.tithe.pan.w, WM.tithe.pan.h, 2) && world.damagePlayer) world.damagePlayer(1, x, A.floorY - 8, 'wm_slam');
         st.waves.push({ x: x + st.face * 6, dir: st.face, v: WM.tithe.speed[ph], t: 0 });
         if (WM.tithe.back[ph]) st.waves.push({ x: st.bx - st.face * 14, dir: -st.face, v: WM.tithe.speed[ph] * 0.85, t: 0 });
         st.mark = null;
@@ -231,14 +236,14 @@ function update(world, st, dt) {
   if (st.shock > 0) {
     st.shock = Math.max(0, st.shock - dt);
     const R = WM.stomp.reach;
-    if (overlaps(p, st.bx - R, A.floorY - WM.stomp.h, R * 2, WM.stomp.h, 1) && world.damagePlayer) world.damagePlayer(1, st.bx, A.floorY - 6, 'wm_stomp');
+    if (playerOverlapsBox(p, world, st.bx - R, A.floorY - WM.stomp.h, R * 2, WM.stomp.h, 1) && world.damagePlayer) world.damagePlayer(1, st.bx, A.floorY - 6, 'wm_stomp');
   }
   // Tithe waves roll along the floor until they reach a wall.
   for (const w of st.waves) {
     w.t += dt;
     w.x += w.dir * w.v * dt;
     if (w.x < A.left + WM.wave.w / 2 - 4 || w.x > A.right - WM.wave.w / 2 + 4) { w.done = true; burst(world, w.x, A.floorY - 6, 10, ['#ff4c26', '#ffca42'], 90, 0.35); continue; }
-    if (overlaps(p, w.x - WM.wave.w / 2, A.floorY - WM.wave.h, WM.wave.w, WM.wave.h, 2) && world.damagePlayer) world.damagePlayer(1, w.x, A.floorY - 8, 'wm_wave');
+    if (playerOverlapsBox(p, world, w.x - WM.wave.w / 2, A.floorY - WM.wave.h, WM.wave.w, WM.wave.h, 2) && world.damagePlayer) world.damagePlayer(1, w.x, A.floorY - 8, 'wm_wave');
   }
   st.waves = st.waves.filter(w => !w.done);
   // Skulls the player returned home in on his body (they always connect once deflected).
@@ -307,21 +312,10 @@ function clampX(A, x, m = 30) { return Math.max(A.left + m, Math.min(A.right - m
 function faceTo(st, x) { if (Math.abs(x - st.bx) > 6) st.face = Math.sign(x - st.bx); }
 function syncBody(st) { place(st.body, st.bx, st.A.floorY - WM.body.h / 2 + (st.open ? 6 : 0)); }
 
-// The art state for a frame: { pose, i } with pose one of the actor art's states.
-export function poseOf(st, t) {
-  const i = Math.floor(t * 10) & 7;
-  switch (st.state) {
-    case 'walk': return { pose: 'walk', i: Math.floor(st.t * 10) & 7 };
-    case 'tithe_tele': case 'skull_tele': return { pose: 'weigh', i };
-    case 'slam': return { pose: 'slam', i: Math.min(7, Math.floor(st.t / WM.tithe.slam * 4)) };
-    case 'spent': case 'dying': case 'dead': return { pose: 'spent', i: st.state === 'dead' ? 0 : i };
-    case 'rise': return { pose: 'idle', i };
-    case 'stomp_tele': return { pose: 'walk', i: 2 };
-    case 'stomp': return { pose: 'slam', i: 0 };
-    case 'skull_fire': return { pose: 'idle', i };
-    default: return { pose: 'idle', i };
-  }
-}
+// The art state for a frame: { pose, i } with pose one of the actor art's states. Every pose runs
+// from its state-local clock (st.t), so telegraphs start on frame 0 (ANIM-1), and the slam plays
+// all 8 frames (0..7) across its strike (ANIM-9).
+export { weighmasterPoseOf as poseOf } from '../art/actors/boss-pose.js';
 
 // --- drawing (world space) ----------------------------------------------------------------------
 // Telegraphs under the body ('under'), waves and the shock over it ('over'). Shared with the art.
@@ -374,7 +368,7 @@ function render(g, world, st) {
   const A = st.A, dead = st.state === 'dead';
   if (dead) g.globalAlpha = 0.55;
   const b = st.body;
-  g.fillStyle = st.flash > 0 ? '#fffbd5' : '#93283c';
+  g.fillStyle = st.flash > 0 && !ENV_OPTS.reduceFlashes ? milk : '#93283c';
   g.fillRect(Math.round(b.x), Math.round(b.y), b.w, b.h);
   g.fillStyle = '#cc8a37';
   const s = skullPan(st), px = st.state === 'spent' || st.state === 'slam' ? panX(st) : st.bx + st.face * 40;
@@ -383,9 +377,9 @@ function render(g, world, st) {
   g.fillRect(Math.round(px - 10), st.state === 'spent' ? A.floorY - 4 : Math.round(b.y + 34), 20, 4);
   g.globalAlpha = 1;
   for (const w of st.waves) {
-    g.fillStyle = '#ff4c26';
+    g.fillStyle = fire;
     g.fillRect(Math.round(w.x - WM.wave.w / 2), A.floorY - WM.wave.h, WM.wave.w, WM.wave.h);
-    g.fillStyle = '#ffca42';
+    g.fillStyle = gold;
     g.fillRect(Math.round(w.x - 4), A.floorY - WM.wave.h + 4, 8, 6);
   }
   renderFx(g, world, st, 'over');

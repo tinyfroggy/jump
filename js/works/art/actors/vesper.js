@@ -1,11 +1,16 @@
 // A procession mask suspended between two stained-glass fans. The fans fold
 // around a fixed shoulder pin, carrying the brass ribs and eyes with them.
 import { ENV_OPTS } from '../../../env/env.js';
+import { milk, ink as outline } from '../../../core/palette.js';
+import { registerActorPose } from '../../../entities/hitboxes.js';
+import { VESPER_FRAME, VESPER_STATES, vesperBucket, vesperDraw, vesperPose, vesperReach } from '../../../entities/actor-poses.js';
+import { sheet } from '../actors.js';
 import { box, cord, put } from '../astra/cast.js';
 import { mask, sculptLayer, compositeSculpt, B3_RAMPS } from '../astra/sculpt.js';
+import { affineTarget, grow, targetCanvas } from '../astra/affine-raster.js';
 
 const ink = '#110e21', wine = '#541f39', coral = '#df6657', gold = '#ffe295';
-const jade = '#95c2aa', teal = '#438587', brass = '#d69c52', milk = '#fffbd5';
+const jade = '#95c2aa', teal = '#438587', brass = '#d69c52';
 const glass = ['#101328', '#152c40', '#235062', teal, jade];
 const silk = ['#1d1029', '#351832', wine, '#a23750', coral];
 const gilt = ['#471c32', '#754337', '#a26a3e', brass, gold];
@@ -333,20 +338,9 @@ function lanes(g, s, k) {
 
 export function renderVesper(g, world, s) {
   if (s.state === 'dead') return;
-  const still = ENV_OPTS.reduceMotion, t = still ? 0 : s.time;
-  const wind = s.state === 'wind', strike = s.state === 'strike';
-  const dying = s.state === 'dying', molt = s.state === 'molt' || s.state === 'intro';
-  const k = Math.min(1, s.t / (wind ? s.wind : strike ? s.duration : 1));
+  const { t, wind, strike, dying, molt, k, bank, face, beat, gather, fold, rush, diving, turn, direction, tilt } = vesperDraw(s, ENV_OPTS);
   const x = Math.round(s.x), y = Math.round(s.y);
   if (wind || (strike && s.move === 'rush')) lanes(g, s, k);
-  const bank = still ? 0 : s.bank, face = s.facing;
-  const beat = Math.sin(t * 9 + 0.45 * Math.sin(t * 9));
-  const gather = wind ? k * k : strike ? Math.max(0, 1 - k * 4) : 0;
-  const fold = dying ? 1 : molt ? Math.max(0, 1 - k * 1.5) : gather;
-  const rush = s.move === 'rush' && (strike || k > 0.66);
-  const diving = rush || Math.abs(bank) > 0.27;
-  const turn = Math.min(1, Math.abs(bank) / 0.27);
-  const direction = rush ? Math.sign(s.end - s.from) : Math.sign(bank);
   const flash = s.flash > 0 && !ENV_OPTS.reduceFlashes;
   g.save();
   if (dying) g.globalAlpha *= Math.max(0, 1 - k * 1.8);
@@ -354,7 +348,7 @@ export function renderVesper(g, world, s) {
   g.scale(0.62, 0.62);
   if (diving) {
     g.scale(direction, 1.16);
-    g.rotate(rush ? (wind ? 0.28 : -0.09) : -0.35 * Math.cos(s.t * 5));
+    g.rotate(tilt);
     drawDive(g, t, flash, beat, wind, strike);
   } else {
     g.scale(1 - turn * 0.25, 1);
@@ -382,13 +376,20 @@ export function renderVesper(g, world, s) {
   }
 }
 
-function drawRegent(g, s, t, k, beat, gather, fold, flash, face, bank) {
+// `body` (the hurtbox sheet and drawVesperBody only, see the end of this file) draws just the
+// hittable parts — the mask, robe, arms, chest and both fans — optionally one of them
+// (`body.only`: 'fans', 'robe', 'arms', 'chest' or 'head'; 'arm' draws the right arm only), and
+// sets the spread, the robe sway, the arm sway and arm lift (functions of the side d) directly.
+// The live drawing never passes it.
+function drawRegent(g, s, t, k, beat, gather, fold, flash, face, bank, body = null) {
   const wind = s.state === 'wind', strike = s.state === 'strike', dying = s.state === 'dying';
+  const on = part => !body || !body.only || body.only === part;
   g.rotate(bank);
-  if (s.phase > 1) coronet(g, 0, -22, t, s.phase);
-  orbit(g, 0, -22, 33, t * 0.6, brass);
-  const spread = strike ? Math.sin(k * Math.PI) : 0;
+  if (!body && s.phase > 1) coronet(g, 0, -22, t, s.phase);
+  if (!body) orbit(g, 0, -22, 33, t * 0.6, brass);
+  const spread = body ? body.spread : strike ? Math.sin(k * Math.PI) : 0;
   for (const d of [-1, 1]) {
+    if (!on('fans')) break;
     g.save();
     g.scale(d, 1);
     g.translate(12 + (dying ? k * 55 : 0), -14);
@@ -405,23 +406,27 @@ function drawRegent(g, s, t, k, beat, gather, fold, flash, face, bank) {
       if (j < s.phase) box(g, gold, 60 - j * 5, -10, 2, 2);
       g.restore();
     }
-    star(g, 0, 0, 3, jade);
+    if (!body) star(g, 0, 0, 3, jade);
     g.restore();
   }
 
   // The train trails a turn while the mask leads it.
-  g.save();
-  g.rotate(bank * 0.78 + Math.sin(t * 6) * 0.16);
-  put(g, vesperSprite('robe', flash), 0, 0, false, 48, 56);
-  g.restore();
+  if (on('robe')) {
+    g.save();
+    g.rotate(bank * 0.78 + (body ? body.robeSway : Math.sin(t * 6) * 0.16));
+    put(g, vesperSprite('robe', flash), 0, 0, false, 48, 56);
+    g.restore();
+  }
   const lift = gather + spread;
   for (const d of [-1, 1]) {
+    if (body && body.only && body.only !== 'arms' && (body.only !== 'arm' || d < 0)) continue;
     g.save();
     g.translate(13 * d, -9);
     g.scale(d, 1);
-    const reach = { tide: -0.65, bloom: 0.3, eclipse: 0.2, fan: 0.6 * face * d, shears: 1.45 }[s.move] ?? 1;
-    g.rotate(0.42 + 0.19 * Math.sin(t * 5 + d) - lift * reach * 1.25);
+    const reach = vesperReach(s.move, face, d);
+    g.rotate(0.42 + (body ? body.armSway(d) : 0.19 * Math.sin(t * 5 + d)) - (body ? body.arm(d) : lift * reach) * 1.25);
     put(g, vesperSprite('arm', flash), 0, 0, false, 61, 47);
+    if (body) { g.restore(); continue; }
     if (wind || strike) star(g, 26, -5, 2 + k * 4, jade);
     if (wind && (s.move === 'shears' || s.move === 'eclipse')) {
       orbit(g, 26, -5, 7 + k * 9, d * t * 3, coral);
@@ -429,7 +434,8 @@ function drawRegent(g, s, t, k, beat, gather, fold, flash, face, bank) {
     }
     g.restore();
   }
-  put(g, vesperSprite('chest', flash), 0, 0, false, 48, 56);
+  if (on('chest')) put(g, vesperSprite('chest', flash), 0, 0, false, 48, 56);
+  if (!on('head')) return;
   g.translate(5 * face, 2 * beat + 4 * gather);
   g.rotate(-bank * 0.6 + face * 0.09);
   put(g, vesperSprite('head', flash), 0, 0, false, 48, 56);
@@ -440,8 +446,9 @@ function drawRegent(g, s, t, k, beat, gather, fold, flash, face, bank) {
 }
 
 // The dive exposes the side of the helm and pulls the silk behind the spine.
-function drawDive(g, t, flash, beat, wind, strike) {
-  for (let j = 0; j < 3; j++) {
+function drawDive(g, t, flash, beat, wind, strike, body = false) {
+  // The trailing silk ribbons are not body: the hurtbox sheet (body = true) skips them.
+  for (let j = 0; j < 3 && !body; j++) {
     let x = -8, y = 4;
     for (let i = 1; i <= 18; i++) {
       const u = i / 18;
@@ -477,5 +484,108 @@ function drawDive(g, t, flash, beat, wind, strike) {
   put(g, vesperSprite('arm', flash), 0, 0, false, 61, 47);
   g.restore();
   cord(g, milk, 12, -2, 19, -2);
-  if (strike) cord(g, coral, 12, -2, -29, -5);
+  if (strike && !body) cord(g, coral, 12, -2, -29, -5);
 }
+
+// ---- the hurtbox sheet -----------------------------------------------------------------------------
+// A measurement sheet for js/entities/hitboxes.js (the game never draws it): each frame is the
+// union of the hittable parts over one pose bucket of vesperBucket() (js/entities/actor-poses.js),
+// rasterised with the same transforms renderVesper applies (affine-raster.js: the fans rotate).
+// The fit (tools/works/art/fit-hitboxes.mjs) turns the frames into the Regent's hurt rectangles.
+// Each union is grown by one pixel (the browser rounds a rotated blit a pixel either way), and the
+// grown ring is the kit ink, so the silhouette reads as an outlined figure in the art tools.
+const span = ([lo, hi], n) => (n <= 1 || hi === lo ? [(lo + hi) / 2] : Array.from({ length: n }, (_, i) => lo + (hi - lo) * i / (n - 1)));
+const steps = (range, per) => span(range, Math.max(2, Math.ceil((range[1] - range[0]) / per) + 1));
+const BODY_S = { state: 'body', phase: 3, move: null };
+// One hittable part of the upright Regent, posed like renderVesper (scale, turn squash, bank).
+function regentPart(T, only, p) {
+  const t = p.phi / 9, beat = Math.sin(t * 9 + 0.45 * Math.sin(t * 9));
+  const turn = Math.min(1, Math.abs(p.bank) / 0.27);
+  T.save();
+  T.translate(VESPER_FRAME.x, VESPER_FRAME.y);
+  T.scale(0.62, 0.62);
+  T.scale(1 - turn * 0.25, 1);
+  drawRegent(T, BODY_S, t, 0, beat, p.gather || 0, p.fold || 0, false, p.face || 0, p.bank, {
+    only, spread: p.spread || 0, robeSway: p.robeSway || 0, armSway: () => p.armSway || 0, arm: () => p.lift || 0,
+  });
+  T.restore();
+}
+function divePart(T, p) {
+  const t = p.phi / 9, beat = Math.sin(t * 9 + 0.45 * Math.sin(t * 9));
+  T.save();
+  T.translate(VESPER_FRAME.x, VESPER_FRAME.y);
+  T.scale(0.62, 0.62);
+  T.scale(1, 1.16);
+  T.rotate(p.tilt);
+  drawDive(T, t, false, beat, !!p.wind, !!p.strike, true);
+  T.restore();
+}
+function bakeVesperFrame(state, i) {
+  const B = vesperBucket(state, i);
+  const T = affineTarget(VESPER_FRAME.w, VESPER_FRAME.h);
+  const phis = B.phi ? steps(B.phi, 0.15) : [0];
+  if (state.startsWith('dive')) {
+    const wind = state === 'diveWind', strike = state === 'diveStrike';
+    for (const tilt of steps(B.tilt, 0.03)) for (const phi of wind || strike ? [0] : phis) divePart(T, { tilt, phi, wind, strike });
+    return targetCanvas(grow(T, outline));
+  }
+  const banks = steps(B.bank, 0.03);
+  if (state.startsWith('arm')) {
+    // The right arm at one angle bucket (the left arm is drawn as its mirror).
+    for (const bank of banks) for (const a of steps(B.angle, 0.04)) regentPart(T, 'arm', { bank, phi: 0, lift: (0.42 - a) / 1.25 });
+    return targetCanvas(grow(T, outline));
+  }
+  // The fold / spread / gather combinations the bucket stands for.
+  const shapes = B.k
+    ? steps(B.k, 0.03).map(k => { const fold = Math.max(0, 1 - k * 4); return { fold, gather: fold, spread: Math.sin(k * Math.PI) }; })
+    : steps(B.fold, 0.05).map(fold => ({ fold, gather: B.gather[1] ? fold : 0, spread: 0 }));
+  const gathers = [...new Set(shapes.map(sh => sh.gather))];
+  const sways = r => steps([-r, r], 0.08);
+  for (const bank of banks) {
+    for (const phi of phis) for (const sh of shapes) regentPart(T, 'fans', { bank, phi, ...sh });
+    for (const robeSway of sways(0.16)) regentPart(T, 'robe', { bank, robeSway });
+    regentPart(T, 'chest', { bank });
+    // The mask moves only with the beat, the facing and the gather.
+    for (const face of steps([-1, 1], 0.5)) for (const phi of phis) for (const gather of gathers) regentPart(T, 'head', { bank, phi, face, gather });
+    // At rest the arms only sway; in a cast they are their own frames (arm0..arm2).
+    if (state === 'glide' || state === 'molt') for (const armSway of sways(0.19)) regentPart(T, 'arms', { bank, armSway });
+  }
+  return targetCanvas(grow(T, outline));
+}
+// The hittable parts of the live pose of state `s`, drawn exactly as renderVesper places them,
+// around (x, y) of `g` (an affine-raster target): what the hurtbox must cover (the tests).
+export function drawVesperBody(g, s, x, y, opts = ENV_OPTS) {
+  if (s.state === 'dead') return;
+  const { t, wind, strike, k, bank, face, beat, gather, fold, diving, turn, direction, tilt } = vesperDraw(s, opts);
+  g.save();
+  g.translate(x, y);
+  g.scale(0.62, 0.62);
+  if (diving) {
+    g.scale(direction, 1.16);
+    g.rotate(tilt);
+    drawDive(g, t, false, beat, wind, strike, true);
+  } else {
+    g.scale(1 - turn * 0.25, 1);
+    const spread = strike ? Math.sin(k * Math.PI) : 0;
+    drawRegent(g, s, t, k, beat, gather, fold, false, face, bank, {
+      only: null, spread, robeSway: Math.sin(t * 6) * 0.16,
+      armSway: d => 0.19 * Math.sin(t * 5 + d), arm: d => (gather + spread) * vesperReach(s.move, face, d),
+    });
+  }
+  g.restore();
+}
+const sheetFrames = new Map();
+function vesperFrame(state, i) {
+  const key = `${state}:${i}`;
+  if (!sheetFrames.has(key)) sheetFrames.set(key, bakeVesperFrame(state, i));
+  return sheetFrames.get(key);
+}
+// `measure`: a tools-only sheet. The game never warms it (js/works/run/run-warm.js).
+sheet('vesper-regent', {
+  group: 'boss', file: import.meta.url, hook: 'vesper', measure: true,
+  states: { ...VESPER_STATES }, frame: vesperFrame,
+  anchor: { x: VESPER_FRAME.x, y: VESPER_FRAME.y, base: 'center' },
+});
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('vs_regent', (e) => vesperPose(e.boss));

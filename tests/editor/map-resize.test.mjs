@@ -90,7 +90,7 @@ test('map resize: doors are kept while their wall stands and dropped when it goe
   // Shrinking the height loses the lower row: the wall still stands (shorter), so the door is
   // kept but starts again at the default place; its size is kept.
   const r = resizeRoom(data, RECTS, 'A9', 1, 1);
-  assert.deepEqual(r, { ok: true, dropped: [], kept: ['A10'], cutOff: [], removedScenery: { tiles: 0, items: 0 }, oldW: 1, oldH: 2 });
+  assert.deepEqual(r, { ok: true, dropped: [], kept: ['A10'], cutOff: [], removedScenery: { tiles: 0, items: 0, moved: 0, reanchored: 0 }, droppedParams: {}, droppedFoeTunings: {}, droppedEntries: [], droppedTraps: 0, movedItems: 0, reanchoredItems: 0, oldW: 1, oldH: 2 });
   assert.deepEqual(data.rooms.A9.rects, [[0, 20, 1, 1]]);
   assert.equal(data.rooms.A9.map.length, CH);
   assert.deepEqual(data.doors, [['A9', 'A10', { size: 3 }]]);
@@ -133,9 +133,44 @@ test('map resize: pictures and block skins in the cut-off part go, the rest stay
   const r = resizeRoom(data, RECTS, 'A9', 1, 1);
   assert.equal(r.ok, true);
   assert.deepEqual(r.cutOff, [{ c: CW + 2, r: 5, ch: 'c' }]);
-  assert.deepEqual(r.removedScenery, { tiles: 1, items: 1 });
+  assert.deepEqual(r.removedScenery, { tiles: 1, items: 1, moved: 0, reanchored: 0 });
   assert.deepEqual(data.scenery.A9.tiles, { '5,5': 'brick' });
   assert.equal(data.scenery.A9.items.length, 1);
+});
+
+test('map resize V1-backdrops-1: fitted and repeatY pictures are never pruned while visible; a cut-off plain picture is not clamped back in', () => {
+  const sizeOf = () => ({ w: 20, h: 10 });
+  const roomWith = (items, sw = 2, sh = 1) => ({
+    ...EMPTY,
+    rooms: { A9: { name: 'Wide', rects: [[0, 20, sw, sh]], map: blank(sw, sh), params: {} } },
+    scenery: { A9: { items } },
+  });
+  // Grow height 1->2: a tile picture anchored past the old bottom corner (its copies fill the
+  // room) and a stretch picture anchored outside both survive; nothing is lost on a grow.
+  let data = roomWith([
+    { art: 'pic', layer: 'back', fit: 'tile', x: 10, y: 284, depth: 1 },
+    { art: 'pic', layer: 'sky', fit: 'stretch', x: 900, y: 900, depth: 0.2 },
+    { art: 'pic', layer: 'back', fit: 'cover', x: 1416, y: 10, depth: 1 },
+  ]);
+  let r = resizeRoom(data, RECTS, 'A9', 2, 2, { sizeOf });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.removedScenery.items, 0, 'growth loses no room-filling picture');
+  assert.equal(data.scenery.A9.items.length, 3);
+  // Shrink width 2->1: fit pictures survive again; a plain picture whose translated rect left
+  // the retained room is pruned (confirm-counted), NOT clamped back into it; a repeatY-only
+  // picture in a retained column survives, one anchored in the cut column goes.
+  data = roomWith([
+    { art: 'pic', layer: 'back', fit: 'tile', x: 900, y: 10, depth: 1 },
+    { art: 'pic', layer: 'back', x: 600, y: 10, depth: 1 },
+    { art: 'pic', layer: 'front', x: 100, y: 900, depth: 1, repeatY: 80 },
+    { art: 'pic', layer: 'front', x: 900, y: 10, depth: 1, repeatY: 80 },
+    { art: 'pic', layer: 'back', x: 100, y: 10, depth: 1 },
+  ]);
+  r = resizeRoom(data, RECTS, 'A9', 1, 1, { sizeOf });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.removedScenery.items, 2, 'only the cut-off plain and cut-column repeatY pictures go');
+  assert.deepEqual(data.scenery.A9.items.map(i => i.fit || i.repeatY || 'once'), ['tile', 80, 'once']);
+  assert.equal(data.scenery.A9.items[1].x, 100, 'the kept repeatY picture stays in its column');
 });
 
 test('map view: fit centres, zoom holds the cursor point, cells follow the view', () => {
@@ -152,4 +187,36 @@ test('map view: fit centres, zoom holds the cursor point, cells follow the view'
   assert.ok(out.s >= 4, 'zooming out stops at the smallest readable cell');
   const inn = zoomView(v, 1000, 100, 100);
   assert.ok(inn.s <= 96, 'zooming in stops too');
+});
+
+// V6-rooms-4: a new one-screen room was mostly resize grip, so dragging it often resized it.
+test('V6-rooms-4: the middle of a new room is never a resize grip, at any zoom, and its edges still are', async () => {
+  const { gripUnder } = await import('../../editor/rooms/map-view.js');
+  for (const s of [4, 7, 12, 19.5, 40, 96]) {
+    const view = { s, x: 30, y: 30 };
+    const small = { rects: [[5, 5, 1, 1]], isNew: true };
+    const left = { rects: [[3, 5, 2, 1]], isNew: true }; // its right grip reaches over `small`
+    for (const rooms of [[small], [left, small], [small, left]]) {
+      for (const fx of [0.3, 0.5, 0.7]) {
+        for (const fy of [0.3, 0.5, 0.7]) {
+          assert.equal(gripUnder(view, rooms, 30 + (5 + fx) * s, 30 + (5 + fy) * s), null, `middle (${fx}, ${fy}) at cell size ${s}`);
+        }
+      }
+    }
+    const at = (wx, wy, dx = 0, dy = 0) => gripUnder(view, [small], 30 + wx * s + dx, 30 + wy * s + dy)?.edge ?? null;
+    assert.equal(at(6, 5.5), 'r', `right edge at ${s}`);
+    assert.equal(at(5.5, 6), 'b', `bottom edge at ${s}`);
+    assert.equal(at(6, 6), 'rb', `corner at ${s}`);
+    assert.equal(at(6, 5.5, 6), 'r', `just outside the right edge at ${s}`);
+    assert.equal(at(6, 5.5, Math.max(7, s * 0.45) + 1), null, `well outside at ${s}`);
+  }
+  // Only your new rooms have grips.
+  assert.equal(gripUnder({ s: 20, x: 0, y: 0 }, [{ rects: [[0, 0, 2, 2]], isNew: false }], 40, 20), null);
+});
+
+test('V6-rooms-4: the world map presses and hovers by the same grip rule', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const src = await readFile(new URL('../../editor/rooms/world-map.js', import.meta.url), 'utf8');
+  assert.match(src, /gripUnder\(view, env\.rooms\(\), px, py\)/);
+  assert.doesNotMatch(src, /edgeOf/);
 });

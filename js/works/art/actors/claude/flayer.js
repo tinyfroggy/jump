@@ -11,14 +11,16 @@
 // Frames (40x36, the face's centre = the body's centre):
 //   beat 0-3 (the skin flexes, the crossbar beats)  stare  lunge (folded back, mouth torn open)
 //   spent (sagging, eyes out)  needles (the crossbar spread, the rib tips lit)  hurt (milk flash)
-import { FOES, onInit } from '../../actors.js';
-import { P, paint, flashed, put, box, ink } from '../kit.js';
+import { registerActorPose } from '../../../../entities/hitboxes.js';
+import { FOES, onInit, sheet, listSheet, span } from '../../actors.js';
+import { P, paintPad, flashed, put, box, ink, milk } from '../kit.js';
+import { ENV_OPTS } from '../../../../env/env.js';
 
 const W = 40, H = 36, CX = 20, CY = 15;
 
 // o: { f: crossbar tip lift (+ = down), fold: 0..1 swept back, mouth: 0 sewn .. 3 torn, eyes: 'dim'|'hot'|'out', tips: lit rib tips }
 function kite(o) {
-  return paint(W, H, b => {
+  return paintPad(W, H, { top: 3 }, b => {
     const f = o.f, sw = Math.round(o.fold * 8);
     const L = [4 + sw, CY - 3 + f], R = [W - 5 - sw, CY - 3 + f], T = [CX, 1 + Math.round(o.fold * 2)], B = [CX, H - 6];
     // The bone cross behind the skin.
@@ -73,7 +75,7 @@ function kite(o) {
 
 const BEAT = [-2, 0, 3, 1];
 let F = null;
-onInit(() => {
+onInit('flayer', () => {
   const beat = BEAT.map(f => kite({ f, fold: 0, mouth: 0, eyes: 'dim' }));
   F = {
     beat: beat.map(b => b.canvas()),
@@ -85,39 +87,36 @@ onInit(() => {
   };
 });
 
-// The spine tail: vertebrae trailing away from the motion, swaying, a hook at the end.
-function tail(g, e, x, y, t) {
-  const sp = Math.hypot(e.vx, e.vy);
-  let dx = 0, dy = 1;
-  if (sp > 6) { dx = -e.vx / sp; dy = -e.vy / sp; dy = Math.max(dy, 0.2); const n = Math.hypot(dx, dy); dx /= n; dy /= n; }
-  let px = x, py = y + H - CY - 7;
-  const pts = [];
-  for (let i = 0; i < 8; i++) {
-    const sway = Math.sin(t * 5 - i * 0.9) * (0.4 + i * 0.4);
-    px += dx * 2.6 - dy * sway * 0.6;
-    py += dy * 2.6 + dx * sway * 0.6;
-    pts.push([px, py, i < 3 ? 3 : i < 6 ? 2 : 1]);
-  }
-  for (const [px, py, s] of pts) box(g, ink, px - 1 - (s >> 1), py - 1 - (s >> 1), s + 2, s + 2);
-  pts.forEach(([px, py, s], i) => {
-    box(g, i & 1 ? P.a : P.r, px - (s >> 1), py - (s >> 1), s, s);
-    if (s > 1) box(g, P.w, px - (s >> 1), py - (s >> 1), 1, 1);
-  });
-  const [ex, ey] = pts[pts.length - 1];
-  box(g, P.c, ex - 1, ey + 1, 1, 2); box(g, P.l, ex, ey + 3, 2, 1);
-}
 
+// The sheet state/frame the Flayer draws (shared with the combat hurtbox, hitboxes.js).
+// The pose picker lives in ../../../../entities/actor-poses.js so hitboxes.js does not depend on actor imports (R-ART-ACTORS-11).
+import { flayerPose } from '../../../../entities/actor-poses.js';
+import { flayerTailParts, paintParts } from '../../../../entities/live-parts.js';
+export { flayerPose };
 FOES.wk_flayer = (g, e, world) => {
   if (!F) return false;
-  const x = e.x + e.w / 2, y = e.y + e.h / 2, t = e.animT || 0;
-  tail(g, e, x, y, t);
-  let img;
-  if (e.hurtT > 0) img = F.hurt;
-  else if (e.sm === 'needles') img = F.needles[Math.floor(t * 12) % 2];
-  else if (e.stunT > 0 || e.state === 'spent') img = F.spent;
-  else if (e.state === 'lunge') img = F.lunge;
-  else if (e.state === 'stare') img = F.stare[Math.floor(t * 16) % 2];
-  else img = F.beat[Math.floor(t * 8) % 4];
-  put(g, img, x, y, e.dir < 0, CX, CY);
+  const x = e.x + e.w / 2, y = e.y + e.h / 2;
+  paintParts(g, flayerTailParts(e, { ink, P }));
+  const pose = flayerPose(e);
+  const img = pose.state === 'hurt' ? F.hurt
+    : pose.state === 'needles' ? F.needles[pose.frame]
+    : pose.state === 'spent' ? F.spent
+    : pose.state === 'lunge' ? F.lunge
+    : pose.state === 'stare' ? F.stare[pose.frame]
+    : F.beat[pose.frame];
+  put(g, img, x, y, e.dir < 0, CX, CY + 3);
+  // Reduced-flashes hurt indicator (matches astra/cast.js show()): the full-body milk hurt frame
+  // only draws without the setting; with it, the normal body plus this small mark.
+  if (e.hurtT > 0 && ENV_OPTS.reduceFlashes) {
+    const rx = Math.round(x), top = Math.round(e.y) - 3;
+    box(g, milk, rx - 3, top, 6, 1);
+    box(g, milk, rx - 1, top - 1, 2, 3);
+  }
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../../actors.js).
+sheet('wk_flayer', { group: 'foe', init: 'flayer', file: import.meta.url, hook: 'wk_flayer', ...listSheet(() => F && [...F.beat, ...F.stare, F.lunge, F.spent, ...F.needles, F.hurt], { beat: span(0, 3), stare: span(4, 5), lunge: [6], spent: [7], needles: span(8, 9), hurt: [10] }, { anchor: { x: 20, y: 18, base: 'center' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_flayer', (e) => flayerPose(e));

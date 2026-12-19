@@ -30,6 +30,19 @@ export function glyphSpriteName(ch, customSprite = null) {
   return EXTRA_GLYPH_SPRITES[ch] || (GLYPHS[ch] || {}).sprite || null;
 }
 
+// How many tiles one brush stamp covers: terrain and hazards stamp brushSize x brushSize,
+// everything else (enemies, items, specials, your own enemies) exactly one tile. stamp() in
+// rooms.js paints with this and the hover outline is drawn with it, so the outline never
+// promises more than a click will place (RUX-8). `foes` is the custom-enemy table (or a Set
+// of glyphs); a custom enemy is always one tile.
+export function brushFootprint(ch, brushSize = 1, foes = null) {
+  const foe = foes ? (foes instanceof Set ? foes.has(ch) : Object.hasOwn(foes, ch)) : false;
+  if (foe) return 1;
+  const g = GLYPHS[ch];
+  if (g && g.group !== 'terrain' && g.group !== 'hazard') return 1;
+  return Math.max(1, brushSize | 0);
+}
+
 const norm = q => String(q ?? '').trim().toLowerCase();
 
 // Does a brush match the search text? By its name, its glyph and its keyboard key. An empty

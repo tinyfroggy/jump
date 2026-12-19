@@ -1,5 +1,9 @@
 import { TILE, MAX_SPEED } from '../config.js';
 
+// The diagonal eject walk stops after this many heap pops (P6-3); exported so tests can pin the
+// algorithmic bound instead of a wall-clock time.
+export const EJECT_DIAG_POP_LIMIT = 2048;
+
 // A body that starts this step already overlapping solid (a pane lit, a gate
 // shut or a crumble returned onto it) would otherwise be snapped to the far
 // side of the tile it overlaps and wedged inside it. Push it out first, along
@@ -10,8 +14,10 @@ import { TILE, MAX_SPEED } from '../config.js';
 // through the wall arm just because a pure-axis exit exists), then any exit at
 // all as a last resort.
 // A body that starts free is untouched, so no normal trajectory changes.
-function ejectFromSolid(level, b) {
+function ejectFromSolid(level, b, stats) {
+  const bump = (k, n = 1) => { if (stats) stats[k] = (stats[k] || 0) + n; };
   if (!level.rectHitsSolid(b.x, b.y, b.w, b.h) || typeof level.isSolidTile !== 'function') return;
+  bump('ejectCalls');
   const c0 = Math.floor(b.x / TILE), c1 = Math.floor((b.x + b.w - 0.001) / TILE);
   const r0 = Math.floor(b.y / TILE), r1 = Math.floor((b.y + b.h - 0.001) / TILE);
   let minC = Infinity, maxC = -Infinity, minR = Infinity, maxR = -Infinity;
@@ -45,6 +51,7 @@ function ejectFromSolid(level, b) {
   const firstFree = (list, insideOnly) => {
     for (const cand of list) {
       if (insideOnly && !(b.x + cand.dx >= 0 && b.y + cand.dy >= 0 && b.x + cand.dx + b.w <= width && b.y + cand.dy + b.h <= height)) continue;
+      bump('rectChecks');
       if (!level.rectHitsSolid(b.x + cand.dx, b.y + cand.dy, b.w, b.h)) return cand;
     }
     return null;
@@ -102,13 +109,13 @@ function ejectFromSolid(level, b) {
   // (a body caught where two borders meet) free within a few tiles of the
   // overlapped tiles, i.e. the nearest diagonal pairs; once the walk passes
   // this many candidates, fall through so the eject stays inside a step or two.
-  const DIAG_POP_LIMIT = 2048;
   // Pair generation order index, exactly as the old nested kx/hx/ky/hy loops
   // enumerated combinations, for stable tie-breaking at equal distance.
   const pairGen = (xo, yo) => ((xo.k * 2 + xo.side) * (reach + 1) + yo.k) * 2 + yo.side;
   const heapLess = (a, b) => a.s < b.s || (a.s === b.s && a.g < b.g);
   const tryDiag = (insideOnly, maxDist = Infinity) => {
     const heap = [], visited = new Set();
+    let pops = 0;
     const push = (i, j) => {
       if (i >= dxOpts.length || j >= dyOpts.length) return;
       const key = i * dyOpts.length + j;
@@ -140,19 +147,20 @@ function ejectFromSolid(level, b) {
       return top;
     };
     push(0, 0);
-    let pops = 0;
     while (heap.length) {
       // P7-1: the heap yields pairs in increasing |dx|+|dy|, so once the nearest
       // remaining pair cannot beat the best pure-axis exit, none can. Stop
       // there instead of accepting a farther diagonal over that pure exit.
-      if (heap[0].s >= maxDist) return false;
-      if (++pops > DIAG_POP_LIMIT) return false;
+      if (heap[0].s >= maxDist) { bump('diagPops', pops); return false; }
+      if (++pops > EJECT_DIAG_POP_LIMIT) { bump('diagPops', pops - 1); return false; }
       const { i, j } = pop();
       push(i + 1, j); push(i, j + 1);
       const dx = dxOpts[i].v, dy = dyOpts[j].v;
       if (insideOnly && !(b.x + dx >= 0 && b.y + dy >= 0 && b.x + dx + b.w <= width && b.y + dy + b.h <= height)) continue;
-      if (!level.rectHitsSolid(b.x + dx, b.y + dy, b.w, b.h)) { b.x += dx; b.y += dy; return true; }
+      bump('rectChecks');
+      if (!level.rectHitsSolid(b.x + dx, b.y + dy, b.w, b.h)) { bump('diagPops', pops); b.x += dx; b.y += dy; return true; }
     }
+    bump('diagPops', pops);
     return false;
   };
   if (tryDiag(true, pureBest ? pureBest.d : Infinity)) return;
@@ -163,13 +171,13 @@ function ejectFromSolid(level, b) {
   tryDiag(false);
 }
 
-export function moveBody(level, b, dt) {
+export function moveBody(level, b, dt, stats = null) {
   b.hitX = 0;
   b.hitY = 0;
   const speed = Math.hypot(b.vx, b.vy);
   if (speed > MAX_SPEED) { b.vx *= MAX_SPEED / speed; b.vy *= MAX_SPEED / speed; }
 
-  ejectFromSolid(level, b);
+  ejectFromSolid(level, b, stats);
 
   // Substep a large dt so no substep moves more than half a tile: the axis
   // resolution assumes the destination tile is the one entered. At the game's
@@ -202,7 +210,28 @@ export function moveBody(level, b, dt) {
     }
   }
 
-  // gravSign -1 (the Gravity Bell, js/works/world/traps.js): the body stands on the ceiling.
-  if (b.gravSign === -1) b.grounded = b.vy <= 0 && (level.rectHitsSolid(b.x, b.y - 0.5, b.w, b.h) || (level.oneways > 0 && level.standingOnOneway(b)));
-  else b.grounded = b.vy >= 0 && (level.rectHitsSolid(b.x, b.y + 0.5, b.w, b.h) || (level.oneways > 0 && level.standingOnOneway(b)));
+  b.grounded = settle(level, b);
+}
+
+// Grounded means the feet are ON the surface (GAMEPLAY-4). The probe reaches a little past
+// the feet (0.5 px for stone, 0.6 px for a plank); a falling body whose feet stopped inside
+// that band used to report grounded a step before the landing snap, still a fraction of a
+// pixel in the air. It is now snapped onto the surface it found, so grounded and the
+// landing position always agree. gravSign -1 (the Gravity Bell, js/works/world/traps.js):
+// the body stands on the ceiling, so the probe and the snap mirror upward.
+function settle(level, b) {
+  const flip = b.gravSign === -1;
+  if (flip ? b.vy > 0 : b.vy < 0) return false;
+  if (flip ? level.rectHitsSolid(b.x, b.y - 0.5, b.w, b.h) : level.rectHitsSolid(b.x, b.y + 0.5, b.w, b.h)) {
+    const y = flip ? Math.floor((b.y + 1e-6) / TILE) * TILE : Math.ceil((b.y + b.h - 1e-6) / TILE) * TILE - b.h;
+    if (y !== b.y && Math.abs(y - b.y) <= 0.5 && !level.rectHitsSolid(b.x, y, b.w, b.h)) b.y = y;
+    return true;
+  }
+  if (!(level.oneways > 0)) return false;
+  if (typeof level.onewaySurface !== 'function') return level.standingOnOneway(b);
+  const surface = level.onewaySurface(b);
+  if (surface === null) return false;
+  const y = flip ? surface : surface - b.h;
+  if (y !== b.y && !level.rectHitsSolid(b.x, y, b.w, b.h)) b.y = y;
+  return true;
 }

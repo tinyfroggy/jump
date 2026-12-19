@@ -28,12 +28,16 @@ test('room sound: the music list is every looping cue in the game, by a friendly
 });
 
 test('room sound: the ambience list is every shipped room sound, named after its room', () => {
-  assert.deepEqual(AMBIENCE_BEDS.map(b => b.id).sort(), Object.keys(AMB_ROOMS).sort());
+  // The beds are the shipped rooms' sounds a room may borrow. AMB_ROOMS also lists your
+  // own rooms (they borrow a shipped bed by fallback), so the list is pinned to the
+  // shipped rooms, and every shipped room must still have its bed.
+  const shippedBeds = Object.keys(AMB_ROOMS).filter(id => !ROOM_META[id].custom).sort();
+  assert.deepEqual(AMBIENCE_BEDS.map(b => b.id).sort(), shippedBeds);
   for (const b of AMBIENCE_BEDS) {
     assert.ok(isAmbienceBed(b.id), b.id);
     assert.equal(b.name, ROOM_META[b.id].name, b.id);
   }
-  assert.equal(isAmbienceBed('A9'), false);
+  assert.equal(isAmbienceBed('Z9'), false, 'a room with no shipped bed is not a bed to borrow');
   assert.equal(isAmbienceBed('hum'), false);
   assert.equal(isAmbienceBed(''), false);
   // The district defaults here are the defaults custom.js `like` falls back to.
@@ -82,6 +86,14 @@ test('room sound: validation names the room and the bad choice, and allows missi
   // A sting is a real sound in the game, but not a room's music.
   assert.match(roomSoundErrors('A9', { music: 'death' })[0], /unknown music 'death'/);
   assert.equal(roomSoundErrors('A9', { music: 3, ambience: {} }).length, 2);
+});
+
+test('NEW-rooms-data-2: a room\'s `like` must name one of the game\'s rooms', () => {
+  for (const b of AMBIENCE_BEDS) assert.deepEqual(roomSoundErrors('A9', { like: b.id }), [], `like ${b.id}`);
+  assert.deepEqual(roomSoundErrors('A9', { like: '' }), []);
+  assert.deepEqual(roomSoundErrors('A9', { like: null }), []);
+  assert.match(roomSoundErrors('A9', { like: 'B12' })[0], /^A9: unknown Sounds room 'B12'/, 'a room of your own has no sound to borrow');
+  assert.equal(roomSoundErrors('A9', { like: 7 }).length, 1);
 });
 
 // A snapshot as the observer makes it, with the room's resolved music on it.

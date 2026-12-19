@@ -22,7 +22,16 @@ body.studio { display: grid; grid-template-columns: 76px 1fr; grid-template-rows
 .rail-btn > svg.ic + span { display: block; }
 
 /* --- the deck: top bar and frames -------------------------------------------------------------- */
-.deck { display: grid; grid-template-rows: auto 1fr; min-width: 0; min-height: 0; }
+.deck { display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-width: 0; min-height: 0; }
+/* Explicit rows: the first-visit bar is display:none most of the time, and auto-placement
+   would then put .frames in the auto row (height 0, blank pages). */
+.deck > .topbar { grid-row: 1; }
+.deck > .firstvisit { grid-row: 2; }
+.deck > .frames { grid-row: 3; }
+.firstvisit { display: flex; align-items: center; gap: 12px; padding: 7px 14px; background: var(--sel); border-bottom: 1px solid #ffca4240; color: var(--milk); font-size: 12.5px; }
+.firstvisit[hidden] { display: none; }
+.firstvisit span { flex: 1; min-width: 0; }
+.firstvisit button { flex: none; }
 .topbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 440px) minmax(0, 1fr); align-items: center; gap: 12px; padding: 0 12px; height: 50px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .crumbs { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .crumb-ws { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; color: var(--text); white-space: nowrap; }
@@ -84,6 +93,10 @@ dialog.finder { width: min(680px, 94vw); padding: 0; margin-top: 11vh; overflow:
 .finder-foot .kbd { margin-right: 3px; }
 .finder-foot .grow { flex: 1; }
 dialog.keys { width: min(560px, 92vw); }
+dialog.playdlg { width: min(460px, 92vw); }
+dialog.playdlg .row { align-items: center; margin: 8px 0; }
+dialog.playdlg .row label { flex: none; width: 92px; color: var(--dim); }
+dialog.playdlg select { flex: 1; min-width: 0; }
 
 @media (max-width: 860px) {
   .topbar { grid-template-columns: minmax(0, 1fr) auto; }

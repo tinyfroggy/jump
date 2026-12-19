@@ -6,8 +6,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { spawn } from 'node:child_process';
-import { createServer } from 'node:net';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,6 +22,7 @@ import * as L from '../../editor/art/art-logic.js';
 import { buildCatalog, roomsWithParam, roomsWithGlyph, roomsShowingDrawing } from '../../editor/library/catalog.js';
 import { summarizeDiff } from '../../editor/shared/history-logic.js';
 import { collectTexts } from '../../editor/texts/texts-core.js';
+import { startServe } from '../support/serve-kit.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const srcOf = rel => readFileSync(join(ROOT, rel), 'utf8');
@@ -310,7 +309,12 @@ test('E5-7: Library catalog helpers tolerate malformed params/items shapes', () 
 // --- E5-8 (constructor keys in History and Texts) ----------------------------------------------
 
 test('E5-8: a drawing called constructor is added/changed, not misread, in History summaries', () => {
-  assert.match(srcOf('editor/art/art.js'), /Object\.hasOwn\(hist/, 'Art undo history reads own entries only (a drawing may be called constructor)');
+  // Wave 4 (V2-coverage-5): undo is the newest step across drawings (stepLatest), so the old
+  // per-drawing hasOwn guard in art.js is gone; own-safety is now structural -- the stacks
+  // object is Object.create(null) in art-history.js, so a drawing called "constructor" has no
+  // inherited entry to be misread as.
+  assert.match(srcOf('editor/art/art.js'), /hist\.stepLatest/, 'Art undo uses the global latest step (a drawing may be called constructor)');
+  assert.match(srcOf('editor/art/art-history.js'), /Object\.create\(null\)/, 'history stacks are own-entries-only by construction');
   const spr = { palette: { a: '#ff0000' }, frames: [['aa']] };
   assert.equal(summarizeDiff({ version: 1, sprites: {} }, { version: 1, sprites: { constructor: spr } }), '1 drawing added');
   const spr2 = { palette: { a: '#00ff00' }, frames: [['aa']] };
@@ -353,25 +357,20 @@ test('E5-9: deleting a room removes other rooms\' entries that pointed at it', (
 
 // --- E5-10 (corrupt my-work.json backups do not accumulate) ------------------------------------
 
-const freePort = () => new Promise((res, rej) => {
-  const s = createServer();
-  s.once('error', rej);
-  s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
-});
-const httpReq = (port, path) => new Promise((res, rej) => {
+// R-ART-10: finite 180 s request timeout, and a short per-poll timeout in the readiness loop.
+const HTTP_TIMEOUT_MS = 180000;
+const httpReq = (port, path, { timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
   const q = request({ host: '127.0.0.1', port, path }, r => {
     let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, body: t }));
   });
+  q.setTimeout(timeoutMs, () => q.destroy(new Error(`request timed out: ${path}`)));
   q.on('error', rej);
   q.end();
 });
 async function spawnServeOnce(env, dir) {
-  const port = await freePort();
-  const srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port), ...env }, stdio: 'pipe' });
-  let up = false;
-  for (let i = 0; i < 80 && !up && srv.exitCode === null; i++) {
-    try { up = (await httpReq(port, '/__dev/ping')).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
-  }
+  // Under the full parallel suite on a loaded machine node tools/serve.mjs can take longer than
+  // 8 s to answer its first ping; the shared helper waits up to 40 s and retries a lost port.
+  const { srv, up } = await startServe({ cwd: dir, env });
   srv.kill();
   return up;
 }

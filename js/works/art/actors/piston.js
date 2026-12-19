@@ -13,11 +13,11 @@
 // Frames (facing right, 46x40, feet on the bottom row):
 //   0-3 walk  4-5 windup (rears back, venting)  6 charge (rod rammed out)  7 stunned
 //   8 punch wind (crouched, rod up)  9 punch (rod thrown straight up)
-import { FOES, onInit } from '../actors.js';
-import { ENV_OPTS } from '../../../env/env.js';
-import { paint, P, poses, show, box, remains } from '../astra/cast.js';
+import { registerActorPose } from '../../../entities/hitboxes.js';
+import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
+import { paintPad, P, poses, show, remains } from '../astra/cast.js';
 
-const W = 50, H = 40;
+const W = 50, H = 40, PAD = { left: 6, right: 6, top: 10, bottom: 0 }, DH = H + PAD.top + PAD.bottom;
 
 function limb(b, a, k, f, thick) {
   b.line(a[0], a[1], k[0], k[1], P.x, thick + 2).line(k[0], k[1], f[0], f[1], P.x, thick + 1);
@@ -31,7 +31,7 @@ function stoker(i) {
   const bob = walk ? [0, -1, 0, -1][i] : 0;
   const bx = 21 - (wind ? 2 : 0) + (charge ? 1 : 0);
   const by = 26 + bob + (stun ? 4 : 0) + (upW ? 2 : 0) + (wind ? -1 : 0);
-  return paint(W, H, b => {
+  return paintPad(W, H, PAD, b => {
     // Chains from the shackles, dragging.
     for (let j = 0; j < 7; j++) {
       const x = bx - 13 - j, y = by + 4 + Math.min(j, 4) + (j > 4 ? 0 : 0);
@@ -137,22 +137,25 @@ function stoker(i) {
 }
 
 let frames;
-export function pistonPose(e) {
-  if (e.stunT > 0 && e.state !== 'stunned') return 7;
-  if (e.state === 'stunned') return 7;
-  if (e.sm === 'up') return e.smT > 0.42 ? 9 : 8;
-  if (e.sm === 'upRec') return e.smT < 0.18 ? 9 : 8;
-  if (e.state === 'charge') return 6;
-  if (e.state === 'windup') return ENV_OPTS.reduceMotion ? 4 : 4 + (Math.floor((e.animT || 0) * 14) % 2);
-  if (Math.abs(e.vx || 0) > 2) return Math.floor((e.animT || 0) * 8) % 4;
-  return 0;
-}
+// The frame index the Piston draws (shared with the combat hurtbox); Reduce Motion/Reduce Flashes
+// hold the wind-up key frame steady.
+// The pose pickers live in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor imports (R-ART-ACTORS-11).
+import { pistonPose, pistonSheetPose } from '../../../entities/actor-poses.js';
+export { pistonPose, pistonSheetPose };
+const pistonIndex = p => p.state === 'walk' ? p.frame : p.state === 'windup' ? 4 + p.frame : p.state === 'charge' ? 6
+  : p.state === 'stunned' ? 7 : 8 + p.frame;
 FOES.wk_piston = (g, e, world, t, life) => {
   if (!frames) return false;
-  return show(g, frames, pistonPose(e), e, e.y + e.h, H, life);
+  const p = pistonSheetPose(e, world);
+  return show(g, frames, p.state === 'hit' ? 0 : pistonIndex(p), e, e.y + e.h, DH, life);
 };
-onInit(() => {
+onInit('piston', () => {
   frames = poses(10, stoker);
-  FOES.wk_piston.dead = remains(frames[7], 30);
+  FOES.wk_piston.dead = remains(frames[7], 40);
 });
 
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('wk_piston', { group: 'foe', init: 'piston', file: import.meta.url, hook: 'wk_piston', ...listSheet(() => frames, { walk: span(0, 3), windup: [4, 5], charge: [6], stunned: [7], up: [8, 9], hit: ['hit'] }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_piston', (e, world) => pistonSheetPose(e, world));

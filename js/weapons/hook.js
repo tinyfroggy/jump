@@ -6,6 +6,7 @@ import { play } from '../core/audio.js';
 import { startAbility, weaponPivot } from '../entities/player.js';
 import { enemyAt } from '../entities/enemy.js';
 import { moveBody } from '../world/physics.js';
+import { shotHit } from '../world/level.js';
 
 function snapToAnchor(level, p, anchor) {
   const c = center(p), d = norm(anchor.x - c.x, anchor.y - c.y);
@@ -109,9 +110,10 @@ function fly(world, st, dt) {
     const nx = h.x + h.vx * dt / n, ny = h.y + h.vy * dt / n;
     // Swept segment test, not a point sample at the substep end: aiming
     // exactly at a ledge corner must latch it (P3-2).
-    const hit = typeof world.level.segmentHit === 'function'
-      ? world.level.segmentHit(h.x, h.y, nx, ny)
-      : (world.level.isSolidAt(nx, ny) ? { x: nx, y: ny } : null);
+    // Below the room is solid for the Hook too (GAMEPLAY-1), but there is nothing there to
+    // latch: reaching the room's bottom edge retracts it, like a miss.
+    const hit = shotHit(world.level, h.x, h.y, nx, ny);
+    if (hit && hit.below) { h.x = hit.x; h.y = hit.y; h.state = 'retract'; return; }
     if (hit) { latch(world, st, hit.x, hit.y); return; }
     h.x = nx;
     h.y = ny;

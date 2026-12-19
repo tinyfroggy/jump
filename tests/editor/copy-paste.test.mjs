@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  PIECES_KEY, starterPieces, copyRect, flipH, flipV, pasteCells,
+  PIECES_KEY, starterPieces, copyRect, copyRects, cellsOfRects, flipH, flipV, pasteCells,
   memoryStorage, loadPieces, savePieces, serializePieces, parsePieces, normalizePieces,
 } from '../../editor/rooms/copy-paste-logic.js';
 
@@ -49,6 +49,19 @@ test('pasteCells clips to the room and to the cells a paste may touch, carrying 
   assert.equal(blocked.some(x => x.c === 2 && x.r === 1), false);
   // completely outside: nothing fits
   assert.deepEqual(pasteCells(p, 9, 9, () => true, { w: 5, h: 3 }), []);
+});
+
+test('copyRects copies several areas as one bounding piece with air between them (RUX-12)', () => {
+  const p = copyRects(grid, [
+    { c0: 0, r0: 0, c1: 1, r1: 0 },
+    { c0: 3, r0: 2, c1: 4, r1: 2 },
+  ], { '0,0': 'a', '2,1': 'gap_skin', '4,2': 'b' });
+  assert.deepEqual(p.rows, ['#=...', '.....', '...A#']);
+  assert.equal(p.w, 5); assert.equal(p.h, 3);
+  assert.deepEqual(p.tiles, { '0,0': 'a', '4,2': 'b' }, 'skins only inside a selected area');
+  assert.equal(copyRects(grid, []), null);
+  assert.deepEqual(cellsOfRects([{ c0: 1, r0: 0, c1: 2, r1: 1 }, { c0: 2, r0: 1, c1: 2, r1: 1 }]),
+    [[1, 0], [2, 0], [1, 1], [2, 1]], 'overlapping areas cover each cell once');
 });
 
 test('starter pieces are the four useful ones, with the tiles they are named for', () => {

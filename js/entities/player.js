@@ -86,8 +86,20 @@ export function weaponPivot(p) {
   return { x: p.x + p.w / 2 + p.facing, y: p.y + SHOULDER_Y };
 }
 
-export function playerSprite(p) {
-  const flip = p.facing < 0;
+// The facing to draw: a strike (the sword slash, or the sword dash) locks it to its own horizontal
+// direction for as long as it runs, like its hitbox (ANIM-2); otherwise the live facing.
+export function drawnFacing(p, slash = null) {
+  const s = slash || (p.ability && p.ability.kind === 'swordDash' ? p.ability : null);
+  if (s) {
+    if (s.face === 1 || s.face === -1) return s.face;
+    const d = s.dir;
+    if (d && Math.abs(d.x) > 1e-6) return Math.sign(d.x);
+  }
+  return p.facing;
+}
+
+export function playerSprite(p, slash = null) {
+  const flip = drawnFacing(p, slash) < 0;
   // Jump/fall/wall-slide are judged in the gravity frame (local up/down):
   // under flipped gravity world-down velocity is rising, and vice versa (P3-5).
   const gs = p.gravSign === -1 ? -1 : 1;

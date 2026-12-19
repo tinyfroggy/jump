@@ -1,10 +1,7 @@
 import { makeCanvas } from '../../core/art.js';
 
-export const ink = '#171931',
-  gold = '#ffca42',
-  milk = '#fffbd5',
-  fire = '#ff4c26',
-  ice = '#88fffa';
+import { ink, gold, milk, fire, ice } from '../../core/palette.js';
+export { ink, gold, milk, fire, ice };
 export function box(g, c, x, y, w = 1, h = 1) {
   g.fillStyle = c;
   g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));

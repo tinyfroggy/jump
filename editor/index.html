@@ -31,9 +31,10 @@
       </button>
       <div class="topbar-end">
         <span class="savepill" id="savePill" role="status" aria-live="polite"><span class="dot"></span><span class="txt">Starting…</span></span>
-        <button class="primary playbtn" id="playBtn" data-icon="play" title="Play the game beside the editors, from the room you are on. Every save reloads it.">Play</button>
+        <button class="primary playbtn" id="playBtn" data-icon="play" title="Play: choose where (beside the editors or a new tab), which room, and what the hero starts with">Play</button>
       </div>
     </header>
+    <div class="firstvisit" id="firstVisit" hidden><span id="firstVisitText" role="status"></span><button id="firstVisitDismiss" class="primary">Got it</button></div>
     <main class="frames" id="frames">
       <div class="loading" id="loading" hidden><span class="spinner"></span><span id="loadingText">Opening…</span></div>
     </main>
@@ -46,6 +47,19 @@
     </div>
     <div class="finder-list" id="findList" role="listbox"></div>
     <div class="finder-foot"><span><span class="kbd">↑</span><span class="kbd">↓</span> choose</span><span><span class="kbd">Enter</span> open</span><span><span class="kbd">Esc</span> close</span><span class="grow"></span><span id="findCount"></span></div>
+  </dialog>
+  <dialog class="playdlg" id="playDlg" aria-label="Play the game">
+    <h3 data-icon="play">Play</h3>
+    <div class="row"><label for="playWhere">Where</label><select id="playWhere"></select></div>
+    <div class="row"><label for="playRoom">Which room</label><select id="playRoom"></select></div>
+    <div class="row"><label for="playChoice">Start with</label><select id="playChoice"></select></div>
+    <p class="hint">Beside the editors reloads on every save. In the Room editor, <b>P</b> plays the room you are painting, right over the canvas.</p>
+    <div class="row">
+      <button class="primary" id="playGo" data-icon="play">Play</button>
+      <button id="playCloseDock" hidden>Close the game panel</button>
+      <span class="grow"></span>
+      <button id="playCancel">Cancel</button>
+    </div>
   </dialog>
   <dialog class="keys" id="keysDlg" aria-label="Keyboard shortcuts"></dialog>
   <script type="module" src="studio/studio.js"></script>

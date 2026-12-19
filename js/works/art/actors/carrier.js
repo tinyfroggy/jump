@@ -1,23 +1,15 @@
 // The Carrier (a, wk_carrier): a harmless launcher. Pop it with the sword and the burst throws you.
-import { FOES, onInit } from '../actors.js';
-import { FOES as rules } from '../../../chapter/enemies.js';
-import { paint, box, P, poses, show, remains } from '../astra/cast.js';
+import { registerActorPose } from '../../../entities/hitboxes.js';
+import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
+import { paintPad, P, poses, show, remains } from '../astra/cast.js';
 
-function cable(g, level, x, y) {
-  let top = y;
-  // Probe by tile, so tall shafts cost one lookup per row.
-  while (top > 0 && !level?.isSolidAt?.(x, top - 1)) top = Math.floor((top - 1) / 16) * 16;
-  box(g, P.x, x - 1, top, 3, y - top);
-  box(g, P.b, x, top, 1, y - top);
-  for (let j = top; j < y - 3; j += 7) box(g, P.s, x - 1, j, 3, 3);
-  box(g, P.b, x - 2, y - 2, 5, 2);
-}
+const cable = (g, level, x, y) => paintParts(g, carrierCableParts(level, x, y, { P }));
 // A ribcage on a hook with a heart still burning inside it: the one thing in the Works that is on
 // your side. It beats (4 swell levels); when you are close enough for the burst to throw you, the
 // ribs spread open and the heart goes milk (gold/milk = touch me). Harmless: no fire anywhere.
 function porter(i) {
   const ready = i >= 4, swell = i % 4, open = ready ? 2 : 0;
-  return paint(24, 28, b => {
+  return paintPad(24, 28, { left: 4, right: 4, top: 4 }, b => {
     // the hook and the ring it hangs from
     b.rect(11, 0, 2, 3, P.b).set(11, 0, P.c);
     b.rect(10, 3, 4, 2, P.s).rect(10, 3, 4, 1, P.c);
@@ -41,14 +33,26 @@ function porter(i) {
     b.rect(11, 23, 2, 2, P.e).set(11, 25, P.g).set(12, 26, ready ? P.m : P.g);
   });
 }
+// The sheet state/frame the Carrier draws (shared with the combat hurtbox, hitboxes.js).
+// The pose picker lives in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor imports (R-ART-ACTORS-11).
+import { carrierPose } from '../../../entities/actor-poses.js';
+import { carrierCableParts, paintParts } from '../../../entities/live-parts.js';
+export { carrierPose };
 let frames;
 FOES.wk_carrier = (g, e, world, t, life) => {
-  const x = e.x + e.w / 2, y = e.y + e.h / 2, p = world.player;
+  const x = e.x + e.w / 2, y = e.y + e.h / 2;
   cable(g, world.level, Math.round(x), Math.round(y) - 9);
-  const near = p && Math.hypot(p.x + p.w / 2 - x, p.y + p.h / 2 - y) <= rules.pod.reach;
-  return show(g, frames, (near ? 4 : 0) + Math.round(1.5 + 1.5 * Math.sin(e.animT * 2.4)), e, y, 12, life, false);
+  const p = carrierPose(e, world);
+  const i = p.state === 'hit' ? 0 : (p.state === 'ready' ? 4 : 0) + p.frame;
+  return show(g, frames, i, e, y, 16, life, false);
 };
-onInit(() => {
+onInit('carrier', () => {
   frames = poses(8, porter);
-  FOES.wk_carrier.dead = remains(frames[0], 12, cable);
+  FOES.wk_carrier.dead = remains(frames[0], 16, cable);
 });
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('wk_carrier', { group: 'foe', init: 'carrier', file: import.meta.url, hook: 'wk_carrier', ...listSheet(() => frames, { breathe: span(0, 3), ready: span(4, 7), hit: ['hit'] }, { anchor: { x: 16, y: 16, base: 'center' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_carrier', (e, world) => carrierPose(e, world));

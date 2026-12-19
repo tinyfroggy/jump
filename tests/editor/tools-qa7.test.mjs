@@ -2,12 +2,13 @@
 // developer tools. Each test names the finding it pins; plain node:test only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { createServer, request } from 'node:http';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { startServe } from '../support/serve-kit.mjs';
 import { needsOnWindows } from '../support/platform.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -17,16 +18,13 @@ const run = (script, args = [], opts = {}) => spawnSync(process.execPath, [scrip
   { cwd: ROOT, encoding: 'utf8', timeout: 30000, ...opts });
 
 // --- D7-1: dev server JUMP_WORK backups -------------------------------------
-const freePort = () => new Promise((res, rej) => {
-  const s = createServer();
-  s.once('error', rej);
-  s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
-});
-const httpReq = port => new Promise((res, rej) => {
+// R-ART-10: finite, load-tolerant dev-server waits (180 s requests, 3000 readiness polls).
+const HTTP_TIMEOUT_MS = 180000;
+const httpReq = (port, timeoutMs = HTTP_TIMEOUT_MS) => new Promise((res, rej) => {
   const q = request({ host: '127.0.0.1', port, path: '/__dev/ping', method: 'GET' }, r => {
     let t = ''; r.on('data', d => t += d); r.on('end', () => res(r.statusCode));
   });
-  q.setTimeout(5000, () => q.destroy(new Error('request timed out')));
+  q.setTimeout(timeoutMs, () => q.destroy(new Error('request timed out')));
   q.on('error', rej);
   q.end();
 });
@@ -48,13 +46,9 @@ test('tools QA7: same-second tagged JUMP_WORK backups do not overwrite each othe
       writeFileSync(join(backups, `my-work-${stampOf(new Date(Date.now() + i * 1000))}-unread.json`), `sentinel-${i}`);
     }
     writeFileSync(join(work, 'my-work.json'), '{"version":2,"rooms":{}}');
-    const port = await freePort();
-    srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port), JUMP_WORK: work }, stdio: 'pipe' });
-    let up = false;
-    for (let i = 0; i < 80 && !up && srv.exitCode === null; i++) {
-      try { up = (await httpReq(port)) === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
-    }
-    assert.ok(up, 'server starts with the unreadable my-work.json');
+    const started = await startServe({ cwd: dir, env: { JUMP_WORK: work } });
+    srv = started.srv;
+    assert.ok(started.up, `server starts with the unreadable my-work.json${started.log() ? `: ${started.log().slice(0, 300)}` : ''}`);
     srv.kill();
     srv = null;
     const contents = readdirSync(backups).map(n => readFileSync(join(backups, n), 'utf8'));
@@ -151,7 +145,7 @@ function shellStub(dir) {
   writeFileSync(stub, "if (process.argv[2] === '--version') { console.log('0.0.0-stub'); process.exit(0); }\nconsole.log('console.log(\"stub-bundle\");');\n");
   return stub;
 }
-// Windows refuses symlinks without Developer Mode (EPE{ recursive: true, force: true, maxRetries: 20, retryDelay: 250 }): those cases skip, by name.
+// Windows refuses symlinks without Developer Mode (EPERM): those cases skip, by name.
 function linkOrSkip(t, target, path) {
   try { symlinkSync(target, path); return true; }
   catch (e) { if (process.platform !== 'win32') throw e; t.skip(`symlinks unavailable here (${e.code || e.message})`); return false; }
@@ -335,8 +329,10 @@ test('tools QA7: sprite checkers report failures as one plain line, no stack or 
   const dir2 = mkdtempSync(join(tmpdir(), 'jump-qa7-sheet-'));
   try {
     mkdirSync(join(dir2, 'js/sprites'), { recursive: true });
+    mkdirSync(join(dir2, 'js/core'), { recursive: true });
     mkdirSync(join(dir2, 'tools'), { recursive: true });
     cpSync(join(ROOT, 'tools/sprite-sheet.mjs'), join(dir2, 'tools/sprite-sheet.mjs'));
+    cpSync(join(ROOT, 'js/core/sprite-defaults.js'), join(dir2, 'js/core/sprite-defaults.js'));
     cpSync(join(ROOT, 'js/sprites/base.js'), join(dir2, 'js/sprites/base.js'));
     const runSheet = () => spawnSync(process.execPath, ['tools/sprite-sheet.mjs'], { cwd: dir2, encoding: 'utf8' });
     const missing = runSheet();

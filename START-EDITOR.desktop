@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Start JUMP Editors
+GenericName=JUMP game editors
+Comment=Start the JUMP editors (game, rooms, art). A server window stays open while you work.
+Exec=bash -c "cd \"$(dirname \"%k\")\" && ./START-EDITOR.sh"
+Icon=utilities-terminal
+Terminal=true
+Categories=Development;Game;
+StartupNotify=false

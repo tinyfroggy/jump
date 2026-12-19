@@ -23,12 +23,15 @@ import { center, norm, rand } from '../../core/math.js';
 import { ART } from '../../core/art.js';
 import { play } from '../../core/audio.js';
 import { registerEnemyKind } from '../../entities/enemy.js';
+import { playerOverlapsBox } from '../../entities/hitboxes.js';
 import { fireHostile } from '../../entities/hostile.js';
 import { registerBoss } from './registry.js';
+import { milk } from '../../core/palette.js';
 import { ENV_OPTS } from '../../env/env.js';
 import { T } from '../../chapter/room-level.js';
+import { POSE_TUNING } from './pose-tuning.js';
 import {
-  arenaOf, wellInside, addPart, place, overlaps, burst, clang, spawnAdds, tendAdds, dropAdds,
+  arenaOf, wellInside, addPart, place, burst, clang, spawnAdds, tendAdds, dropAdds,
   clearEnemyShots, banner, drawBossBar,
 } from './counterweight.js';
 
@@ -41,7 +44,7 @@ export const MT = {
   // lock: the last part of the telegraph, when the lines stop following you.
   thread: { tele: [0.85, 0.65], lock: 0.25, n: [3, 4], gap: [0.09, 0.07], spread: 0.17, speed: [200, 230], after: 0.5 },
   // the lance: a band `h` tall whose bottom is `lift` px above the floor, from her hand to `reach`.
-  lunge: { tele: [0.75, 0.6], reach: [104, 132], h: 12, lift: 4, hot: 0.2, spent: [1.8, 1.4], rise: 0.45, near: 40, hug: 0.7, creep: 70 },
+  lunge: { tele: [0.75, 0.6], reach: [104, 132], h: 12, lift: 4, hot: POSE_TUNING.matron.lungeHot, spent: [1.8, 1.4], rise: 0.45, near: 40, hug: 0.7, creep: 70 },
   seam: { tele: [0.95, 0.8], w: 14, gap: 72, fall: 0.22, hot: 0.3, after: 0.35 },
   // Attack order per phase (cycles forever). A lunge also interrupts a rest or a creep.
   order: [['thread', 'creep', 'lunge', 'creep', 'thread', 'lunge'], ['seam', 'thread', 'lunge', 'creep', 'seam', 'lunge']],
@@ -52,8 +55,11 @@ export const MT = {
 
 // --- parts ------------------------------------------------------------------------------------
 // The body is the only part: its hits go to the boss (open, or a returned needle), else it clangs.
+// The body rect is centred on the floor line (straddlesFloor): its lower half sits in the
+// floor tiles by design. It is never moved by moveBody, so the tile overlap is intentional
+// (GAMEPLAY-5: soak checks exempt anchored, floor-straddling parts).
 registerEnemyKind('mt_body', {
-  w: MT.body.w, h: MT.body.h, hp: Infinity, anchored: true,
+  w: MT.body.w, h: MT.body.h, hp: Infinity, anchored: true, straddlesFloor: true,
   init(e) { e.contact = false; },
   update() {},
   block(world, e, amount) { return !(e.boss && takeHit(world, e.boss, amount, e.hitBy === 'reflect')); },
@@ -235,12 +241,12 @@ function update(world, st, dt) {
   if (st.lance > 0) {
     st.lance = Math.max(0, st.lance - dt);
     const b = lanceBox(st);
-    if (overlaps(p, b.x, b.y, b.w, b.h, 1) && world.damagePlayer) world.damagePlayer(1, st.bx + st.face * 40, b.y + b.h / 2, 'mt_lunge');
+    if (playerOverlapsBox(p, world, b.x, b.y, b.w, b.h, 1) && world.damagePlayer) world.damagePlayer(1, st.bx + st.face * 40, b.y + b.h / 2, 'mt_lunge');
   }
   // The seams hurt from when their needles reach the floor until they are pulled up again.
   if (st.state === 'seam' && st.t > MT.seam.fall && st.t < MT.seam.fall + MT.seam.hot) {
     if (st.t - dt <= MT.seam.fall) { world.effects.addShake(3); for (const s of st.seams) burst(world, s.x, A.floorY - 2, 8, ['#c3d9d6', '#e2564a'], 90, 0.35); }
-    for (const s of st.seams) if (overlaps(p, s.x - MT.seam.w / 2, s.top, MT.seam.w, A.floorY - s.top, 1) && world.damagePlayer) world.damagePlayer(1, s.x, pc.y, 'mt_seam');
+    for (const s of st.seams) if (playerOverlapsBox(p, world, s.x - MT.seam.w / 2, s.top, MT.seam.w, A.floorY - s.top, 1) && world.damagePlayer) world.damagePlayer(1, s.x, pc.y, 'mt_seam');
   }
   // Needles the player returned home in on her pincushion heart (they always connect once deflected).
   const h = heart(st);
@@ -332,19 +338,9 @@ function clampX(A, x, m = 30) { return Math.max(A.left + m, Math.min(A.right - m
 function faceTo(st, x) { if (Math.abs(x - st.bx) > 6) st.face = Math.sign(x - st.bx); }
 function syncBody(st) { place(st.body, st.bx, st.A.floorY - MT.body.h / 2 + (st.open ? 6 : 0)); }
 
-// The art state for a frame: { pose, i } with pose one of the actor art's states.
-export function poseOf(st, t) {
-  const i = Math.floor(t * 10) & 7;
-  switch (st.state) {
-    case 'creep': return { pose: 'creep', i: Math.floor(st.t * 9) & 7 };
-    case 'lunge_tele': return { pose: 'creep', i: Math.floor(st.t * 9) & 7 };
-    case 'thread_tele': case 'thread_fire': return { pose: 'thread', i };
-    case 'lunge': return { pose: 'lunge', i: 0 };
-    case 'spent': case 'dying': case 'dead': return { pose: 'spent', i: st.state === 'dead' ? 0 : i };
-    case 'seam_tele': return { pose: 'thread', i };
-    default: return { pose: 'idle', i };
-  }
-}
+// The art state for a frame: { pose, i } with pose one of the actor art's states. Every pose runs
+// from its state-local clock (st.t), so each telegraph and attack starts on frame 0 (ANIM-1).
+export { matronPoseOf as poseOf } from '../art/actors/boss-pose.js';
 
 // --- drawing (world space) ----------------------------------------------------------------------
 // Telegraphs under the body ('under'); the lance streak and the seams over it ('over').
@@ -407,9 +403,9 @@ export function renderFx(g, world, st, layer) {
       if (tip <= s.top + 2) continue;
       g.fillStyle = '#b8303c';
       g.fillRect(Math.round(s.x), s.top, 1, Math.round(tip - s.top));
-      g.fillStyle = st.t > f && st.t < f + hot ? (blink(20) ? '#fffbd5' : '#c3d9d6') : '#7b96a0';
+      g.fillStyle = st.t > f && st.t < f + hot ? (blink(20) ? milk : '#c3d9d6') : '#7b96a0';
       g.fillRect(Math.round(s.x - 1), Math.round(tip - 22), 3, 22);
-      g.fillStyle = '#fffbd5';
+      g.fillStyle = milk;
       g.fillRect(Math.round(s.x), Math.round(tip - 2), 1, 2);
     }
   }
@@ -421,7 +417,7 @@ function render(g, world, st) {
   const dead = st.state === 'dead';
   if (dead) g.globalAlpha = 0.55;
   const b = st.body;
-  g.fillStyle = st.flash > 0 ? '#fffbd5' : '#3f2a4d';
+  g.fillStyle = st.flash > 0 && !ENV_OPTS.reduceFlashes ? milk : '#3f2a4d';
   g.fillRect(Math.round(b.x), Math.round(b.y), b.w, b.h);
   g.fillStyle = '#b8303c';
   g.fillRect(Math.round(st.bx - st.face * 22 - 10), Math.round(b.y + 4), 20, 30);

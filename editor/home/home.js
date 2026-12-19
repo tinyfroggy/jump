@@ -1,13 +1,17 @@
 // JUMP Studio › Home (editor/home/): what to make, what you have made, your recent work, sharing,
 // and where everything is. Inside the Studio (editor/index.html) its buttons open the other views;
 // opened alone (?solo) they open the pages.
-import { $, h, toast, download, pickFile, loadData, saveSections, serverUp, frameCanvas, lastRoom } from '../shared/common.js';
+import { $, h, toast, toastSaveText, download, pickFile, loadData, serverUp, frameCanvas, lastRoom } from '../shared/common.js';
 import { startIcons, icon } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { readRecent } from '../shared/recent.js';
-import { parseShareFile, downloadShareFile } from '../shared/share.js';
-import { mergeWork } from '../shared/merge.js';
-import { openView } from '../shared/embed.js';
+import { parseShareFile, downloadShareFile, shareFlow, unfinishedNote } from '../shared/share.js';
+import { planWorkAddition, saveWorkAddition } from '../shared/save-paths.js';
+import { conflictText } from '../shared/save-merge.js';
+import { openView, markBooted } from '../shared/embed.js'; // markBooted: Find presses (#shareWork…) wait for boot (BEG-1)
+import { roomLabel, enemySlotText, humanSpriteName } from '../shared/words.js'; // plain words first (BEG-6)
+import { confirmAction } from '../shared/confirm-dialog.js'; // shared custom dialogs (V2-coverage-4)
+import { FOE_GLYPH_POOL, foeTier } from '../shared/foe-core.js'; // the real paint-key pool + tiers (entities ADR-1)
 import { WORKSPACES } from '../studio/workspaces.js';
 
 // The big buttons: each opens its view and starts the thing (presses that page's button).
@@ -66,7 +70,7 @@ async function renderRecent() {
       const roomData = data && data.rooms[entry.id];
       const over = data && data.overrides[entry.id] && data.overrides[entry.id].map;
       const map = (roomData && roomData.map) || over || maps[entry.id];
-      label = entry.id + ((roomData && roomData.name) || (roomsMeta[entry.id] && roomsMeta[entry.id].name) ? ` · ${(roomData && roomData.name) || roomsMeta[entry.id].name}` : '');
+      label = roomLabel(entry.id, (roomData && roomData.name) || (roomsMeta[entry.id] && roomsMeta[entry.id].name) || '');
       pic = map ? tileCanvas(map) : document.createElement('canvas');
       if (!map) { pic.width = 60; pic.height = 34; }
     } else {
@@ -96,8 +100,8 @@ function renderStats(data) {
   const tiles = [
     { label: 'new rooms', value: n(data.rooms), sub: `${n(data.overrides)} shipped rooms changed`, view: 'rooms' },
     { label: 'drawings', value: n(data.sprites), sub: `${Object.values(data.sprites || {}).filter(s => s && s.tags).length} animated by state`, view: 'art' },
-    { label: 'enemies', value: foes.filter(f => f && !f.boss).length, sub: `of 9 slots, ${9 - n(data.foes)} free`, view: 'enemies' },
-    { label: 'bosses', value: foes.filter(f => f && f.boss).length, sub: `${foes.filter(f => f && f.boss && f.fight).length} with a fight plan`, view: 'bosses' },
+    { label: 'enemies', value: foes.filter(f => f && foeTier(f) === 'enemy').length, sub: enemySlotText(n(data.foes), FOE_GLYPH_POOL.length), view: 'enemies' },
+    { label: 'bosses', value: foes.filter(f => f && foeTier(f) !== 'enemy').length, sub: `${foes.filter(f => f && foeTier(f) === 'boss' && f.fight).length} with a fight plan`, view: 'bosses' },
     { label: 'hero poses', value: `${poses}/${HERO.length}`, sub: poses ? 'redrawn' : 'all the game\'s own', view: 'hero' },
     { label: 'blocks', value: n(data.blocks), sub: `${n(data.reskins)} game pictures replaced`, view: 'art' },
   ];
@@ -114,8 +118,21 @@ function renderPlaces() {
 }
 
 async function shareMyWork() {
-  const file = await downloadShareFile(null, { loadData, download });
-  if (file) { etrack('share', { rooms: file.header.roomCount }); toast('Saved one file. Send it to a friend to add to their work.'); }
+  // Sharing gate, not a save gate: quality problems (an unsealed boss gate, a foe
+  // boxed in rock) save freely while being painted, but are not shared. shareFlow
+  // owns the busy button and the unchecked refusal (V7-coverage-1/2): a slow
+  // check shows on the button and cannot be started twice, and a map whose play
+  // checks could not run is refused, never downloaded as if checked. What was
+  // checked is what is downloaded.
+  await shareFlow($('#shareWork'), {
+    getData: () => loadData(),
+    proceed: async full => {
+      const file = await downloadShareFile(full, { download });
+      if (file) { etrack('share', { rooms: file.header.roomCount }); toast('Saved one file. Send it to a friend to add to their work.'); }
+      return file;
+    },
+    notify: (text, ms) => toast(text, ms),
+  });
 }
 
 function previewDialog(parsed) {
@@ -141,7 +158,7 @@ function previewDialog(parsed) {
         h('span', {}, h('b', {}, `${r.id} · ${r.name}`), h('div', { class: 'hint' }, meta))));
     }
   } else roomList.append(h('p', { class: 'hint' }, 'No rooms in this file.'));
-  if (summary.drawings.length) roomList.append(h('p', { class: 'preview-names' }, `Drawings: ${summary.drawings.join(', ')}`));
+  if (summary.drawings.length) roomList.append(h('p', { class: 'preview-names' }, `Drawings: ${summary.drawings.map(humanSpriteName).join(', ')}`));
   if (summary.enemies.length) roomList.append(h('p', { class: 'preview-names' }, `Enemies: ${summary.enemies.map(e => `${e.glyph} ${e.name}`).join(', ')}`));
   if (summary.blocks.length) roomList.append(h('p', { class: 'preview-names' }, `Blocks: ${summary.blocks.join(', ')}`));
 
@@ -149,6 +166,8 @@ function previewDialog(parsed) {
   const addBtn = h('button', { class: 'primary' }, 'Add it to my work');
   const cancelBtn = h('button', {}, 'Cancel');
   const row = h('div', { class: 'row', style: 'margin-top:10px' }, addBtn, cancelBtn);
+  const unfinished = unfinishedNote(parsed.warnings);
+  if (unfinished) head.append(h('p', { class: 'msg' }, h('span', { class: 'warn' }, unfinished)));
   dlg.append(h('h3', {}, 'Open a shared map'), head, roomList, msg, row);
   document.body.append(dlg);
   cancelBtn.onclick = () => dlg.close();
@@ -160,22 +179,30 @@ function previewDialog(parsed) {
     try { mine = await loadData(); } catch (e) { msg.textContent = `Could not read your work: ${e.message}`; addBtn.disabled = false; return; }
     let shipped = [];
     try { shipped = Object.keys((await import('../../js/works/world/layout.js')).RECTS).filter(id => !(mine.rooms || {})[id]); } catch { shipped = []; }
-    let merged, tookTheirs = false;
+    let plan, merged, tookTheirs = false;
     try {
-      merged = mergeWork(mine, parsed.data, { shipped });
+      plan = planWorkAddition(mine, parsed.data, { shipped });
+      merged = plan.merged;
       if (merged.conflicts.length) {
-        const take = confirm(`You both changed these rooms: ${merged.conflicts.join(', ')}.\n\nOK = use the shared file's version of them\nCancel = keep yours (the rest is still added)`);
-        if (take) { merged = mergeWork(mine, parsed.data, { shipped, takeTheirs: true }); tookTheirs = true; }
+        const take = await confirmAction({ title: 'You both changed these rooms', message: `Rooms changed in both files: ${merged.conflicts.join(', ')}.\n\nUse the shared file's version of those rooms, or keep yours? The rest of the shared file is added either way.`, confirmLabel: "Use the shared file's version", cancelLabel: 'Keep mine' });
+        if (take) { plan = planWorkAddition(mine, parsed.data, { shipped, takeTheirs: true }); merged = plan.merged; tookTheirs = true; }
       }
     } catch (e) {
       msg.textContent = `That file could not be added: ${e.message}. Nothing was changed.`;
       addBtn.disabled = false;
       return;
     }
-    const r = await saveSections(merged.data);
+    // Base is the snapshot the merged work was built from: other editors' newer saves made
+    // while the dialog was open are merged instead of overwritten (R-ART-7).
+    // V9-COV-3: fresh server warnings are deferred into this dialog's outcome instead of
+    // saveSections' own toast — that toast was overwritten in the same tick by the success
+    // toast below (its once-per-page marker already spent), and the reload wiped the rest.
+    plan.opts.deferWarnings = true;
+    const r = await saveWorkAddition(plan);
     etrack('open_shared', { ok: !!r.ok, rooms: summary.roomCount, conflicts: merged.conflicts.length, notes: merged.notes.length });
+    const warn = r.freshWarnings || '';
     if (!r.ok) {
-      msg.replaceChildren(h('span', { class: 'err' }, ['Nothing was added: the combined work does not pass the checks.', ...(r.errors || [])].join('\n')));
+      msg.replaceChildren(h('span', { class: 'err' }, ['Nothing was added: the combined work does not pass the checks.', ...(r.errors || []), warn].filter(Boolean).join('\n')));
       addBtn.disabled = false;
       return;
     }
@@ -183,9 +210,22 @@ function previewDialog(parsed) {
     if (merged.conflicts.length) notes.push(tookTheirs
       ? `Rooms you both changed (${merged.conflicts.join(', ')}) took the shared file's version.`
       : `Rooms you both changed (${merged.conflicts.join(', ')}) kept yours.`);
-    msg.replaceChildren(h('span', { class: 'ok' }, ['Added and saved.', ...notes].filter(Boolean).join('\n')));
-    toast('Added to your work. Reloading…');
-    setTimeout(() => location.reload(), 1500);
+    if (r.conflicts && r.conflicts.length) notes.push(conflictText(r.conflicts));
+    msg.replaceChildren(
+      h('span', { class: 'ok' }, ['Added and saved.', ...notes].filter(Boolean).join('\n')),
+      warn ? h('span', { class: 'warn' }, `\n${warn}`) : '');
+    if (warn) {
+      // Hold the reload until the warning has been read: it stays in this dialog and in
+      // the toast; the buttons become the way onward (reload now, or close and reload later).
+      toastSaveText(r, 'Added to your work. Please read the warning in the dialog first.', 9000);
+      addBtn.disabled = false;
+      addBtn.textContent = 'Reload the page now';
+      addBtn.onclick = () => location.reload();
+      cancelBtn.textContent = 'Close';
+    } else {
+      toast('Added to your work. Reloading…');
+      setTimeout(() => location.reload(), 1500);
+    }
   };
   dlg.addEventListener('close', () => dlg.remove(), { once: true });
   dlg.showModal();
@@ -193,13 +233,14 @@ function previewDialog(parsed) {
 
 async function openSharedMap() {
   const text = await pickFile('.jump-map.json,.json,application/json');
-  if (!text) return;
+  if (!text) return toast('No file picked — nothing changed.', 3500);
   // With this copy's own rooms, drawings and blocks known, the preview refuses what the
   // save checks would refuse (E4-4), instead of showing a fine preview for a broken file.
   let mine = null, shippedRooms = null;
   try { mine = await loadData(); } catch { /* preview still works with the game's own rooms */ }
   try { shippedRooms = Object.keys((await import('../../js/works/world/layout.js')).RECTS).filter(id => !(mine && mine.rooms && mine.rooms[id])); } catch { shippedRooms = null; }
   const parsed = parseShareFile(text, {
+    importing: true,
     shippedRooms: shippedRooms || undefined,
     knownRooms: [...(shippedRooms || []), ...Object.keys((mine && mine.rooms) || {})],
     knownSprites: Object.keys((mine && mine.sprites) || {}),
@@ -226,7 +267,7 @@ async function boot() {
   renderMake();
   renderPlaces();
   const room = lastRoom();
-  if (room) { $('#playLast').href = `../../?playtest=${encodeURIComponent(room)}`; $('#playLast').lastChild.textContent = `Play-test from ${room}`; }
+  if (room) { $('#playLast').href = `../../?playtest=${encodeURIComponent(room)}`; $('#playLast').lastChild.textContent = `Play-test ${room} (Everything)`; }
   $('#shareWork').onclick = shareMyWork;
   $('#openShared').onclick = openSharedMap;
   loadData().then(renderStats, () => $('#stats').replaceChildren(h('p', { class: 'hint' }, 'Your work shows here once the server is on.')));
@@ -235,5 +276,6 @@ async function boot() {
   $('#server').innerHTML = up
     ? '<span class="on">● Saving works: the server is on.</span>'
     : '<span class="off">● The server is off: start it with <code>npm start</code>, or nothing you make is saved.</span>';
+  markBooted(); // #shareWork/#openShared are bound above: a queued Find press may land now (BEG-1)
 }
 boot();

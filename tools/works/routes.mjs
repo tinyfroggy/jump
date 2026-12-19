@@ -23,6 +23,7 @@ import { makeRandom, SEED } from './replay.mjs';
 import { MOVE } from '../../js/config.js';
 import { SWORD } from '../../js/tuning.js';
 import { shotToGuard } from './guard.mjs';
+import { hurtBoxes } from '../../js/entities/hitboxes.js';
 
 const T = TILE;
 export const MAX_FRAME = 0.1; // js/main.js: a frame longer than this is clamped
@@ -35,6 +36,10 @@ const { NG, NWL, NWR, ND, NP } = R.NODE_KINDS;
 // that sets flag lift:C7; 'A4*rest' rest at A4's rest (the respawn point after a death). The last goal of every route is the C8 entrance; `fight` then hands over
 // to a boss driver if one is given (opts.fightBoss), otherwise the run ends at the arena door.
 const chain = (...rooms) => rooms.slice(1).map((r, i) => `${rooms[i]}>${r}`);
+// Per-goal death cap: pre-r1 value (at most 4 deaths on a goal; the 5th fails the goal). R1 raised it
+// to 9 to hide a hero-hurtbox regression; the fair hero hurtbox now passes the routes with this cap.
+export const MAX_GOAL_DEATHS = 4;
+
 export const ROUTE_PLANS = {
   'C-first': {
     text: 'sword + Hook: A1-A2-A3-A4-C1-C2-C3 (Hook)-C4-C5-C7-C8, no gun',
@@ -122,6 +127,48 @@ class PadDriver {
 
 // --- the bot ------------------------------------------------------------------------------------------
 const center = p => ({ x: p.x + p.w / 2, y: p.y + p.h / 2 });
+// The aim point on a foe's visible body: the centre of its largest hurt rectangle (the fitted
+// silhouette), falling back to the movement box only when it has no hurt shape. Tall Works foes
+// keep a tiny movement box near their feet; aiming at that stale box centre puts the pistol line
+// at/below the tight hurt rects and sends the sword dash along the floor instead of into the body
+// (NEW-t2-1 / row 156). Exported for the route-bot tests.
+// Pick the aim rectangle from a hurt-box list: prefer a substantial body rect (both sides at
+// least 4 px) over long thin parts (a Flayer tail strip, a Piston rod): their rect area can
+// exceed the body's, and aiming at a thin part's midpoint aims away from the foe. Fall back to
+// the largest rect when the foe has no compact part (row 189). Exported for the route-bot tests.
+export function pickAimBox(boxes) {
+  if (!boxes || !boxes.length) return null;
+  let best = null, area = -1;
+  for (const b of boxes) {
+    if (!(b.w > 0 && b.h > 0)) continue;
+    if (b.w < 4 || b.h < 4) continue;
+    const a = b.w * b.h;
+    if (a > area) { area = a; best = b; }
+  }
+  if (!best) {
+    for (const b of boxes) {
+      if (!(b.w > 0 && b.h > 0)) continue;
+      const a = b.w * b.h;
+      if (a > area) { area = a; best = b; }
+    }
+  }
+  return best;
+}
+export function foeAimPoint(e, world, boxesOverride = null) {
+  let boxes = boxesOverride;
+  if (!boxes) {
+    try { boxes = hurtBoxes(e, world); } catch { boxes = null; }
+  }
+  const best = pickAimBox(boxes);
+  if (best) return { x: best.x + best.w / 2, y: best.y + best.h / 2 };
+  return { x: e.x + e.w / 2, y: e.y + e.h / 2 };
+}
+// Foes the route bot will attack: alive, with health if it has any, not currently given up on
+// as futile, and never the harmless Carrier (its live ceiling cable is not a target either).
+// Exported for the route-bot tests (R-DEVX-25).
+export function botAttackTarget(e, ignored = () => false) {
+  return !!e && !e.dead && (e.hp === undefined || e.hp > 0) && !ignored(e) && e.kind !== 'wk_carrier';
+}
 // The node cell of the body: the tile column of its center and the row of its feet; when standing
 // on the lip of a ledge with the center over air, the column of the tile under the feet instead.
 const cellOf = (p, level) => {
@@ -132,7 +179,8 @@ const cellOf = (p, level) => {
 };
 const liveBroken = (w) => new Set(w.level.cracked.filter(x => x.broken).map(x => x.r * w.level.cols + x.c));
 
-// Yields once per simulation step (the driver steps the game between yields).
+// Yields once per simulation step in step-decided runs; in frame-decided runs it resumes once
+// per drawn frame (k fixed steps) — see waitSteps below.
 function* botMain(ctx) {
   const { sim, drv, goals, log } = ctx, w = sim.world, run = () => w.works, p = w.player;
   const items = () => [...run().guns, ...(run().hook.owned ? ['hook'] : [])];
@@ -152,6 +200,11 @@ function* botMain(ctx) {
   let lastAliveRoom = null;
   const tr = ctx.trace;
   const now = () => sim.steps;
+  // Waits n simulation steps. In frame-decided mode the generator resumes once per drawn frame
+  // (k fixed steps), so a bare `yield` is k steps; counting yields as steps made every combat and
+  // settle delay run k times too long (NEW-gameplay-1: 30 Hz/jitter bots took extra hits in C5).
+  // Measuring against now() keeps one-step yields identical in step-decided mode.
+  function* waitSteps(n) { const t0 = now(); while (now() - t0 < n) yield; }
   let stuck = 0;
 
   // waits out dialogs, scenes and fades (skipping text)
@@ -167,7 +220,8 @@ function* botMain(ctx) {
   }
   function* waitLand(max = 900) {
     drv.releaseAll();
-    for (let i = 0; i < max && !(p.grounded && !p.ability); i++) { if (run().ui || run().fade) return; yield; }
+    const t0 = now();
+    while (now() - t0 < max && !(p.grounded && !p.ability)) { if (run().ui || run().fade) return; yield; }
   }
   // walks so the body center reaches x (tol px) and stops (|vx| < vtol)
   // after coming up through a floor opening the game throws the body upward (vy <= -320) inside
@@ -179,7 +233,8 @@ function* botMain(ctx) {
     for (const a of ['fire', 'sword', 'release', 'interact']) drv.release(a);
     if (ctx.verbose) log(`    steer from ${(p.x + p.w / 2).toFixed(1)},${(p.y + p.h).toFixed(1)} vy ${p.vy.toFixed(0)} to entry ${e.x},${e.bottom}`);
     let dj = false;
-    for (let i = 0; i < 600 && !(p.grounded && !p.ability); i++) {
+    const t0 = now();
+    while (now() - t0 < 600 && !(p.grounded && !p.ability)) {
       if (run().ui || run().fade) return;
       const dx = e.x - (p.x + p.w / 2);
       drv.release(dx > 0 ? 'left' : 'right');
@@ -192,7 +247,8 @@ function* botMain(ctx) {
   }
   function* walkTo(x, tol = 3, vtol = 8, max = 600) {
     const room = run().roomId;
-    for (let i = 0; i < max; i++) {
+    const t0 = now();
+    while (now() - t0 < max) {
       if (run().roomId !== room || run().fade || run().ui) return false;
       const cx = p.x + p.w / 2, dx = x - cx, v = p.vx;
       if (Math.abs(dx) <= tol && Math.abs(v) <= vtol) { drv.release('left'); drv.release('right'); return true; }
@@ -241,12 +297,13 @@ function* botMain(ctx) {
     drv.hold(dir > 0 ? 'right' : 'left');
     drv.press('jump');
     let dj = false;
-    for (let i = 0; i < 300; i++) {
+    const t0 = now();
+    while (now() - t0 < 300) {
       if (run().roomId !== startRoom || run().fade || run().ui) break;
       if (p.vy >= 0 && !dj) drv.release('jump');
       if (!dj && p.vy > 0 && p.airJumps > 0) { drv.press('jump'); dj = true; }
       yield;
-      if (dj && p.grounded && !p.ability && i > 10) break;
+      if (dj && p.grounded && !p.ability && now() - t0 > 10) break;
     }
     drv.releaseAll();
     yield* waitLand();
@@ -272,17 +329,25 @@ function* botMain(ctx) {
   };
   function* attackNear() {
     const c = center(p);
-    const alive = e => !e.dead && (e.hp === undefined || e.hp > 0) && !ignored(e);
-    const near2 = (e, dx, dy) => Math.abs(e.x + e.w / 2 - c.x) < dx && Math.abs(e.y + e.h / 2 - c.y) < dy;
-    const nearest = list => list.reduce((a, e) => (!a || (Math.abs(e.x + e.w / 2 - c.x) + Math.abs(e.y + e.h / 2 - c.y)) < (Math.abs(a.x + a.w / 2 - c.x) + Math.abs(a.y + a.h / 2 - c.y)) ? e : a), null);
+    const pv0 = playerMod.weaponPivot(p);
+    const aimAtPoint = (pt) => drv.aim(pt.x - pv0.x, pt.y - pv0.y);
+    const alive = e => botAttackTarget(e, ignored);
+    const body = e => foeAimPoint(e, w);
+    // Reach/selection follows the visible body, not the old movement-box centre/extent.
+    const near2 = (e, dx, dy) => { const b = body(e); return Math.abs(b.x - c.x) < dx && Math.abs(b.y - c.y) < dy; };
+    const nearest = list => list.reduce((a, e) => {
+      if (!a) return e;
+      const be = body(e), ba = body(a);
+      return Math.abs(be.x - c.x) + Math.abs(be.y - c.y) < Math.abs(ba.x - c.x) + Math.abs(ba.y - c.y) ? e : a;
+    }, null);
     const foe = nearest(w.enemies.filter(e => alive(e) && near2(e, 44, 30)));
     if (foe) {
-      const fc = center(foe), hp0 = foe.hp;
-      drv.aim(fc.x - c.x, fc.y - c.y);
+      const fc = body(foe), hp0 = foe.hp;
+      aimAtPoint(fc);
       drv.press('sword');
       yield;
       drv.release('sword');
-      for (let i = 0; i < 18; i++) yield;
+      yield* waitSteps(18);
       tr.attacks++;
       yield* waitLand(240);
       noteAttack(foe, hp0);
@@ -292,21 +357,23 @@ function* botMain(ctx) {
     // a heavy foe overhead that cannot be shot (no clear line, or the pistol is reloading):
     // jump and slash/dash at it, like a player dealing with the B1 shaft sentry eye
     const jumpSlash = function* () {
-      const e = nearest(w.enemies.filter(x => alive(x) && Number.isFinite(x.hp) && x.hp > 0 && x.kind !== 'wk_tracker'
-        && Math.abs(x.x + x.w / 2 - c.x) < 80 && (x.y + x.h / 2 - c.y) < -16 && (x.y + x.h / 2 - c.y) > -128));
+      const e = nearest(w.enemies.filter(x => {
+        if (!(alive(x) && Number.isFinite(x.hp) && x.hp > 0 && x.kind !== 'wk_tracker')) return false;
+        const b = body(x);
+        return Math.abs(b.x - c.x) < 80 && (b.y - c.y) < -16 && (b.y - c.y) > -128;
+      }));
       if (!e || !p.grounded) return false;
       const hp0 = e.hp;
-      let fc = center(e);
-      drv.aim(fc.x - c.x, fc.y - c.y);
+      let fc = body(e);
+      aimAtPoint(fc);
       drv.press('jump');
-      for (let i = 0; i < 6; i++) yield;
-      fc = center(e);
-      drv.aim(fc.x - c.x, fc.y - c.y);
+      yield* waitSteps(6);
+      { const pv = playerMod.weaponPivot(p); fc = body(e); drv.aim(fc.x - pv.x, fc.y - pv.y); }
       drv.press('sword');
       yield;
       drv.release('sword');
       drv.release('jump');
-      for (let i = 0; i < 12; i++) yield;
+      yield* waitSteps(12);
       tr.attacks++;
       yield* waitLand(240);
       noteAttack(e, hp0);
@@ -322,7 +389,7 @@ function* botMain(ctx) {
     });
     if (nearDoor) return yield* jumpSlash();
     const clear = (e) => {
-      const pv = playerMod.weaponPivot(p), fc = center(e);
+      const pv = playerMod.weaponPivot(p), fc = body(e);
       const d = Math.hypot(fc.x - pv.x, fc.y - pv.y), n = Math.max(1, Math.floor(d / 8));
       for (let i = 1; i < n; i++) if (w.level.isSolidTile(Math.floor((pv.x + (fc.x - pv.x) * i / n) / T), Math.floor((pv.y + (fc.y - pv.y) * i / n) / T))) return false;
       return true;
@@ -332,17 +399,26 @@ function* botMain(ctx) {
     // slashes would take five passes. The fast-drifting tracker is left to the sword.
     const target = nearest(w.enemies.filter(e => alive(e) && Number.isFinite(e.hp) && e.hp > 1 && e.kind !== 'wk_tracker' && near2(e, 208, 192) && clear(e)));
     if (!target) return yield* jumpSlash();
-    const aimAt = center(target), hp0 = target.hp;
+    let aimAt = body(target), hp0 = target.hp;
     const a = w.arsenal;
     const pistolReady = () => p.charges.pistol > 0 && !(a.cd && a.cd.pistol > 0) && !(a.cooldown > 1e-6);
-    if (!pistolReady()) return yield* jumpSlash(); // never stand waiting for a reload: foes walk up and hit
+    if (!pistolReady()) {
+      // A round is chambered and only the short shot cooldown is running: keep the live target
+      // covered (bounded) and fire the next round instead of starting a traversal move into it
+      // while the pistol is not ready (B2's piston caught the bot mid-approach). A true reload
+      // (no rounds left) does not wait: foes walk up and hit.
+      let waited = 0;
+      while (waited < 70 && !pistolReady() && p.charges.pistol > 0 && !target.dead && target.hp > 0 && p.grounded && !run().fade && !run().ui) { yield; waited++; }
+      if (!pistolReady()) return yield* jumpSlash();
+    }
     if (!(yield* preselect({ plan: [[0, 'fire:pistol:0']] }))) return false;
+    aimAt = body(target); hp0 = target.hp;
     if (target.dead || !(target.hp > 0) || !(p.charges.pistol > 0)) return false;
-    drv.aim(aimAt.x - c.x, aimAt.y - c.y);
+    aimAtPoint(aimAt);
     drv.press('fire');
     yield;
     drv.release('fire');
-    for (let i = 0; i < 6; i++) yield;
+    yield* waitSteps(6);
     tr.attacks++;
     yield* waitLand(240);
     noteAttack(target, hp0);
@@ -373,15 +449,15 @@ function* botMain(ctx) {
       if (!p.grounded) { yield* waitLand(); continue; }
       const it = run().prompt;
       if (it && it.kind === 'rest') {
-        drv.releaseAll(); drv.tap('interact'); yield; yield;
+        drv.releaseAll(); drv.tap('interact'); yield* waitSteps(2);
         didRest = !!(run().rest && run().rest.room === room);
-        for (let i = 0; i < 200 && run().ui; i++) yield;
+        { const t0 = now(); while (now() - t0 < 200 && run().ui) yield; }
         yield* calm();
         continue;
       }
       if (Math.abs(ent.x - center(p).x) < 48 && Math.abs(ent.bottom - (p.y + p.h)) < 4) { yield* walkTo(ent.x, 2, 4, 400); continue; }
       const res = yield* move(goal);
-      if (res === 'noplan') { if (++noplans > 3) break; for (let i = 0; i < 30; i++) yield; }
+      if (res === 'noplan') { if (++noplans > 3) break; yield* waitSteps(30); }
     }
     const ok = didRest;
     ctx.goalDone = saved;
@@ -431,6 +507,7 @@ function* botMain(ctx) {
       }
     };
     let wasAir = !p.grounded, prevVy = p.vy;
+    const sl0 = w.sword && w.sword.slash, hit0 = sl0 ? sl0.hit.size : 0;
     const room = run().roomId;
     const want = step.edge;
     for (let i = 0; i < 700; i++) {
@@ -446,6 +523,14 @@ function* botMain(ctx) {
       }
       yield;
       if (run().roomId !== room || run().fade || run().ui) return 'left';
+      // Traversal families are recorded without foes. The 100%-visible hurt shapes let a dash
+      // slash catch a foe it used to miss, and the hit's hitstop/knockback invalidates the rest
+      // of the timed inputs: land and re-plan instead of continuing off the captured trajectory
+      // (a pogo edge pops on its hit on purpose, so only non-pogo families stop here).
+      if (want.a !== NP) {
+        const sl = w.sword && w.sword.slash;
+        if (sl && sl.hit.size > 0 && (sl !== sl0 || sl.hit.size > hit0)) return 'hit';
+      }
       const hs = hookSt();
       if (hs && hs.state === 'latched') latched = true;
       const touched = run().taken.size;
@@ -475,7 +560,7 @@ function* botMain(ctx) {
       // a one-decision nudge moves about accel*(k*STEP)^2/2 + friction tail: the reachable precision
       const k = ctx.k || 1, tol = Math.max(0.2, 0.06 * k * k);
       if (!(yield* walkTo(x0, tol, 0.3, 900))) return false;
-      for (let i = 0; i < 2; i++) yield; // settle one step like the capture
+      yield* waitSteps(2); // settle two steps like the capture
       return Math.abs(p.x + p.w / 2 - x0) <= tol + 0.3 && p.grounded;
     }
     // run / walk-off: run up from behind and start when the center crosses the start x
@@ -489,7 +574,7 @@ function* botMain(ctx) {
     if (k > 1 && tries > 0 && behindFree) back -= s * ((tries * 0.37 * k) % (k * 0.92));
     if (!(yield* walkTo(back, 1, 2, 600))) return false;
     drv.hold(s > 0 ? 'right' : 'left');
-    for (let i = 0; i < 120; i++) {
+    { const t0 = now(); while (now() - t0 < 120) {
       const d = s * (p.x + p.w / 2 - xs), k = ctx.k || 1;
       if (d >= 0) return true;
       // deciding once per frame (k steps): start on the frame boundary nearest the start x, not
@@ -498,7 +583,7 @@ function* botMain(ctx) {
       yield;
       if (run().fade || run().ui) return false;
       if (kind === 'run' && !p.grounded) return false;
-    }
+    } }
     return false;
   }
 
@@ -511,13 +596,13 @@ function* botMain(ctx) {
     const a = w.arsenal, H = run().hook;
     const need = new Set(), needHook = !!f && f.plan.some(([, x]) => x === 'hook');
     if (f) for (const [, x] of f.plan) { const m = /^(?:fire|hold):(\w+):/.exec(x); if (m) need.add(m[1]); }
-    for (let i = 0; i < max; i++) {
+    { const t0 = now(); while (now() - t0 < max) {
       const full = [...need].every(id => !(p.chargeMax[id] > 0) || p.charges[id] >= p.chargeMax[id]);
       const cds = [...need].every(id => !(a.cd && a.cd[id] > 1e-6));
       if (w.sword.cooldown <= 1e-6 && full && cds && p.airJumps >= MOVE.airJumps && !(needHook && H.owned && (H.spent || H.st.hook || H.cd > 0))) return true;
       if (run().fade || run().ui || !p.grounded) return false;
       yield;
-    }
+    } }
     return false;
   }
 
@@ -534,9 +619,20 @@ function* botMain(ctx) {
   function* move(goal) {
     const room = run().roomId, cell = cellOf(p, w.level);
     const pen = (e) => banned.get(`${room}|${cell}|${e.tid}|${e.traj}`) || 0;
+    const foeNear = (c, r) => {
+      const fx = c * T + T / 2, fy = r * T + T / 2;
+      let n = 0;
+      for (const e of w.enemies) if (!e.dead && e.hp > 0 && Math.hypot(e.x + e.w / 2 - fx, e.y + e.h / 2 - fy) < 64) n++;
+      return n;
+    };
     const cost = (e, k, c0, r0) => {
       let x = defaultCost(e, k, c0, r0);
       if (e.tid >= 0) x += 40 * (banned.get(`${room}|${c0},${r0}|${e.tid}|${e.traj}`) || 0);
+      // Keep off node cells near live foes (64 px, weight 12) in every decide mode: a frame's
+      // late input must not land inside an enemy (NEW-gameplay-1), and in step-decided runs the
+      // wider margin routes the bot away from a charging Piston / hanging eye / spike overflow
+      // instead of stepping into them with no health left (row 192).
+      if (e.ok === R.O_NODE) x += 12 * foeNear(e.c, e.r);
       return x;
     };
     void pen;
@@ -554,7 +650,7 @@ function* botMain(ctx) {
             const x = cracks.find(q => Math.abs(q.c - cell[0]) <= 1 && q.r >= cell[1] - 1 && q.r <= cell[1]);
             drv.aim((x.c + 0.5) * T - center(p).x, (x.r + 0.5) * T - center(p).y);
             drv.press('sword'); yield; drv.release('sword');
-            for (let i = 0; i < 30; i++) yield;
+            yield* waitSteps(30);
             tr.cracks++;
             yield* waitLand(240);
             return 'slash';
@@ -582,11 +678,11 @@ function* botMain(ctx) {
       const e = steps[j].edge;
       if (e.ok === R.O_EXIT) {
         drv.hold(e.c > cell[0] ? 'right' : 'left');
-        for (let i = 0; i < 240 && run().roomId === room; i++) yield;
+        { const t0 = now(); while (now() - t0 < 240 && run().roomId === room) yield; }
         drv.releaseAll();
         return 'exit';
       }
-      for (let i = 0; i < 30; i++) yield;
+      yield* waitSteps(30);
       return 'touch';
     }
     if (j >= steps.length) return 'walked';
@@ -607,7 +703,7 @@ function* botMain(ctx) {
       // starts from a free body on the wall)
       if (res === 'wall') {
         const side = s2.edge.a === NWR ? 'touchR' : 'touchL';
-        for (let q = 0; q < 30 && p.ability && p[side] && !p.grounded; q++) { drv.release('sword'); drv.release('fire'); yield; }
+        { const t0 = now(); while (now() - t0 < 30 && p.ability && p[side] && !p.grounded) { drv.release('sword'); drv.release('fire'); yield; } }
         if (!p[side] || p.grounded) break;
       }
       k++;
@@ -699,7 +795,7 @@ function* botMain(ctx) {
           const n = (detourNoplan.get(sub.text) || 0) + 1;
           detourNoplan.set(sub.text, n);
           if (n >= 2) badExits.set(sub.text, run().flags.size);
-          for (let i = 0; i < 30; i++) yield;
+          yield* waitSteps(30);
         } else detourNoplan.delete(sub.text);
         // RB-2: an exit whose moves stop making progress toward its door (the B5 shaft hook
         // moves kept landing back at their start cell) is as unusable as a no-plan exit:
@@ -736,8 +832,8 @@ function* botMain(ctx) {
         const it = run().prompt, ent = goalEnt(goal, w);
         const want = goal.kind === 'use' ? goal.what : goal.kind;
         if (it && it.kind === want && (goal.kind !== 'lever' || it.ent.flag === goal.flag)) {
-          drv.releaseAll(); drv.tap('interact'); yield; yield;
-          for (let i = 0; i < 200 && !ctx.goalDone() && !run().ui; i++) yield;
+          drv.releaseAll(); drv.tap('interact'); yield* waitSteps(2);
+          { const t0 = now(); while (now() - t0 < 200 && !ctx.goalDone() && !run().ui) yield; }
           yield* calm();
           continue;
         }
@@ -750,17 +846,17 @@ function* botMain(ctx) {
       }
       const res = yield* move(goal);
       moves++;
-      if (res === 'noplan') { noplan++; if (noplan > 3) { tr.result = `no plan in ${run().roomId} at ${cellOf(p, w.level)} for ${gs}`; return; } for (let i = 0; i < 30; i++) yield; } else noplan = 0;
+      if (res === 'noplan') { noplan++; if (noplan > 3) { tr.result = `no plan in ${run().roomId} at ${cellOf(p, w.level)} for ${gs}`; return; } yield* waitSteps(30); } else noplan = 0;
       // A death sends the bot back to its last rest: the walk back is not a failed attempt, so the
       // move budget starts again (at most 4 deaths per goal).
       if (run().deaths !== deathsSeen) { deathsSeen = run().deaths; moves = 0; }
-      if (run().deaths - deaths0 > 4) { tr.result = `died ${run().deaths - deaths0} times on ${gs}`; return; }
+      if (run().deaths - deaths0 > MAX_GOAL_DEATHS) { tr.result = `died ${run().deaths - deaths0} times on ${gs}`; return; }
       if (moves > ctx.maxMoves) { tr.result = `gave up on ${gs} in ${run().roomId} at ${cellOf(p, w.level)} after ${moves} moves`; return; }
       if (now() - t0 > ctx.maxGoalSteps) { tr.result = `timeout on ${gs}`; return; }
       void stuck;
     }
     const totalMoves = moves + detourMoves;
-    tr.goals.push({ goal: gs, steps: now() - t0, t: +(now() * STEP).toFixed(2), moves: totalMoves, room: run().roomId, hp: run().hp, ...(skipped ? { skipped: true } : {}) });
+    tr.goals.push({ goal: gs, steps: now() - t0, t: +(now() * STEP).toFixed(2), moves: totalMoves, room: run().roomId, hp: run().hp, deaths: run().deaths - deaths0, ...(skipped ? { skipped: true } : {}) });
     if (skipped) (tr.skipped = tr.skipped || []).push(gs);
     if (ctx.verbose) log(`  ${skipped ? '✗ skipped' : '✓'} ${gs} (${totalMoves} moves, ${((now() - t0) * STEP).toFixed(1)} s)`);
   }
@@ -890,8 +986,8 @@ async function runRouteSeeded(name, opts) {
   const trace = { route: typeof name === 'string' ? name : 'custom', text: spec.text, input: drv.kind, tier: opts.adv ? 'advanced' : 'comfortable', goals: [], moves: 0, hooks: 0, attacks: 0, cracks: 0, offLanding: 0, detours: [], result: null };
   // per-goal time budget: climbing B1 from its floor with pistol fights and the walk back
   // from A1 after each death legitimately takes over four minutes of game time; the moves
-  // cap (160, reset per death) and the 5-deaths-per-goal cap still bound a runaway goal
-  const ctx = { sim, drv, goals: spec.goals, log, adv: !!opts.adv, verbose: !!opts.verbose, trace, maxMoves: opts.maxMoves || 160, maxGoalSteps: opts.maxGoalSteps || 120 * 900 };
+  // cap (160, reset per death) and the 4-deaths-per-goal cap (the 5th death fails the goal) still bound a runaway goal
+  const ctx = { sim, drv, goals: spec.goals, log, adv: !!opts.adv, verbose: !!opts.verbose, trace, maxMoves: opts.maxMoves || 160, maxGoalSteps: opts.maxGoalSteps || 120 * 900, frameMode: !!(opts.frame && opts.decide === 'frame') };
   const gen = botMain(ctx);
   const maxSteps = opts.maxSteps || 120 * 60 * 30;
   const t0 = Date.now();
@@ -926,7 +1022,12 @@ async function runRouteSeeded(name, opts) {
       acc += Math.min(MAX_FRAME, opts.frame());
       trace.frames++;
       // the bot sees the last frame's length (like a player feels the frame rate), not this one's
-      if (decideFrame && acc >= STEP) { adv(); ctx.k = Math.max(1, Math.floor(acc / STEP + 1e-9)); }
+      if (decideFrame && acc >= STEP) {
+        const kNow = Math.max(1, Math.floor(acc / STEP + 1e-9));
+        ctx.maxFrameK = Math.max(ctx.maxFrameK || 1, kNow);
+        adv();
+        ctx.k = kNow;
+      }
       while (acc >= STEP) {
         if (!decideFrame) adv();
         if (done) break;

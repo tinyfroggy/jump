@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { mergeWork } from '../../editor/shared/merge.js';
 import * as L from '../../editor/art/art-logic.js';
 import { parseShareFile, validateShareData, stripPersonal } from '../../editor/shared/share.js';
+import { RECTS } from '../../js/works/world/layout.js';
 
 const art = c => ({ palette: { '.': null, a: c }, frames: [['aa', 'aa']], fps: 6 });
 const empty = () => ({ version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} });
@@ -21,16 +22,21 @@ const borderedMap = ch => {
 // --- E7-1: a door whose ends collapse onto one room in a merge is dropped, with a note -----
 test('E7-1: merging never creates a self-door', () => {
   const map30 = Array(17).fill('#'.repeat(30));
+  // Fictional ids no copy holds: RECTS carries a copy's own rooms, so a hard-coded A9/B9
+  // could be real rooms here whose rects would (correctly) fail the shared-wall check.
+  const freeIds = ['A', 'B', 'C'].flatMap(L => Array.from({ length: 91 }, (_, i) => `${L}${i + 9}`)).filter(id => !RECTS[id]);
+  const [mineId, theirsId] = freeIds;
+  assert.ok(mineId && theirsId, 'two free room ids exist for the fictional rooms');
   const mine = empty();
-  mine.rooms = { A9: { name: 'Mine', rects: [[20, 20, 1, 1]], map: map30 } };
+  mine.rooms = { [mineId]: { name: 'Mine', rects: [[20, 20, 1, 1]], map: map30 } };
   const theirs = { ...empty(),
-    rooms: { B9: { name: 'TheirsSamePlace', rects: [[20, 20, 1, 1]], map: map30 } },
-    doors: [['B9', 'A9', {}]] };
-  // Their file is valid on its own (the recipient's A9 is known, B9 sits on A9's place).
-  assert.deepEqual(validateShareData(theirs, { shippedRooms: ['A1', 'A2', 'A3'], knownRooms: ['A1', 'A2', 'A3', 'A9'] }), []);
+    rooms: { [theirsId]: { name: 'TheirsSamePlace', rects: [[20, 20, 1, 1]], map: map30 } },
+    doors: [[theirsId, mineId, {}]] };
+  // Their file is valid on its own (the recipient's room is known, theirs sits on its place).
+  assert.deepEqual(validateShareData(theirs, { shippedRooms: ['A1', 'A2', 'A3'], knownRooms: ['A1', 'A2', 'A3', mineId] }), []);
   const m = mergeWork(mine, theirs, { shipped: ['A1', 'A2', 'A3'] });
   assert.ok(!m.data.doors.some(([a, b]) => a === b), `no self-door in merged data: ${JSON.stringify(m.data.doors)}`);
-  assert.deepEqual(validateShareData(m.data, { shippedRooms: ['A1', 'A2', 'A3'], knownRooms: ['A1', 'A2', 'A3', 'A9'] })
+  assert.deepEqual(validateShareData(m.data, { shippedRooms: ['A1', 'A2', 'A3'], knownRooms: ['A1', 'A2', 'A3', mineId] })
     .filter(e => /door/i.test(e)), [], 'merged data passes the door checks');
   assert.match(m.notes.join('\n'), /door/i, 'the dropped door is named in the notes');
 });

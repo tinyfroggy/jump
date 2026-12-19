@@ -6,23 +6,39 @@
 //   node tools/works/author-works.mjs A3 B5      also print those rooms with row/column numbers
 //   node tools/works/author-works.mjs --check    validate only (the editors' Validate button)
 import { writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { R, CW, CH } from './world.mjs';
-import { RECTS, roomBox } from '../../js/works/world/layout.js';
+import { RECTS, SOLID_TILE_SET } from '../../js/works/world/layout.js';
+import { carveDoor } from '../../js/works/world/door-carve.js';
 import './rooms-a.mjs';
 import './rooms-b.mjs';
 import './rooms-c.mjs';
 import { ADDED } from './foes-added.mjs';
 import { stampVessels } from './secrets.mjs';
-import { worldOf, MAIN_WORLD } from '../../js/works/custom/custom.js';
-import { buildCustomRooms, customDoors, applyOverrides, checkArt, checkAirBodies, checkGroundBodies } from './custom-apply.mjs';
+import { CUSTOM, worldOf, MAIN_WORLD, customRoomIds } from '../../js/works/custom/custom.js';
+import { editorCarves, uncarve, differingRooms } from './shipped-maps.mjs';
+import { buildCustomRooms, customDoors, applyOverrides, checkArt, checkAirBodies, checkGroundBodies, checkFoeSpots, checkSigns, checkDoorLandings, checkHearts, checkClosers } from './custom-apply.mjs';
 
 const CHECK = process.argv.includes('--check'); // validate only: do not write the module
+// --strict promotes quality warnings (unsealed gates, boxed foes, over-cap health,
+// deep-door pockets, trap pockets and unfair arrivals…) to errors: used by `npm run check`'s author step and the merge
+// tool's validation copy. Everywhere else (editor saves, live checks, server-start
+// work reload) warnings print and the build proceeds — a design-quality rule must
+// never refuse a save or make editors open on shipped data instead of the person's
+// work (LEAD-2). Hard rules (the game cannot be built or played correctly without
+// them) stay errors in every mode.
+const STRICT = process.argv.includes('--strict');
+// Time budget for the playability simulation child (below, --check/--strict only): under the
+// dev server's 150 s builder cap, so a stopped builder never leaves it running (V7-persistence-5).
+const SHARE_CHECK_TIMEOUT_MS = 120000;
 // Unknown flags are a usage error before anything is built or written — a
 // typo beside --check used to run the check (or, without it, write the maps)
 // and exit 0 (D6-3). Positional room names are validated below.
 for (const a of process.argv.slice(2)) {
-  if (a === '--check' || !a.startsWith('-')) continue;
-  console.error(`author-works: unknown option "${a}" (usage: author-works [--check] [room ...])`);
+  if (a === '--check' || a === '--strict' || !a.startsWith('-')) continue;
+  console.error(`author-works: unknown option "${a}" (usage: author-works [--check] [--strict] [room ...])`);
   process.exit(2);
 }
 
@@ -55,7 +71,8 @@ export const DOOR_OPTS = globalThis.__WORKS_DOOR_OPTS || (globalThis.__WORKS_DOO
 // The room editor's new rooms and their doors (js/works/custom/custom.js).
 const customErrors = [];
 buildCustomRooms(R, customErrors);
-DOOR_SPECS.push(...customDoors(R, customErrors));
+const editorDoorSpecs = customDoors(R, customErrors); // the editor's doors: both ends gained/changed a door
+DOOR_SPECS.push(...editorDoorSpecs);
 if (customErrors.length) { console.error(customErrors.join('\n')); console.error(`${customErrors.length} errors`); process.exit(1); }
 
 function sharedWall(a, b, orient) {
@@ -111,8 +128,15 @@ if (doorErrors.length) { console.error(doorErrors.join('\n')); console.error(`${
 const missing = Object.keys(RECTS).filter(id => !R[id]);
 if (missing.length) { console.error(`rooms not authored: ${missing.join(' ')}`); process.exit(1); }
 const TABLE = {};
-const ROCKY = new Set(['#', '%', 'X', 'A', 'G']);
+// The shipped rooms before any door, for SHIPPED_MAPS (shipped-maps.mjs).
+const shippedIds = Object.keys(R).filter(id => !customRoomIds().includes(id));
+const linesOf = id => R[id].lines();
+const beforeDoors = Object.fromEntries(shippedIds.map(id => [id, linesOf(id)]));
+// The one shared solid-tile list (js/works/world/layout.js), for what is rock behind a door.
+// What a deep door tunnels through (all of it but G and H) is js/works/world/door-carve.js.
+const ROCKY = SOLID_TILE_SET;
 const errors = [];
+const warnings = [];
 function wallOf(id, side, line) {
   const bx = R[id].box;
   if (side === 'R') return line - bx.ox - 1;
@@ -125,18 +149,21 @@ for (const d of doors) {
     const g = R[id], bx = g.box, wall = wallOf(id, side, d.line);
     const vert = side === 'L' || side === 'R';
     const a = d.from - (vert ? bx.oy : bx.ox), b = d.to - (vert ? bx.oy : bx.ox);
-    for (let k = a; k <= b; k++) {
-      const c = vert ? wall : k, r = vert ? k : wall;
-      g.set(c, r, d.shutter ? 'H' : '.');
-      const dc = side === 'L' ? 1 : side === 'R' ? -1 : 0, dr = side === 'T' ? 1 : side === 'B' ? -1 : 0;
-      const ic = c + dc, ir = r + dr;
-      // An editor door (deep) tunnels in up to 6 tiles until it meets air; a shipped one must not need to.
-      if (d.deep) for (let s = 1; s <= 6 && ROCKY.has(g.at(c + dc * s, r + dr * s)); s++) g.set(c + dc * s, r + dr * s, '.');
-      if (ROCKY.has(g.at(ic, ir))) errors.push(`${id}: rock behind door ${side}->${other} at ${ic},${ir}`);
-    }
-    (TABLE[id] || (TABLE[id] = [])).push({ to: other, side, wall, a, b, shutter: d.shutter });
+    // An editor door (deep) tunnels in up to 6 tiles until it meets air; a shipped one must
+    // not need to. Rock thicker than the tunnel leaves a dead-end pocket behind the opening
+    // (RDA-5): a warning, which --strict makes an error. Older work holds such walls, so it
+    // must still build (V5-persistence-2). The bottom lane of a side door is the walking
+    // surface (checkDoor exempts it too): the floor row under the whole room is not tunnel
+    // rock, or no floor-level door — not even the default placement — could ever pass.
+    const rowsInfo = carveDoor(g, { side, wall, a, b, shutter: d.shutter, deep: d.deep });
+    // Reinforced rock and shutters break or open in the game, so they only warn (LEAD-2).
+    if (!d.deep) for (const { ic, ir } of rowsInfo) if (ROCKY.has(g.at(ic, ir))) ('YH'.includes(g.at(ic, ir)) ? warnings : errors).push(`${id}: rock behind door ${side}->${other} at ${ic},${ir}`);
+    if (d.deep) for (const x of rowsInfo) if (x.depth > 6 && !x.floor && !(vert && x.k === b))
+      warnings.push(`${id}: rock behind door ${side}->${other} at ${x.ic},${x.ir} is ${x.depth} tiles thick; a door tunnels through at most 6`);
+    (TABLE[id] || (TABLE[id] = [])).push({ to: other, side, wall, a, b, shutter: d.shutter, deep: d.deep });
   }
 }
+const carves = editorCarves(beforeDoors, linesOf, TABLE);
 // The density pass's extra foes (tools/works/foes-plan.mjs): each must land on open air.
 for (const [id, list] of Object.entries(ADDED)) for (const [c, r, ch] of list) {
   if (!R[id] || R[id].at(c, r) !== '.') errors.push(`${id}: added foe ${ch} at ${c},${r} is not on air`);
@@ -159,7 +186,7 @@ const AUTHORED = {
   A7: [[27, 29, 'd']], // the Bell Hound on the row-30 ledge (cols 19-29, row 30 solid stone), guarding the east descent, open air above it
   B2: [[55, 11, 'b']], // the Marrow Cantor on the west end of the plank run at row 12 (cols 54-72), open air above it
   B3: [[28, 9, 's']], // the Spindle Weaver in the open left cavern over the machine-gun shelf (cols 27-29 x rows 8-10 are open air)
-  B4: [[22, 11, 'L']], // the Spine Lantern in the upper ribcage shaft (cols 12-34 x rows 9-14 open air, clear of the Rest bench)
+  B4: [[25, 11, 'L']], // the Spine Lantern in the upper ribcage shaft (cols 12-34 x rows 9-14 open air, clear of the Rest bench and the top-door diagonal)
   B7: [[33, 15, 'y']], // the Ossuary Mimic on the rock floor at y 256 (row 16, cols 27-34), east of the door gap at cols 23-26, clear of the spikes at col 36
   B8: [[24, 15, 'x']], // the Censer Warden on the rock floor at y 256 (row 16, cols 17-31), open air up to the plank at row 12
   C2: [[11, 7, 'M']], // the Ink Nautilus in the vaulted horn chamber's west air (cols 10-12 x rows 6-8 are open air)
@@ -171,13 +198,77 @@ for (const [id, list] of Object.entries(AUTHORED)) for (const [c, r, ch] of list
 }
 // Secrets: the Vessels' pockets and cracked closets (tools/works/secrets.mjs).
 stampVessels(R, errors);
+const shippedRows = Object.fromEntries(shippedIds.map(id => [id, uncarve(linesOf(id), carves[id])]));
 // Shipped rooms repainted in the room editor replace the generated grid (doors carved again).
-applyOverrides(R, TABLE, errors);
-checkArt(R, errors);
+applyOverrides(R, TABLE, errors, warnings);
+checkArt(R, errors, warnings);
 // Aerial foes with big bodies (the Veil Saint) must have their whole body in open air.
 checkAirBodies(R, errors);
 // Grounded foes with big bodies (the Bell Hound) need open air above their floor and a floor to stand on.
 checkGroundBodies(R, errors);
+// Grounded foes in rooms of your own must not be boxed into solid rock (painted into a floor row).
+checkFoeSpots(R, errors, warnings, TABLE);
+// Signs with no words in rooms of your own (the game leaves them out; V6-beginner-4).
+checkSigns(R, errors, warnings);
+// Side doors with no landing just inside (the hero falls past and cannot walk back
+// through; V7BEGIN-1 — the editor's checklist warns the same way).
+checkDoorLandings(R, TABLE, errors, warnings);
+checkHearts(R, TABLE, warnings);
+checkClosers(R, TABLE, warnings);
+// Playability (V5-coverage-3): a trap pocket with no way back, or an arrival hurt
+// standing still — the rules reach.test/entry-fairness.test refuse in `npm run
+// check`, judged here with the same code (tools/works/share-rules.mjs) on the
+// built editor rooms AND on every room that gained or changed a door — both ends
+// of an editor door, including a shipped room that merely gained a door to a new
+// editor room, whose new arrival the check judges from the shipped side too
+// (V7-persistence-1). Only under --check/--strict: the headless capture costs
+// seconds, and a plain save (which maps these warnings into the editors via the
+// live --check) must stay fast and never refused (LEAD-2). --strict promotes
+// them, so merge and the server's share check refuse exactly what check refuses.
+// Run as a child process: the simulation imports js/works/rooms.js (and with it
+// room-maps.js, the file this builder writes), which must never enter the
+// builder's own import graph, or a broken maps file could not be rebuilt here.
+// Skipped when the build already has errors: the refusal is already decided.
+if (CHECK || STRICT) {
+  const overrides = CUSTOM.overrides && typeof CUSTOM.overrides === 'object' && !Array.isArray(CUSTOM.overrides) ? CUSTOM.overrides : {};
+  const editorIds = [...customRoomIds(), ...Object.keys(overrides).filter(id => R[id] && !customRoomIds().includes(id))];
+  // Both ends of every editor door gained or changed a door: judge the shipped side of a
+  // new door into a shipped room too, or Share passes an arrival `npm run check` refuses
+  // (V7-persistence-1). TABLE holds both sides of every door, so an editor room's doors
+  // name their shipped neighbours as well.
+  const judged = new Set(editorIds);
+  for (const [a, b] of editorDoorSpecs) { judged.add(a); judged.add(b); }
+  for (const id of editorIds) for (const d of TABLE[id] || []) judged.add(d.to);
+  if (judged.size && !errors.length) {
+    const runner = join(dirname(fileURLToPath(import.meta.url)), 'share-rules-run.mjs');
+    const rooms = [...judged].filter(id => R[id]).map(id => ({ id, lines: R[id].lines(), doors: TABLE[id] || [] }));
+    try {
+      // The child's cap sits BELOW the dev server's 150 s builder cap (tools/serve.mjs):
+      // when the server stops this builder, the simulation child must already be gone or
+      // on its way out with it, never running on alone (V7-persistence-5). The runner
+      // also watches for this builder vanishing and stops itself (share-rules-run.mjs);
+      // it is handed this pid as argv[2] at spawn, so a builder stopped while the child
+      // is still loading modules cannot strand it watching the reaper's pid (V8-PER-3).
+      const out = execFileSync(process.execPath, ['--no-warnings', runner, String(process.pid)], { input: JSON.stringify({ rooms }), encoding: 'utf8', timeout: SHARE_CHECK_TIMEOUT_MS, maxBuffer: 32 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
+      // One fault, once (V8-RM-3): checkDoorLandings already reported a buried, dropped
+      // or hazard-landing door by name above; the playability child's "no spot/arrival" line
+      // for that same door (room + neighbour) is the same fault, so it is not repeated.
+      // (The child already dedupes its own reach/fairness pair; this covers the third
+      // report, and the shipped side of a new door keeps its single line.)
+      const doorFaults = new Set();
+      for (const w of warnings) { const m = /^(.+?): the door to (\S+) \((?:L|R)\) (?:is covered by the floor|opens over a drop|lands on (?:slag|spikes))/.exec(w); if (m) doorFaults.add(`${m[1]}|${m[2]}`); }
+      for (const w of JSON.parse(out)) {
+        const m = /^(.+?): no (?:spot to arrive on|arrival spot) from the door from (\S+)/.exec(w);
+        if (m && doorFaults.has(`${m[1]}|${m[2]}`)) continue;
+        warnings.push(w);
+      }
+    } catch (e) {
+      const detail = String((e && e.stderr) || (e && e.message) || e).split('\n').map(l => l.trim()).find(l => l && !l.startsWith('(node:') && !/Reparsing|eliminate|trace-warnings|MODULE_TYPELESS/.test(l));
+      const clean = (detail || 'could not run').replace(/file:\/\/[^\s)]+/g, '').replace(/ZSR[\w-]*/g, 'the room beyond the door').replace(/\s{2,}/g, ' ').trim().slice(0, 200);
+      warnings.push(`the trap and unfair-arrival check could not run here (${clean}) — the Room editor checklist still warns about pockets`);
+    }
+  }
+}
 // Every non-rock tile on a cell rectangle's outer ring (not shared with another of the room's own
 // cells) must be part of a door: no accidental openings into rock or another room. Hazards seal the
 // edge like rock: slag and spikes fail the player on touch (back to the last foothold), and beyond
@@ -212,6 +303,11 @@ for (const [id, g] of Object.entries(R)) {
     if (!inside && L[r][c] !== '#') { errors.push(`${id}: non-rock outside its cells at ${c},${r}`); r = g.h; break; }
   }
 }
+// Quality warnings always print (stdout `warning:` lines — the dev server parses
+// them into the save/boot/live-check warnings the editors show); under --strict
+// they become errors instead (npm run check's author step, the merge tool).
+if (!STRICT) for (const w of warnings) console.log(`warning: ${w}`);
+if (STRICT) errors.push(...warnings);
 if (errors.length) { console.error(errors.slice(0, 60).join('\n')); console.error(`${errors.length} errors`); process.exit(1); }
 const DOORS = doors.map(d => [d.a, d.b]);
 
@@ -225,9 +321,11 @@ out.push('};');
 out.push(`export const DOORS = ${JSON.stringify(DOORS)};`);
 out.push(`export const DOOR_TABLE = ${JSON.stringify(TABLE)};`);
 out.push(`export const DOOR_GEOM = ${JSON.stringify(doors.map(d => ({ a: d.a, b: d.b, orient: d.orient, line: d.line, from: d.from, to: d.to, shutter: d.shutter })))};`, '');
+const untouched = differingRooms(shippedRows, linesOf);
+if (Object.keys(untouched).length) out.splice(out.length - 1, 0, `export const SHIPPED_MAPS = ${JSON.stringify(untouched)};`);
 // A positional that is not a room was silently skipped after writing (D6-3): name it first.
 for (const id of process.argv.slice(2)) {
-  if (id === '--check') continue;
+  if (id === '--check' || id === '--strict') continue;
   if (!R[id]) { console.error(`author-works: unknown room "${id}" (usage: author-works [--check] [room ...])`); process.exit(2); }
 }
 if (CHECK) { console.log(`check ok: ${Object.keys(R).length} rooms, ${DOORS.length} doors`); process.exit(0); }

@@ -16,6 +16,7 @@ import { ROOMS } from '../../../js/works/rooms.js';
 import { RECTS } from '../../../js/works/world/layout.js';
 import { TILE } from '../../support/harness.mjs';
 import { createEnemy } from '../../../js/entities/enemy.js';
+import { hurtBoxes } from '../../../js/entities/hitboxes.js';
 import { fireHostile } from '../../../js/entities/hostile.js';
 
 {
@@ -54,10 +55,18 @@ function gunSetup() {
 // Step until the step on which the bullet reaches the target, run prep() just before that
 // step (the weapons phase then lands the killing blow), and take the step.
 function stepToHitStep(s, target, prep) {
+  // The bullet moves 6 px per step and hits the target's visible hurtbox at the left edge of the
+  // rects it actually crosses (the fitted shapes hug the silhouette, so the leftmost rect may be
+  // on another limb row), so prep() runs just before that crossing.
+  const bullet0 = s.world.arsenal.states.pistol.bullets?.[0];
+  assert.ok(bullet0, 'the pistol bullet is in flight');
+  const lane = hurtBoxes(target, s.world).filter(b => bullet0.y >= b.y && bullet0.y <= b.y + b.h);
+  assert.ok(lane.length > 0, 'the bullet lane crosses the target hurtbox');
+  const left = Math.min(...lane.map(b => b.x));
   for (let i = 0; i < 60; i++) {
     const b = s.world.arsenal.states.pistol.bullets?.[0];
     assert.ok(b, 'the pistol bullet is in flight');
-    if (b.x >= target.x - 6) { prep(); s.step(1); return; }
+    if (b.x >= left - 6) { prep(); s.step(1); return; }
     s.step(1);
     assert.ok(!s.run.fade, 'the player is still alive while the bullet flies');
     assert.ok(!s.run.flags.has('boss:zq'), 'the boss has not fallen yet');

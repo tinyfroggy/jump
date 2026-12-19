@@ -23,8 +23,10 @@ import { center, norm, rand } from '../../core/math.js';
 import { ART } from '../../core/art.js';
 import { play } from '../../core/audio.js';
 import { registerEnemyKind } from '../../entities/enemy.js';
+import { playerOverlapsBox } from '../../entities/hitboxes.js';
 import { fireHostile } from '../../entities/hostile.js';
 import { registerBoss } from './registry.js';
+import { milk } from '../../core/palette.js';
 import { ENV_OPTS } from '../../env/env.js';
 import {
   arenaOf, wellInside, addPart, place, overlaps, burst, clang, clearEnemyShots, banner, drawBossBar,
@@ -261,7 +263,7 @@ function updateEcho(world, st, dt) {
   // the crash: the echo walks into the quill legs
   const L = legsBox(st);
   if (overlaps({ x: e.x, y: e.y, w: p.w, h: p.h }, L.x, L.y, L.w, L.h, 0)) { crash(world, st); return; }
-  if (overlaps(p, e.x + 1, e.y + 1, p.w - 2, p.h - 2, 0) && world.damagePlayer) world.damagePlayer(1, e.x + p.w / 2, e.y + p.h / 2, 'sc_echo');
+  if (playerOverlapsBox(p, world, e.x + 1, e.y + 1, p.w - 2, p.h - 2, 0) && world.damagePlayer) world.damagePlayer(1, e.x + p.w / 2, e.y + p.h / 2, 'sc_echo');
   if (done) e.fade = SC.echo.fade;
 }
 
@@ -348,18 +350,9 @@ function syncParts(st) {
   place(st.head, h.x, h.y);
 }
 
-// The art state for a frame: { pose, i } with pose one of the actor art's states.
-export function poseOf(st, t) {
-  const i = Math.floor(t * 8) & 7;
-  switch (st.state) {
-    case 'walk': return { pose: 'walk', i };
-    case 'write_tele': case 'write': return { pose: 'write', i };
-    case 'cast': case 'blot_tele': case 'blot': return { pose: 'cast', i: Math.floor(st.t * 10) & 7 };
-    case 'replay': return { pose: st.blotT !== undefined ? 'cast' : 'read', i };
-    case 'reel': case 'dying': case 'dead': return { pose: 'hurt', i: st.state === 'dead' ? 0 : i };
-    default: return { pose: 'read', i };
-  }
-}
+// The art state for a frame: { pose, i } with pose one of the actor art's states. Every pose runs
+// from its state-local clock (st.t), so telegraphs and attacks start on frame 0 (ANIM-1).
+export { scrivenerPoseOf as poseOf } from '../art/actors/boss-pose.js';
 
 // --- drawing (world space) ----------------------------------------------------------------------
 // Telegraphs and the recorded trail under the body ('under'); the echo over it ('over').
@@ -385,7 +378,7 @@ export function renderFx(g, world, st, layer, drawEcho) {
     if (st.state === 'write_tele' || st.state === 'write') {
       // the nib glows while it writes
       const q = quillTip(st);
-      g.fillStyle = blink(8) ? '#836396' : '#fffbd5';
+      g.fillStyle = blink(8) ? '#836396' : milk;
       g.fillRect(Math.round(q.x - 1), Math.round(q.y - 1), 3, 3);
     }
     if (st.state === 'blot_tele' || st.blotT !== undefined) {
@@ -425,7 +418,7 @@ function render(g, world, st) {
   const b = st.body, h = st.head, L = legsBox(st);
   g.fillStyle = '#4b6172';
   for (const dx of [4, 30, 66, 92]) g.fillRect(Math.round(L.x + dx), Math.round(L.y + 10), 2, L.h - 10);
-  g.fillStyle = st.flash > 0 ? '#fffbd5' : '#621b34';
+  g.fillStyle = st.flash > 0 && !ENV_OPTS.reduceFlashes ? milk : '#621b34';
   g.fillRect(Math.round(b.x), Math.round(b.y), b.w, b.h);
   g.fillStyle = '#4f7d8c';
   g.fillRect(Math.round(h.x), Math.round(h.y), h.w, h.h);

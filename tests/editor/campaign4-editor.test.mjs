@@ -36,14 +36,17 @@ test('E4-1: the Art editor foe dialog keeps a boss fight plan while the foe stay
   assert.equal(out.name, 'MyBoss Renamed');
   assert.equal(out.speed, 1.5, 'speed carried forward as before');
   const plain = L.buildArtFoe(bossFoe, { ...fields, boss: false });
-  assert.equal('fight' in plain, false, 'unticking Boss drops the fight plan (it is only for bosses)');
+  // ENT-2 (supersedes E4-2's drop): unticking Boss keeps the fight plan dormant — the runtime
+  // ignores it until the kind is boss again, and only an explicit remove deletes it.
+  assert.deepEqual(plain.fight, bossFoe.fight, 'unticking Boss keeps the fight plan dormant, never destroys it');
   assert.equal('boss' in plain, false);
   assert.match(srcOf('editor/art/art.js'), /buildArtFoe/, 'art.js builds the foe through the helper');
 });
 
-test('E4-2: unticking Boss in the Enemy editor drops the fight plan', () => {
+test('E4-2/ENT-2: unticking Boss in the Enemy editor keeps the fight plan dormant (was: drops it)', () => {
   const unticked = foeToSave(bossFoe, { ...normalizeFoe(bossFoe), boss: false });
-  assert.equal('fight' in unticked, false, 'no orphaned fight plan on a plain enemy');
+  assert.deepEqual(unticked.fight, bossFoe.fight, 'the plan survives dormant on a plain enemy — re-ticking Boss wakes it');
+  assert.equal('boss' in unticked, false);
   assert.equal('boss' in unticked, false);
   const kept = foeToSave(bossFoe, normalizeFoe(bossFoe));
   assert.deepEqual(kept.fight, bossFoe.fight, 'still a boss: fight plan kept');
@@ -110,7 +113,8 @@ test('E4-4: share validation refuses what the author gate rejects (foes, blocks,
   bad('foe speed 99', d => { d.foes[1].speed = 99; });
   bad('foe damage 9', d => { d.foes[1].damage = 9; });
   bad('foe damage fractional', d => { d.foes[1].damage = 1.5; });
-  bad('fight on non-boss', d => { d.foes[1].fight = { phases: [{ from: 1, moves: [{ move: 'hunt' }] }] }; });
+  // ENT-2: a dormant fight plan on a non-boss is valid data (kept, unused) — but a broken one is still refused.
+  bad('dormant fight with unknown move', d => { d.foes[1].fight = { phases: [{ from: 1, moves: [{ move: 'nope' }] }] }; });
   bad('boss fight unknown move', d => { d.foes[1].boss = true; d.foes[1].fight = { phases: [{ from: 1, moves: [{ move: 'nope' }] }] }; });
   bad('boss fight bad phases', d => { d.foes[1].boss = true; d.foes[1].fight = { phases: [] }; });
   bad('block base Z', d => { d.blocks.blk.base = 'Z'; });
@@ -119,6 +123,9 @@ test('E4-4: share validation refuses what the author gate rejects (foes, blocks,
   bad('sprite durations bad entry', d => { d.sprites.tree.durations = [5, 'x']; });
   bad('sprite durations too short a time', d => { d.sprites.tree.durations = [5]; });
   bad('reskin target malformed', d => { d.reskins = { 'Bad Target!': 'tree' }; });
+  const dormant = validShare();
+  dormant.foes[1].fight = { phases: [{ from: 1, moves: [{ move: 'hunt' }] }] };
+  assert.deepEqual(validateShareData(dormant, SHARE_OPTS), [], 'a dormant fight plan on a plain enemy passes (ENT-2)');
   // Intrinsic catalogue checks also hold with no caller context at all (the old Home path).
   const d = validShare(); d.foes[1].base = 'flyer';
   assert.ok(validateShareData(d).length, 'foe base refused even without options');
@@ -227,8 +234,11 @@ test('E4-6: art import leaves out author-invalid foes, blocks, reskins and drawi
   r = L.importArtSections(cur(), { sprites: { bad: { ...pine, tags: { idle: [0, 9] }, durations: [5, 'x'] } }, foes: {}, blocks: {}, reskins: {} });
   assert.equal(r.sprites.bad, undefined, 'drawing with bad tags/durations left out');
   assert.match(r.notes.join('\n'), /bad/);
-  r = L.importArtSections(cur(), { sprites: { pine }, foes: { 1: { name: 'FakeBoss', base: 'crawler', hp: 3, sprite: 'pine', fight: { phases: [{ from: 1, moves: [{ move: 'hunt' }] }] } } }, blocks: {}, reskins: {} });
-  assert.equal(r.foes[1], undefined, 'fight plan on a non-boss left out');
+  r = L.importArtSections(cur(), { sprites: { pine }, foes: { 1: { name: 'ExBoss', base: 'crawler', hp: 3, sprite: 'pine', fight: { phases: [{ from: 1, moves: [{ move: 'hunt' }] }] } } }, blocks: {}, reskins: {} });
+  assert.ok(r.foes[1], 'a dormant fight plan on a non-boss imports (ENT-2)');
+  assert.deepEqual(r.foes[1].fight.phases[0].moves, [{ move: 'hunt' }], 'and its plan survives intact');
+  r = L.importArtSections(cur(), { sprites: { pine }, foes: { 1: { name: 'BadPlan', base: 'crawler', hp: 3, sprite: 'pine', fight: { phases: [{ from: 1, moves: [{ move: 'nope' }] }] } } }, blocks: {}, reskins: {} });
+  assert.equal(r.foes[1], undefined, 'a broken dormant fight plan is left out');
   r = L.importArtSections(cur(), { sprites: { pine }, foes: { 1: { name: 'NoPic', base: 'crawler', hp: 3, sprite: '' } }, blocks: {}, reskins: {} });
   assert.ok(r.foes[1], 'foe with sprite "" (keep base art) is imported');
   assert.equal('sprite' in r.foes[1], false, 'empty sprite becomes no sprite key');
@@ -287,8 +297,9 @@ test('E4-9: renaming a drawing updates blocks under other names and scenery tile
   L.followRenamesInScenery(sc, { tree: 'oak' });
   assert.equal(sc.A9.items[0].art, 'oak');
   assert.equal(sc.A9.tiles['1,1'], 'oak', 'save-time scenery following covers tiles, not just items');
-  assert.match(srcOf('editor/art/art.js'), /applyDrawingRename/, 'art.js rename uses the helper');
-  assert.match(srcOf('editor/art/art.js'), /followRenamesInScenery/, 'art.js save uses the scenery following helper');
+  assert.match(srcOf('editor/art/art.js'), /renameEditorDrawing/, 'art.js rename uses the helper');
+  assert.match(srcOf('editor/art/art-logic.js'), /export function renameEditorDrawing[\s\S]{0,400}applyDrawingRename/, 'the rename helper applies the drawing rename');
+  assert.match(srcOf('editor/art/art-logic.js'), /followRenamesInScenery\(next, renamed, tileRenamed\)/, 'save-time scenery following uses the helper');
 });
 
 test('E4-10: blocks using a drawing as their art are named before deletion', () => {

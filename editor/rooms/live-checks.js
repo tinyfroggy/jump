@@ -108,20 +108,41 @@ export function createLiveChecks(opts = {}) {
   let timer = 0, retryForce = false, pendingForce = false;
 
   const settledStatus = () => problems.length ? 'problems' : 'clean';
+  // V7BEGIN-5: a big room's check really can take many seconds (the game
+  // simulates the room server-side). Say so up front, and if the wait runs
+  // long the chip says it is still working — never leave a "Checking…" that
+  // could be a hang.
+  let slowChecking = false, slowTimer = 0;
   const renderChip = () => {
     const table = {
       idle: ['Checks not run yet', 'is-wait', 'The room is checked about a second after each edit.'],
-      pending: ['Checking soon…', 'is-wait', 'Waiting for a quiet moment, then checking.'],
-      checking: ['Checking…', 'is-wait', 'Checking the room with the game\'s own rules.'],
+      pending: ['Checking soon…', 'is-wait', 'Waiting for a quiet moment, then checking the room with the game\'s own rules. On a big room the check can take a while.'],
+      checking: slowChecking
+        ? ['Still checking…', 'is-wait', 'Still checking the room with the game\'s own rules — a big room can take a while. Please wait; it has not hung.']
+        : ['Checking…', 'is-wait', 'Checking the room with the game\'s own rules. On a big room this can take a while — please wait.'],
       clean: [problemSummary(0), 'is-ok', 'The last check found no problems. Click to see details.'],
       problems: [problemSummary(problems.length), 'is-bad', 'Click to list the problems.'],
       offline: ['Checks need the server', 'is-off', 'Start the dev server (node tools/serve.mjs), then edit or click Check now.'],
     };
+    // Only warnings (saving works; sharing waits for them): say so, not "problems" in red.
+    if (status === 'problems' && problems.every(p => p.warning)) table.problems = [`⚠ ${problems.length} warning${problems.length === 1 ? '' : 's'}`, 'is-wait', 'It saves as it is. Fix these before you share. Click to list them.'];
     const [text, cls, title] = table[status];
     chip.textContent = text;
     chip.className = `live-chip ${cls}`;
     chip.title = title;
   };
+  const armSlowChecking = () => {
+    slowChecking = false;
+    clearTimeout(slowTimer);
+    slowTimer = setTimeout(() => {
+      if (status !== 'checking') return;
+      slowChecking = true;
+      renderChip();
+      if (panelOpen) renderPanel();
+    }, 8000);
+    if (slowTimer && typeof slowTimer.unref === 'function') slowTimer.unref();
+  };
+  const disarmSlowChecking = () => { slowChecking = false; clearTimeout(slowTimer); };
   const renderBanner = () => {
     const list2 = bannerProblems(problems, getRoomId());
     if (!list2.length) { banner.hidden = true; return; }
@@ -134,18 +155,21 @@ export function createLiveChecks(opts = {}) {
     if (opts.onProblemClick) opts.onProblemClick(p);
   };
   const renderPanel = () => {
-    panelTitle.textContent = problems.length ? `Problems (${problems.length})` : 'Problems';
+    const word = problems.length && problems.every(p => p.warning) ? 'Warnings' : 'Problems';
+    panelTitle.textContent = problems.length ? `${word} (${problems.length})` : word;
     list.replaceChildren();
     if (status === 'offline') list.append(el('div', 'live-note', 'Checks need the dev server: start it with node tools/serve.mjs, then click Check now.'));
     else if (status === 'clean') list.append(el('div', 'live-note live-ok', '✓ No problems. Everything passes the game\'s checks.'));
     else if (!problems.length && status === 'idle') list.append(el('div', 'live-note', 'No check has run yet. Edit the room, or click Check now.'));
-    else if (!problems.length) list.append(el('div', 'live-note', 'Checking…'));
+    else if (!problems.length) list.append(el('div', 'live-note', status === 'checking' && slowChecking
+      ? 'Still checking the room with the game\'s own rules… a big room can take a while. Please wait — it has not hung.'
+      : 'Checking the room with the game\'s own rules… on a big room this can take a while. Please wait.'));
     for (const p of problems) {
       const btn = el('button', 'live-line');
       btn.type = 'button';
       btn.title = p.raw;
       btn.append(el('span', 'live-friendly', friendlyMessage(p)));
-      const meta = [p.room ? `Room ${p.room}` : 'Whole game', ...(p.col != null ? [`tile ${p.col},${p.row}`] : [])].join(' · ');
+      const meta = [p.room ? `Room ${p.room}` : 'Whole game', ...(p.col != null ? [`tile ${p.col},${p.row}`] : []), ...(p.picture ? [`picture ${p.picture.index + 1}`] : [])].join(' · ');
       btn.append(el('span', 'live-meta', meta));
       btn.append(el('span', 'live-raw', p.raw));
       btn.addEventListener('click', () => jump(p));
@@ -174,11 +198,20 @@ export function createLiveChecks(opts = {}) {
   // Apply one finished check result: a server failure keeps the last problems
   // (nothing was learned), anything else replaces them.
   function applyParsed(result, fp) {
+    disarmSlowChecking();
     if (result && !result.ok && isServerProblem(result.errors)) { status = 'offline'; renderAll(); return false; }
-    problems = parseProblems(result && result.errors);
+    // Quality warnings (unsealed gates, boxed foes…) ride along beside errors: they
+    // never refuse the save, but they show here like problems so they are not missed.
+    const warns = parseProblems(result && result.warnings).map(p => ({ ...p, warning: true }));
     if (!result || !result.ok) {
-      if (!problems.length) problems = parseProblems(['The check failed for an unknown reason.']);
-    } else problems = [];
+      problems = parseProblems(result && result.errors);
+      if (!problems.length && !warns.length) problems = parseProblems(['The check failed for an unknown reason.']);
+      problems = [...problems, ...warns];
+    } else {
+      // A passing check's stderr is only runtime noise (node module-type notices):
+      // the warnings are the problems, never the noise.
+      problems = warns;
+    }
     lastFp = fp;
     status = settledStatus();
     renderAll();
@@ -201,6 +234,7 @@ export function createLiveChecks(opts = {}) {
     inFlight = true;
     const token = editSeq;
     status = 'checking';
+    armSlowChecking();
     renderChip();
     let result;
     try { result = await opts.runCheck(sections); }
@@ -261,7 +295,8 @@ export function createLiveChecks(opts = {}) {
 
   canvas.addEventListener('pointerleave', () => { tip.hidden = true; });
   canvas.addEventListener('pointermove', e => {
-    if (held || !opts.toTile || (opts.marksVisible && !opts.marksVisible())) { tip.hidden = true; return; }
+    // No problems: nothing to show, and no rect read (a layout flush) on every mousemove.
+    if (held || !problems.length || !opts.toTile || (opts.marksVisible && !opts.marksVisible())) { tip.hidden = true; return; }
     const r = canvas.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
     const tile = opts.toTile(mx, my);
     const mark = tile && tileMarks(problems, getRoomId()).find(m => m.col === tile[0] && m.row === tile[1]);

@@ -1,5 +1,39 @@
-import { paint, P, flashed } from '../art/astra/cast.js';
+import { paintPad, P, flashed } from '../art/astra/cast.js';
+import { makeCanvas } from '../../core/art.js';
 import { box, plate, stamp, cord, ink, gold, milk, fire, ice, spikes } from './masonry.js';
+
+// Draw a B3 figure on a canvas padded 2 px on every side (so a 1 px ink outline fits in the
+// margin, never clipped at the top/left/right edge) and close its outline with ink #171931.
+const PAD = 2;
+function outlineCanvas(cv) {
+  const g = cv.getContext('2d'), W = cv.width, H = cv.height;
+  const im = g && g.getImageData ? g.getImageData(0, 0, W, H) : null;
+  if (!im || !im.data || !g.putImageData) return cv;
+  const d = im.data;
+  const on = (x, y) => y >= 0 && y < H && x >= 0 && x < W && d[(y * W + x) * 4 + 3] > 0;
+  const isInk = (x, y) => { const i = (y * W + x) * 4; return d[i] === 0x17 && d[i + 1] === 0x19 && d[i + 2] === 0x31; };
+  const add = [];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (d[(y * W + x) * 4 + 3]) continue;
+    if ((on(x - 1, y) && !isInk(x - 1, y)) || (on(x + 1, y) && !isInk(x + 1, y))
+      || (on(x, y - 1) && !isInk(x, y - 1)) || (on(x, y + 1) && !isInk(x, y + 1))) add.push(x, y);
+  }
+  for (let k = 0; k < add.length; k += 2) {
+    const i = (add[k + 1] * W + add[k]) * 4;
+    d[i] = 0x17; d[i + 1] = 0x19; d[i + 2] = 0x31; d[i + 3] = 255;
+  }
+  if (add.length) g.putImageData(im, 0, 0);
+  return cv;
+}
+function paddedPlate(w, h, paint) {
+  const cv = makeCanvas(w + PAD * 2, h + PAD * 2);
+  const g = cv.getContext('2d');
+  g.save();
+  g.translate(PAD, PAD);
+  paint(g);
+  g.restore();
+  return outlineCanvas(cv);
+}
 
 const skin = {
   x: ink,
@@ -171,7 +205,7 @@ function runner(i) {
 // A votive hand. The bone fingers part in three stages and curl over the eye on recoil.
 function palm(i) {
   const open=i>=1 && i<=3?i:0, closed=i===4 || i===5;
-  const b=paint(52,52,b=>{
+  const b=paintPad(52,52,{left:PAD,right:PAD,top:PAD,bottom:PAD},b=>{
     for(const d of [-1,1]) {
       for(let j=0;j<4;j++){
         const x=26+d*(6+j*4),y=8+j*6;
@@ -218,7 +252,7 @@ function palm(i) {
   return (i===6?flashed(b):b).canvas();
 }
 function foreman(i) {
-  return plate(32, 38, (g) => {
+  return paddedPlate(32, 38, (g) => {
     const open = i === 3,
       p = i === 4 ? flash : bone;
     const hand = open ? 22 : i === 1 ? 1 : i === 2 ? 10 : 5;
@@ -290,7 +324,7 @@ function foreman(i) {
 }
 
 function fist(i) {
-  return plate(40, 28, (g) => {
+  return paddedPlate(40, 28, (g) => {
     const p = i ? { ...bone, r: fire, a: gold } : bone;
     box(g, ink, 0, 4, 40, 17);
     box(g, p.v, 1, 5, 38, 14);

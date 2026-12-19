@@ -8,26 +8,42 @@
 //   links to the game open the game's own tab.
 // - Ctrl+K (find anything) and Alt+1…7 (workspaces) work from inside any page.
 // - The Studio can move the page (a new hash) and press one of its buttons (#new: New room, …).
+// - A press waits until the page is booted (markBooted() below, called by a page once its boot
+//   has bound its handlers; press-ready.js holds the queue). Hello is sent at once for hashing;
+//   ready is sent when booted, and queued presses flush then — never onto a handler-less button.
+
+import { createPressQueue } from './press-ready.js';
 
 const STUDIO_PATH = /\/editor\/(?:index\.html)?$/;
-const page = (/\/editor\/([\w-]+)\/(?:index\.html)?$/.exec(location.pathname) || [])[1] || null;
-const solo = new URLSearchParams(location.search).has('solo');
+// Node tests import page modules that import this one (markBooted): no location/document there.
+const loc = typeof location !== 'undefined' ? location : null;
+const page = loc ? (/\/editor\/([\w-]+)\/(?:index\.html)?$/.exec(loc.pathname) || [])[1] || null : null;
+const solo = loc ? new URLSearchParams(loc.search).has('solo') : false;
 
 function studioParent() {
   try {
-    if (window.parent === window) return null;
+    if (typeof window === 'undefined' || window.parent === window) return null;
     return STUDIO_PATH.test(window.parent.location.pathname) ? window.parent : null;
   } catch { return null; }
 }
 const studio = studioParent();
 
-if (!studio && page && !solo && window.parent === window) {
+if (!studio && page && !solo && loc && typeof window !== 'undefined' && window.parent === window) {
   // On its own: into the Studio, same place. The Studio knows the page by its first view.
   const inner = location.hash.replace(/^#/, '');
   location.replace(new URL(`../#${page === 'art' ? 'art' : page}${inner ? `/${inner}` : ''}`, location.href).href);
 }
 
 const post = msg => { if (studio) studio.postMessage({ ...msg, page }, location.origin); };
+
+// PER-8: an editor opened on its own (?solo, or a deep link) has no Studio parent to warn
+// about unsaved work, so guard it here — every editor page loads this script in its head and
+// writes its unsaved state into #state the same way ("● unsaved changes" / "● not saved…").
+// Inside the Studio the parent guard applies too; a clean ("saved") page never prompts.
+if (typeof addEventListener !== 'undefined') addEventListener('beforeunload', e => {
+  const el = document.getElementById('state');
+  if (el && /unsaved|not saved/i.test(el.textContent || '')) { e.preventDefault(); e.returnValue = ''; }
+});
 
 if (studio) {
   document.documentElement.classList.add('in-studio');
@@ -73,6 +89,10 @@ if (studio) {
     const k = String(e.key || '').toLowerCase();
     if ((e.ctrlKey || e.metaKey) && !e.altKey && k === 'k') { e.preventDefault(); e.stopPropagation(); post({ type: 'studio:find' }); return; }
     if (e.altKey && !e.ctrlKey && !e.metaKey && /^[1-7]$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); post({ type: 'studio:workspace', n: +e.key }); }
+    // V2-coverage-3: ? opens the Studio keys list from inside a frame too (the Studio's own
+    // handler only ever saw it when its chrome had focus). Never while typing a ? into a field.
+    const typing = e.target && e.target.closest && e.target.closest('input, textarea, select, [contenteditable]');
+    if (e.key === '?' && !typing && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); e.stopPropagation(); post({ type: 'studio:keys' }); }
   }, true);
 
   // The Studio's requests.
@@ -85,16 +105,25 @@ if (studio) {
       else if (want) dispatchEvent(new HashChangeEvent('hashchange'));
       else if (m.reset && location.hash) location.hash = '';
     }
-    if (m.type === 'studio:press') press(m.selector);
+    if (m.type === 'studio:press') pressQueue.press(m.selector);
   });
 }
 
-// Press a button once it is there and enabled (a page may still be starting).
-function press(selector, tries = 50) {
-  const el = selector && document.querySelector(selector);
-  if (el && !el.disabled) { el.click(); return; }
-  if (tries > 0) setTimeout(() => press(selector, tries - 1), 100);
-}
+// Press-on-ready queue (press-ready.js): queued presses wait for markBooted() or for the
+// target to carry its onclick handler — however long the boot takes (no expiry click).
+const pressQueue = createPressQueue({
+  find: selector => (typeof document === 'undefined' ? null : document.querySelector(selector)),
+  onBooted: () => {
+    if (typeof document !== 'undefined') document.documentElement.dataset.booted = '1';
+    post({ type: 'studio:ready' });
+  },
+});
+
+// Call at the end of a page's boot, once its handlers (above all the ones the Studio presses:
+// #new, #historyBtn, #shareWork, …) are bound. Safe anywhere: outside the Studio it only marks
+// the document; the queue then presses at once.
+export function markBooted() { pressQueue.markBooted(); }
+export const studioBooted = () => pressQueue.booted();
 
 export const inStudio = !!studio;
 
@@ -103,6 +132,7 @@ export const inStudio = !!studio;
 const VIEW_PAGE = { hero: ['art', 'herokit'] };
 export function openView(view, { inner = '', press = '' } = {}) {
   if (studio) { post({ type: 'studio:open', target: view, inner, press }); return; }
+  if (!loc) return; // node tests: nowhere to go
   const [pg, hash] = VIEW_PAGE[view] || [view, ''];
   location.href = new URL(`../${pg}/?solo${inner || hash ? `#${inner || hash}` : ''}`, location.href).href;
 }

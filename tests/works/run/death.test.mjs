@@ -115,6 +115,46 @@ test('hazard (spikes): standing on the spikes when i-frames expire costs another
   assert.equal(s.run.deaths, 0);
 });
 
+test('hazard (spikes): where spikes sit decides standing safety — on your floor they bite, under a raised strip they do not (V2-beginner-8)', () => {
+  // Editor-painted spikes are the same '^' glyph the shipped rooms use, through the same
+  // RoomLevel/hazard code. What differs is only placement geometry: the danger box is the
+  // bottom 7px of the spike tile, so a player standing UNDER a raised strip (head below
+  // that box) is untouched, while spikes on the floor you stand on overlap the body and
+  // bite standing, walking and landing alike. The beginner sim's "standing in spikes is
+  // safe, landing hurts" was the raised-strip shape, not a different spike.
+  const g = Array.from({ length: 17 }, (_, r) => Array.from({ length: 60 }, (_, c) => (r === 0 || r === 16 || c === 0 || c === 59 || r === 15) ? '#' : '.'));
+  g[15][4] = 'P';
+  for (let c = 10; c <= 14; c++) g[14][c] = '^'; // on the floor (row 14 on solid row 15)
+  for (let c = 30; c <= 34; c++) { g[12][c] = '^'; g[13][c] = '#'; } // raised strip: spikes on a platform, gap row 14 under it
+  ROOMS.ZSP5 = { name: 'Spike placement test', district: 'A', zone: 'Test', zoneId: 'wk_intake', custom: true, map: g.map(r => r.join('')) };
+  RECTS.ZSP5 = [[150, 40, 2, 1]];
+  const floorTop = 15 * TILE;
+  // Standing under the raised strip for 6 simulated seconds: no bite.
+  {
+    const s = worksSim('ZSP5'); s.idle();
+    s.place(col(32), floorTop); s.p.vx = 0; s.p.vy = 0; s.p.iframeT = 0; s.step(2);
+    assert.equal(s.world.level.hazardAt(s.p.x + 1, s.p.y + 2, s.p.w - 2, s.p.h - 2), null, 'head below the raised danger box: no overlap');
+    for (let i = 0; i < 360; i++) s.step(1);
+    assert.equal(s.run.hp, HEALTH.max, 'standing under a raised spike strip is safe');
+  }
+  // Landing on top of the raised strip: bites.
+  {
+    const s = worksSim('ZSP5'); s.idle();
+    s.place(col(32), 12 * TILE - 3 * TILE); s.p.vy = 0; s.p.iframeT = 0;
+    const n = s.until(x => x.run.hp < HEALTH.max, 360);
+    assert.ok(n >= 0, 'landing on the raised spikes bites');
+    assert.equal(s.run.hp, HEALTH.max - 1);
+  }
+  // Standing in on-floor spikes: bites (existing ZH tests cover the repeat-bite rhythm).
+  {
+    const s = worksSim('ZSP5'); s.idle();
+    s.place(col(12), floorTop); s.p.vx = 0; s.p.vy = 0; s.p.iframeT = 0;
+    const n = s.until(x => x.run.hp < HEALTH.max, 360);
+    assert.ok(n >= 0, 'standing in on-floor spikes bites');
+    assert.equal(s.run.hp, HEALTH.max - 1);
+  }
+});
+
 test('hazard (spikes): a hit at 1 HP is an ordinary death (back at the rest, HP restored)', () => {
   const s = worksSim('ZH');
   s.run.hp = 1;

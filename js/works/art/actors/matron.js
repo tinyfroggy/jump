@@ -5,9 +5,10 @@
 // two hooked hands. Drawn facing right (flipped to face left), 150 x 128, feet at (62, 124).
 // Frames bake lazily and warm up in idle time (warm.js, R7-3), never on the drawn frame, so
 // entering the loft never stalls. Also draws the telegraphs (renderFx) and the needles she throws.
-import { BOSSES, FRAMES, onInit } from '../actors.js';
+import { registerActorPose } from '../../../entities/hitboxes.js';
+import {  BOSSES, FRAMES, lazyFrames, sheet, spriteSheet  } from '../actors.js';
 import { put, flashed } from './kit.js';
-import { px, bake, ink, gold, milk, fire, IRON, BRASS, CRIM, SKIN, WOOD, TEAL, VIOL, NIGHT, BONE, FIRE, ICE } from './kit2.js';
+import { px, pxPad, bake, ink, milk, fire, IRON, BRASS, CRIM, SKIN, WOOD, TEAL, VIOL, NIGHT, BONE, FIRE, ICE } from './kit2.js';
 import { makeFrameWarmer } from './warm.js';
 import { renderFx, poseOf } from '../../bosses/matron.js';
 import { ENV_OPTS } from '../../../env/env.js';
@@ -163,7 +164,7 @@ function matronFrame(state, i) {
   const w = wave[i];
   const lean = state === 'lunge' ? 9 : state === 'thread' ? -4 : state === 'creep' ? 2 + Math.abs(w) : spent ? 6 : 0;
   const tips = [];
-  const frame = px(W, H, b => {
+  const frame = pxPad(W, H, { right: 12 }, b => {
     const sp = [X - 9 + Math.round(lean / 2), Y - 76 + (spent ? 4 : 0)];
     b.part(t => spool(t, sp[0], sp[1], state === 'thread' ? i * 2 : i, hot));
     b.part(t => skirt(t, X, state === 'creep' ? i : 0, hot));
@@ -208,10 +209,8 @@ function frame(s, i, hit) {
 // Remaining frames bake in idle time, never on the drawn frame (R7-3).
 const warmer = makeFrameWarmer(WARM, (s, i) => frame(s, i));
 
-onInit(() => {
-  FRAMES.wk_mt_needle = [0, 1, 2, 3].map(i => bake(needle(i, IRON, [THREAD[3], THREAD[4]])));
-  FRAMES.wk_mt_needle_returned = [0, 1, 2, 3].map(i => bake(needle(i, ICE, [ICE[2], ICE[3]])));
-});
+FRAMES.wk_mt_needle = lazyFrames(4, i => bake(needle(i, IRON, [THREAD[3], THREAD[4]])));
+FRAMES.wk_mt_needle_returned = lazyFrames(4, i => bake(needle(i, ICE, [ICE[2], ICE[3]])));
 
 BOSSES.matron = (g, world, st, t) => {
   if (!st || !st.A) return false;
@@ -226,3 +225,9 @@ BOSSES.matron = (g, world, st, t) => {
   renderFx(g, world, st, 'over');
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('matron', { group: 'boss', file: import.meta.url, hook: 'matron', ...spriteSheet((s, i) => frame(s, i), Object.fromEntries(STATES.map(s => [s, 8])), { anchor: { x: 62, y: 124, base: 'feet' }, warmExtra: (s, i) => frame(s, i, true) }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('mt_body', (e, world) => { const f = poseOf(e.boss, (world && world.t) || 0); return { state: f.pose, frame: f.i }; });

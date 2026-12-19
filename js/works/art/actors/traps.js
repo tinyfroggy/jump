@@ -5,12 +5,13 @@
 //  glass / glassoff — a lit (solid) glass pane, and its unlit ghost outline
 //  bell      — the Gravity Bell: strike it and up becomes down
 // Frames bake once, on the first frame the room is drawn (they are small).
-import { PROPS } from '../actors.js';
+import { PROPS, sheet } from '../actors.js';
 import { put } from './kit.js';
-import { px, bake, ink, IRON, BRASS, WOOD, NIGHT, FIRE, VIOL, gold, milk, fire, ice } from './kit2.js';
+import { px, bake, ink, IRON, BRASS, WOOD, NIGHT, FIRE, gold, milk, fire } from './kit2.js';
 import { TILE } from '../../../config.js';
 import { TRAP_RULES, bandHeight, metronomeAngle, lanternPos } from '../../world/traps.js';
 import { ENV_OPTS } from '../../../env/env.js';
+import { wrapIndex } from '../../../core/frames.js';
 
 const GLASS = ['#1b2c3a', '#2c4a5c', '#4f7d8c', '#8fc3c6', '#d9f4ee'];
 const BRONZE = ['#1e1222', '#3b2230', '#6a3c34', '#9c6438', '#cf9a4c', '#f6d98e'];
@@ -70,7 +71,7 @@ function lantern(k) {
       t.spoly([4, 10, 16, 10, 16, 25, 4, 25], GLASS, { bias: 0.15, flat: 0.5 });
       // the flame: a tall fire drop that leans with the swing
       t.soval(10 + fl * 0.5, 18, 3, 5 + (k % 2), FIRE, { bias: 0.25 });
-      t.soval(10 + fl * 0.5, 19, 1.5, 2.5, ['#ffca42', '#fffbd5'], { bias: 0.3 });
+      t.soval(10 + fl * 0.5, 19, 1.5, 2.5, [gold, milk], { bias: 0.3 });
       for (const x of [4, 10, 16]) t.line(x, 10, x, 25, BRASS[2]);
       t.line(5, 11, 5, 16, GLASS[4]);
     });
@@ -184,7 +185,7 @@ PROPS.trap = (g, world, tr, t) => {
       g.beginPath(); g.moveTo(s.x + 0.5, s.y); g.lineTo(p.x + 0.5, p.y); g.stroke();
       g.fillStyle = BRASS[3];
       g.fillRect(Math.round(s.x) - 2, s.y - 1, 5, 3);
-      put(g, fr.lantern[Math.floor(T * 8) % N.lantern], p.x, p.y, false, 10, 0);
+      put(g, fr.lantern[wrapIndex(T * 8, N.lantern)], p.x, p.y, false, 10, 0);
     }
     if (s.kind === 'bell') {
       // the chain from the ceiling, then the bell; it swings when it tolls
@@ -202,3 +203,6 @@ PROPS.trap = (g, world, tr, t) => {
   }
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('traps', { group: 'trap', file: import.meta.url, hook: 'trap', states: { ...N }, frame: (s, i) => frames()[s][i] });

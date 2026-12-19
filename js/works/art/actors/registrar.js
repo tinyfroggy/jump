@@ -1,11 +1,16 @@
 // The appeals desk. Two clerks read the same eye, each turning the other one's
 // pages. Their filing hands unfold with the binding and finally let go.
-import { BOSSES, FRAMES, onInit } from '../actors.js';
+import { registerActorPose } from '../../../entities/hitboxes.js';
+import {  BOSSES, FRAMES, lazyFrames, lazyProp, sheet, listSheet, span  } from '../actors.js';
 import { REG, curtainBeams, scanGap, bandOf } from '../../bosses/registrar.js';
 import { ENV_OPTS } from '../../../env/env.js';
-import { P, paint, flashed, put, box, cord, brackets, ink, fire, milk, ice } from '../astra/cast.js';
+import { blinkOn } from '../../../core/flash.js';
+import { wrapIndex } from '../../../core/frames.js';
+import { P, paint, paintPad, flashed, put, box, cord, brackets, ink, fire, milk, ice } from '../astra/cast.js';
+import { registrarPose } from './boss-pose.js';
+import { registrarChainParts, paintParts } from '../../../entities/live-parts.js';
 
-const R = { wings: [], core: {}, faces: [] };
+const R = { wings: [], core: {}, faces: null };
 function wing(phase, flex) {
   return paint(80, 90, b => {
     const reach = [0, 41, 55, 68][phase], lift = [0, 13, 23, 31][phase] + flex * 2;
@@ -60,7 +65,7 @@ function clerk(old) {
 }
 
 function seal(mode) {
-  return paint(44, 50, b => {
+  return paintPad(44, 50, { left: 2, right: 2 }, b => {
     b.oval(22, 24, 20, 22, P.k).oval(22, 24, 18, 20, P.o).oval(22, 24, 16, 18, P.x);
     for (let j = 0; j < 16; j++) {
       const a = j * Math.PI / 8;
@@ -108,35 +113,28 @@ function mask(i, returned) {
   });
 }
 
-onInit(() => {
-  for (let p = 1; p <= 3; p++) R.wings[p] = [-1, 0, 1].map(i => wing(p, i).canvas());
-  for (const mode of ['shut', 'look', 'hot', 'open']) R.core[mode] = seal(mode).canvas();
-  R.core.dead = seal('shut').map(c => {
-    if (c === P.x || c === P.d) return c;
-    if (c === P.q || c === P.a) return P.c;
-    return c === P.p || c === P.w ? P.b : P.s;
-  }).canvas();
-  R.core.flash = flashed(seal('look')).canvas();
-  R.faces = [false, true].map(old => clerk(old).canvas());
-  FRAMES.wk_reg_face = [0, 1, 2, 3].map(i => mask(i, false).canvas());
-  FRAMES.wk_reg_face_returned = [0, 1, 2, 3].map(i => mask(i, true).canvas());
-});
+// Every art plate bakes on first use (R-PLAY-1/R-PLAY-2): a boss entry / Play-test only paints the
+// wing, core and face frame it draws, and warmSheet('registrar') still bakes the full sheet in
+// idle time. No onInit pre-bake runs on the first Works frame.
+for (let p = 1; p <= 3; p++) R.wings[p] = lazyFrames(3, idx => wing(p, [-1, 0, 1][idx]).canvas());
+for (const mode of ['shut', 'look', 'hot', 'open']) lazyProp(R.core, mode, () => seal(mode).canvas());
+lazyProp(R.core, 'dead', () => seal('shut').map(c => {
+  if (c === P.x || c === P.d) return c;
+  if (c === P.q || c === P.a) return P.c;
+  return c === P.p || c === P.w ? P.b : P.s;
+}).canvas());
+lazyProp(R.core, 'flash', () => flashed(seal('look')).canvas());
+R.faces = lazyFrames(2, old => clerk(old).canvas());
+FRAMES.wk_reg_face = lazyFrames(4, i => mask(i, false).canvas());
+FRAMES.wk_reg_face_returned = lazyFrames(4, i => mask(i, true).canvas());
 
 function drawCore(g, st, t) {
-  const x = Math.round(st.cx), y = Math.min(Math.round(st.cy), st.A.floorY - 25);
-  const s = st.state, p = st.phase, fallen = s === 'dead' || s === 'dying';
-  const hot = s.endsWith('_tele') || ['faces_fire', 'curtain_on', 'tier_crush', 'tier_sweep', 'scan_go'].includes(s);
-  const open = st.open && (st.windowDmg ?? 0) < REG.windowCap;
-  const flex = ENV_OPTS.reduceMotion ? 1 : Math.round(1 + Math.sin(t * (hot ? 8 : 3)));
-  const spread = s === 'transition' && !ENV_OPTS.reduceMotion ? Math.round(8 * Math.sin(st.t * Math.PI / REG.transition)) : 0;
+  const q = registrarPose(st, t);
+  const { x, y, s, p, fallen, visible, flex, spread } = q;
   for (const side of [-1, 1]) {
     const h = x + side * (21 + spread), crown = y - 33 - (p - 1) * 2;
-    if (!fallen) {
-      box(g, ink, h - 2, st.ceilY, 5, crown - st.ceilY + 6);
-      box(g, P.b, h - 1, st.ceilY, 2, crown - st.ceilY + 6);
-      for (let j = crown; j > st.ceilY; j -= 11) box(g, P.o, h - 2, j, 5, 3);
-    }
-    if (!fallen || (s === 'dying' && st.t < .65)) {
+    if (!fallen) paintParts(g, registrarChainParts(st, t, { ink, P }, side));
+    if (visible) {
       // Leave the actual planks visible through the non-colliding folios.
       g.save();
       g.beginPath();
@@ -145,18 +143,17 @@ function drawCore(g, st, t) {
         if (span.y >= y - 52 && span.y < y + 36) g.rect(span.x0, span.y, span.x1 - span.x0, 4);
       }
       g.clip('evenodd');
-      if (fallen) g.globalAlpha *= Math.max(0, 1 - st.t / .65);
+      if (fallen) g.globalAlpha *= q.fade;
       const leaf = p === 2 && side < 0 ? 1 : p;
       put(g, R.wings[leaf][flex], x + side * spread, y, side < 0, 0, 54);
       g.restore();
       g.save();
-      if (fallen) g.globalAlpha *= Math.max(0, 1 - st.t / .65);
+      if (fallen) g.globalAlpha *= q.fade;
       put(g, R.faces[side > 0 ? 1 : 0], h, crown + flex + 1, side > 0, 11, 0);
       g.restore();
     }
   }
-  const mode = s === 'dead' ? 'dead' : fallen || s === 'dormant' ? 'shut' : open ? 'open' : hot ? 'hot' : 'look';
-  put(g, R.core[st.flash > 0 && !ENV_OPTS.reduceFlashes ? 'flash' : mode], x, y, false, 22, 24);
+  put(g, R.core[q.coreKey], x, y, false, 24, 24);
 }
 
 // --- telegraphs and beams (geometry and timing from boss-registrar.js) ---------------------------
@@ -166,7 +163,7 @@ const FIRE = '255,76,38', MILK = '255,251,213', ICE = '136,255,250', INK = '23,2
 // A burning beam: fire edges, ember body, a milk core and scan rows running down (8 fps).
 function beam(g, x, y, w, h, t) {
   if (h <= 0) return;
-  const fr = ENV_OPTS.reduceFlashes || ENV_OPTS.reduceMotion ? 0 : Math.floor(t * 8) % 2;
+  const fr = ENV_OPTS.reduceFlashes || ENV_OPTS.reduceMotion ? 0 : wrapIndex(t * 8, 2);
   box(g, fire, x, y, w, h);
   box(g, P.h, x + 1, y, w - 2, h);
   const cw = w >= 16 ? 6 : 2;
@@ -179,7 +176,7 @@ BOSSES.registrar = (g, world, st, t) => {
   if (!R.core.look || !st || !st.A) return false;
   t = world.t || t || 0;
   const A = st.A, ph = st.phase - 1, calm = !!ENV_OPTS.reduceFlashes;
-  const blink = hz => calm || Math.floor(t * Math.min(5, hz)) % 2 === 0;
+  const blink = hz => blinkOn(t, Math.min(5, hz));
   drawCore(g, st, t);
   if (st.flash > 0 && calm) brackets(g, Math.round(st.cx), Math.round(st.cy), 18, 17, milk, 4);
   // CURTAIN: dashed warning edges that brighten, then the beams burn (and fade)
@@ -265,3 +262,10 @@ function press(g, A, y, a) {
   g.globalAlpha = 1;
 }
 
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('registrar', { group: 'boss', file: import.meta.url, hook: 'registrar', ...listSheet(() => R.core.flash && [...R.wings[1], ...R.wings[2], ...R.wings[3], R.core.shut, R.core.look, R.core.hot, R.core.open, R.core.dead, R.core.flash, ...R.faces], {
+  wings1: span(0, 2), wings2: span(3, 5), wings3: span(6, 8), core: span(9, 14), faces: [15, 16],
+}, { anchor: { x: 24, y: 24, base: 'center' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('registrar', (e, world) => registrarPose(e.boss, (world && world.t) || 0));

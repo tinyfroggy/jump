@@ -36,6 +36,15 @@ export const GAME_ENEMIES = {
   L: { name: 'Spine Lantern', sprite: 'wk_lantern', base: 'sentry', hp: 5, air: true, own: true, blurb: 'A floating catacomb lantern that bursts into a pinwheel of shots.' },
 };
 
+// --- the hero -----------------------------------------------------------------------------------
+// A read-only character card (ENT-15): the hero's numbers live in game code (js/tuning.js SWORD,
+// js/works/run.js HEALTH), pinned against them by tests/editor/library.test.mjs. Their drawings
+// are redrawn in the Art hero kit (Characters > Hero); there is no stats editor surface.
+export const HERO_INFO = {
+  name: 'The Hero', hearts: 3, swordDamage: 1,
+  blurb: 'The player. Three hearts to start (heart pieces make more), a sword that opens every fight. Redraw any pose and yours is the hero everywhere; its moves and numbers are the game\'s own tuning (js/tuning.js), not editor settings.',
+};
+
 // --- bosses -------------------------------------------------------------------------------------
 // The game's own bosses (js/works/bosses/*.js). Each fights in a room of its own; a new room can hold
 // one too (the Room editor's Boss setting, rooms[id].boss).

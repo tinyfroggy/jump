@@ -8,13 +8,17 @@
 // Presentation only. Every frame is baked once from a small rig (hip, knees, feet, shoulders,
 // elbows, hands, head, cables, hood tails) and drawn bottom-centre at the player's feet. The live
 // effects (eye streak, sparks, glitch copies) read only the hero state and world.t.
-import { HERO, onInit } from '../actors.js';
+import { HERO, sheet } from '../actors.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { paint, flashed, put, box } from '../astra/cast.js';
 import { heroLocator } from '../../b3/b3.js';
 import { SWORD } from '../../../tuning.js';
+import { clampIndex } from '../../../core/frames.js';
+import { POSES, BRACE, choose } from '../../../entities/hero-pose.js';
+export { POSES, BRACE, choose };
 
-export const ink = '#171931';
+import { ink, milk, ice } from '../../../core/palette.js';
+export { ink };
 // The palette: violet-black cloth, gunmetal steel, grey bandages, one dried stain, and ice, the
 // hero's own colour (eyes, core, cable lights). Fire never appears on him.
 export const C = {
@@ -26,9 +30,9 @@ export const C = {
   // bandages and the stain on them
   b0: '#4a4458', b1: '#6e6680', st: '#4a1a2e',
   // ice: deep, mid, bright, white-hot
-  d: '#1a6a78', O: '#2fb8c4', o: '#88fffa', w: '#effffe',
+  d: '#1a6a78', O: '#2fb8c4', o: ice, w: '#effffe',
 };
-const W = 60, H = 42, FX = 30;
+const W = 60, H = 50, FX = 30; // an 8 px top margin keeps the whole sheathed hilt and its ink inside the canvas
 // The rigs below are written on a small 40x32 grid (feet on row 31); K scales them up to this one.
 const K = 1.6;
 const gx = u => Math.round(FX + (u - 20) * K), gy = v => H - 1 - Math.floor((31 - v) * K);
@@ -355,16 +359,13 @@ const FALL = [
   }),
 ];
 
-export const POSES = {
-  idle: 8, run: 8, push: 1, jump: 2, apex: 1, fall: 2, land: 1, recover: 1, wall: 2, hook: 2,
-  dash: 2, brace: 1, cut: 3, hit: 1, recoil: 2, rest: 4, death: 4,
-};
 // The pixel buffer of one frame (node-safe; the export and the tests read it).
 // armed: the sword is out (in his hand), so the scabbard on his back is empty.
+// Any index (fractional, negative, NaN, huge) lands on a real frame of the pose (ANIM-4).
 export function heroBits(state, i = 0, armed = state === 'cut') {
-  if (state === 'death') return figure(FALL[Math.max(0, Math.min(3, i))](), !armed);
+  if (state === 'death') return figure(FALL[clampIndex(i, FALL.length)](), !armed);
   const rig = RIG[state] || RIG.idle;
-  return figure(rig(Math.max(0, Math.min(i, (POSES[state] || 1) - 1))), !armed);
+  return figure(rig(clampIndex(i, POSES[state] || 1)), !armed);
 }
 
 // ---- baked canvases and the hook ----------------------------------------------------------------
@@ -372,44 +373,56 @@ const cache = new Map();
 // heroSprite(state, i) / heroSprite(state, i, 'flash' | 'ghost'): the baked canvas. 'flash' is
 // the shared hit flash (ink stays, everything else milk); 'ghost' an ice silhouette for afterimages.
 // armed: the sword in his hand and the scabbard empty (while he slashes).
+// Bake the 60x44 design at the drawn size (30x22) once, sampling every second pixel (the same
+// pixels the old 0.5x draw sampled with smoothing off), then re-ink the drawn silhouette so the
+// half-scale sampling never drops the 1 px outline. The hero is drawn 1:1 from this canvas.
+export const HERO_W = 30, HERO_H = 26; // rows 0..24 sample the design; row 25 holds the restored sole outline
+function drawnBits(b, kind) {
+  const d = paint(HERO_W, HERO_H, () => {});
+  for (let y = 0; y < 25; y++) for (let x = 0; x < HERO_W; x++) {
+    const c = b.get(x * 2, y * 2);
+    if (c) d.set(x, y, c);
+  }
+  return d.outline(kind === 'ghost' ? '#14697d' : ink);
+}
 export function heroSprite(state, i = 0, kind = '', armed = state === 'cut') {
   const key = `${state}|${i}|${kind}|${armed ? 1 : 0}`;
   let cv = cache.get(key);
   if (!cv) {
     const b = heroBits(state, i, armed);
     const out = kind === 'flash' ? flashed(b) : kind === 'ghost' ? b.clone().map(c => (c === ink ? '#14697d' : C.O)) : b;
-    cv = out.canvas();
+    cv = drawnBits(out, kind).canvas();
     cv.meta = b.meta;
     cache.set(key, cv);
   }
   return cv;
 }
-onInit(() => { for (const [s, n] of Object.entries(POSES)) for (let i = 0; i < n; i++) { heroSprite(s, i); heroSprite(s, i, '', true); } });
+// Extra sprites HERO.draw asks for beyond the sheet's body frames: the hit flash and the dash
+// afterimage ghosts. The sword cut owns the body while a dash+slash runs (ANIM-6), so the ghost
+// poses must include 'cut' too (R-ANIM-5). Warmed by warmSheet()/idle slices with the body frames.
+function warmHeroExtra(state, i) {
+  // Only the ghost pose/armed combinations HERO.draw can request while h.pose is 'dash':
+  // unarmed brace/dash (a dash without a slash) and armed brace/cut (a live slash). An armed
+  // dash or unarmed cut can never be chosen (choose() picks brace/cut whenever h.slash exists),
+  // so they are not baked. choose() checks the hurt (and a hazard fade) before the slash, so a
+  // hit taken mid-dash, or a sword dash started during the i-frames, draws hit/recoil ghosts,
+  // with or without a live slash (R-ART-ACTORS-1, round 7). choose() checks the rest menu
+  // first of all, so a dash still running when the rest menu opens draws rest ghosts, armed or
+  // not (R-ANIM-21).
+  if (state === 'brace' || state === 'hit' || state === 'recoil' || state === 'rest') for (const armed of [false, true]) heroSprite(state, i, 'ghost', armed);
+  else if (state === 'dash') heroSprite(state, i, 'ghost', false);
+  else if (state === 'cut') heroSprite(state, i, 'ghost', true);
+  if (state === 'hit') for (const armed of [false, true]) heroSprite('hit', 0, 'flash', armed);
+  if (state === 'idle' && i === 0) blade(); // the held blade bakes with the cast (SPRITE-1)
+}
 
 const calm = () => ENV_OPTS.reduceMotion;
 const fxOff = () => ENV_OPTS.reduceMotion || ENV_OPTS.particles === 'off' || ENV_OPTS.particles === false;
 // A repeatable hash of a time step and a salt (no Math.random in drawing).
 const hash = (n, s) => { let v = (n * 374761393 + s * 668265263) | 0; v = (v ^ (v >>> 13)) * 1274126177; return ((v ^ (v >>> 16)) >>> 0) / 4294967296; };
 
-// Which baked frame the hero state shows.
-function choose(world, h) {
-  const run = world.works || {}, f = run.fade;
-  if (f && f.kind === 'hazard' && f.t < f.mid) return ['hit', 0, Number(ENV_OPTS.reduceFlashes || f.t > .055) ? '' : 'flash'];
-  if (run.ui && run.ui.kind === 'rest' && h.grounded && !f) return ['rest', calm() ? 0 : Math.floor((world.t || 0) * 2.5) % 4, ''];
-  let pose = h.pose, i = 0, kind = '';
-  if (h.hurt > .87) { pose = h.hurt > .955 ? 'hit' : 'recoil'; if (pose === 'hit' && !ENV_OPTS.reduceFlashes) kind = 'flash'; i = h.hurt > .91 ? 0 : 1; }
-  else if (pose === 'dash') { pose = h.t < .025 ? 'brace' : 'dash'; i = Math.floor(h.t * 20); }
-  else if (h.slash) { pose = h.slash.t < .03 ? 'brace' : 'cut'; i = Math.floor((h.slash.t - .03) / .05); }
-  else if (h.landT < .1 && h.grounded) pose = h.landT < .058 ? 'land' : 'recover';
-  else if (pose === 'jump' && h.airT < .065) pose = 'push';
-  else if ((pose === 'jump' || pose === 'fall') && Math.abs(h.vy) < 48) pose = 'apex';
-  else if (pose === 'run') i = Math.floor(h.t * 17);
-  else if (pose === 'idle') i = Math.floor(h.t * 6);
-  else i = Math.floor(h.t * 8);
-  const n = POSES[pose] || 1;
-  if (calm() && (pose === 'idle' || pose === 'run')) i = pose === 'run' ? 0 : 3;
-  return [pose, pose === 'cut' || pose === 'recoil' ? Math.max(0, Math.min(n - 1, i)) : ((i % n) + n) % n, kind];
-}
+// choose (which baked frame the hero state shows) lives in js/entities/hero-pose.js so the combat hurtbox
+// reads the same pose and frame as the drawing.
 
 // Small live effects around the baked frame.
 function sparks(g, x, y, t, n, dir = 1) {
@@ -418,7 +431,7 @@ function sparks(g, x, y, t, n, dir = 1) {
     const vx = (hash(seed, 1) * 2 - 1) * 6 + dir * 3, vy = -2 - hash(seed, 2) * 5;
     const px = x + vx * age * 2, py = y + vy * age * 2 + 12 * age * age;
     box(g, ink, px - 1, py - 1, 3, 3);
-    box(g, age < .4 ? '#fffbd5' : C.o, px, py);
+    box(g, age < .4 ? milk : C.o, px, py);
   }
 }
 function scuff(g, mark, landing) {
@@ -501,17 +514,12 @@ function trail(g, x, y, h, pose, dir) {
 }
 HERO.blade = true;   // the hero draws his own sword; renderSword skips its generic blade
 
-// Draw scale so the 36 px-tall Hooded Stalker renders at the same ~18 px height as the original
-// hero (17 px B3 surveyor / classic sprite) while keeping the full 60x42 baked design unchanged.
+// The design is 60x44 on paper and baked at half that (30x22) as the drawn size: the same ~18 px
+// Hooded Stalker as the original hero. HERO_SCALE still converts design-space effect anchors to
+// drawn pixels; the sprite itself is blitted 1:1 (no per-draw scale).
 export const HERO_SCALE = 0.5;
 
-function putScaled(g, cv, x, y, flip) {
-  g.save();
-  g.translate(x, y);
-  g.scale(HERO_SCALE, HERO_SCALE);
-  put(g, cv, 0, 0, flip);
-  g.restore();
-}
+function putScaled(g, cv, x, y, flip) { put(g, cv, x, y, flip); }
 
 HERO.draw = (g, world, h) => {
   const run = world.works || {}, live = run.roomId != null, t = world.t || 0;
@@ -520,12 +528,12 @@ HERO.draw = (g, world, h) => {
   const flip = pose === 'rest' && run.rest ? run.rest.x < h.x : h.flip;
   const x = Math.round(h.x), y = Math.round(h.bottom), dir = flip ? -1 : 1;
   // Glitch copies behind a dash: two ice silhouettes, a few pixels back along the motion.
-  if (live && pose === 'dash' && !fxOff()) {
+  const armed = !!(h.slash && h.slash.ang != null);
+  if (live && h.pose === 'dash' && !fxOff()) {
     g.save();
-    for (const [k, a] of [[2, .22], [1, .45]]) { g.globalAlpha = a; putScaled(g, heroSprite('dash', i, 'ghost'), x - dir * k * 5, y, flip); }
+    for (const [k, a] of [[2, .22], [1, .45]]) { g.globalAlpha = a; putScaled(g, heroSprite(pose, i, 'ghost', armed), x - dir * k * 5, y, flip); }
     g.restore();
   }
-  const armed = !!(h.slash && h.slash.ang != null);
   const cv = heroSprite(pose, i, kind, armed), base = heroSprite(pose, i, '', armed);
   // A hurt glitch: the sprite tears into two bands for a frame.
   if (live && kind === 'flash' && !fxOff()) {
@@ -548,7 +556,7 @@ HERO.draw = (g, world, h) => {
   // The optic streaks behind him at speed and flares while he dashes or cuts.
   const [ex, ey] = at(m.optic);
   if (!fxOff() && kind !== 'flash' && pose !== 'rest') {
-    const len = pose === 'dash' ? 9 : h.speed > 60 ? Math.min(6, Math.round(h.speed / 30)) : 0;
+    const len = h.pose === 'dash' ? 9 : h.speed > 60 ? Math.min(6, Math.round(h.speed / 30)) : 0;
     if (len) {
       g.save(); g.globalAlpha = .55; box(g, C.O, dir > 0 ? ex - len : ex + 1, ey, len, 1); g.restore();
       box(g, C.o, dir > 0 ? ex - 2 : ex + 1, ey, 2, 1);
@@ -582,3 +590,25 @@ HERO.death = (g, world, h, t, freeze) => {
   }
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js). These state lists are exactly
+// what the hero draw can reach (choose() in js/entities/hero-pose.js), so every baked/warmed
+// frame is one that is shown in play:
+//   hero       every pose drawn without the sword out; 'cut' only exists armed (choose picks it
+//              from a live slash, and a slash always has an angle -> armed), so it lives only in
+//              hero-armed and is not duplicated as a hero-sheet state;
+//   hero-armed brace/cut from a live slash, plus rest/hit/recoil when those override the slash.
+// The other 34 hero-armed poses are genuine spares: never selected by choose(), so never baked
+// or warmed (w7-dead-frames).
+export const HERO_SHEET_STATES = {
+  idle: POSES.idle, run: POSES.run, push: POSES.push, jump: POSES.jump, apex: POSES.apex,
+  fall: POSES.fall, land: POSES.land, recover: POSES.recover, wall: POSES.wall, hook: POSES.hook,
+  dash: POSES.dash, brace: POSES.brace, hit: POSES.hit, recoil: POSES.recoil, rest: POSES.rest,
+  death: POSES.death,
+};
+export const HERO_ARMED_STATES = {
+  brace: POSES.brace, cut: POSES.cut, hit: POSES.hit, recoil: POSES.recoil, rest: POSES.rest,
+};
+const HERO_ANCHOR = { x: 15, y: 26, base: 'feet', drawScale: 1 };
+sheet('hero', { group: 'hero', file: import.meta.url, hook: 'draw', states: HERO_SHEET_STATES, anchor: HERO_ANCHOR, frame: (s, i) => heroSprite(s, i), warmExtra: warmHeroExtra });
+sheet('hero-armed', { group: 'hero', file: import.meta.url, hook: 'draw', states: HERO_ARMED_STATES, anchor: HERO_ANCHOR, frame: (s, i) => heroSprite(s, i, '', true), warmExtra: warmHeroExtra });

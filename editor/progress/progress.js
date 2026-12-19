@@ -2,16 +2,20 @@
 // world map from the game's own data (js/works/world/progress.js holds the rules) and shows
 // which rooms are reachable with a chosen set of items, and whether a walk that picks
 // up everything it can reach can finish the game. It never saves anything.
-import { worldFromGame, finishCheck, analyze, linkNeedText, itemLabel, GUN_LABELS } from '../../js/works/world/progress.js';
-import { MODULE_IDS } from '../../js/works/abilities/modules.js';
+import { worldFromGame, finishCheck, analyze, linkNeedText, itemLabel } from '../../js/works/world/progress.js';
+import { WORLDS } from '../../js/works/rooms.js';
+import { doorItemChoices } from './progress-logic.js'; // only sword + hook can change the answer (BEG-13)
 import { $, h } from '../shared/common.js';
 import { startIcons } from '../shared/icons.js';
 
 startIcons();
 
-const world = worldFromGame();
-const finish = finishCheck(world);
-const roomIds = Object.keys(world.rooms);
+// One map at a time (RDA-7): the picker below switches between the game's map and your
+// separate maps, each judged from its own start room (a separate map finishes at its Goal).
+let worldId = 'main';
+let world = worldFromGame({ world: worldId });
+let finish = finishCheck(world);
+let roomIds = Object.keys(world.rooms);
 
 // --- the item checkboxes -------------------------------------------------------------------
 const homeOf = item => {
@@ -19,26 +23,31 @@ const homeOf = item => {
   for (const room of Object.values(world.rooms)) if (room.pickups.some(p => p.item === item)) rooms.push(room.id);
   return rooms.join(', ');
 };
-const itemChoices = [
-  { id: 'sword', label: 'Sword', kind: 'You always start with it', locked: true },
-  ...['hook', ...Object.keys(GUN_LABELS), ...MODULE_IDS]
-    .filter(id => id === 'hook' || homeOf(id))
-    .map(id => ({
-      id, label: itemLabel(id),
-      kind: id === 'hook' ? 'Hook' : GUN_LABELS[id] ? 'Gun' : 'Module',
-    })),
-];
-const checked = new Set(itemChoices.map(c => c.id));
-const itemsBox = $('#items');
-for (const c of itemChoices) {
-  const input = h('input', { type: 'checkbox', id: `item-${c.id}`, checked: c.locked || checked.has(c.id) || undefined, disabled: c.locked || undefined, title: c.locked ? 'You always start with the sword' : '' });
-  input.addEventListener('change', () => { input.checked ? checked.add(c.id) : checked.delete(c.id); row.classList.toggle('off', !input.checked); render(); });
-  const row = h('label', { class: `checkrow${input.checked ? '' : ' off'}`, for: `item-${c.id}` },
-    input,
-    h('span', {}, c.label),
-    h('span', { class: 'where', title: c.kind }, c.locked ? c.kind : `${c.kind} · ${homeOf(c.id)}`));
-  itemsBox.append(row);
+// Only the sword and the hook open doors in this model, so only they get tick-boxes
+// (progress-logic.js, BEG-13); guns and modules changed nothing when ticked and stay listed
+// under "Every item in the world" below. Rebuilt per map (renderItemChoices) so the hook's
+// "found in" home follows the map in the picker.
+let itemChoices = [];
+function buildItemChoices() {
+  itemChoices = doorItemChoices({ label: itemLabel, homeOf });
 }
+let checked = new Set();
+function renderItemChoices() {
+  buildItemChoices();
+  checked = new Set(itemChoices.map(c => c.id));
+  const itemsBox = $('#items');
+  itemsBox.replaceChildren();
+  for (const c of itemChoices) {
+    const input = h('input', { type: 'checkbox', id: `item-${c.id}`, checked: c.locked || checked.has(c.id) || undefined, disabled: c.locked || undefined, title: c.locked ? 'You always start with the sword' : '' });
+    input.addEventListener('change', () => { input.checked ? checked.add(c.id) : checked.delete(c.id); row.classList.toggle('off', !input.checked); render(); });
+    const row = h('label', { class: `checkrow${input.checked ? '' : ' off'}`, for: `item-${c.id}` },
+      input,
+      h('span', {}, c.label),
+      h('span', { class: 'where', title: c.kind }, c.locked ? c.kind : `${c.kind} · ${homeOf(c.id)}`));
+    itemsBox.append(row);
+  }
+}
+renderItemChoices();
 const setChecked = ids => {
   checked.clear(); for (const id of ids) checked.add(id);
   for (const c of itemChoices) {
@@ -49,7 +58,6 @@ const setChecked = ids => {
 };
 $('#presetSword').onclick = () => setChecked(['sword']);
 $('#presetHook').onclick = () => setChecked(['sword', 'hook']);
-$('#presetAll').onclick = () => setChecked(itemChoices.map(c => c.id));
 
 // --- modes --------------------------------------------------------------------------------
 let mode = 'reach'; // 'reach': the ticked items, no picking up | 'finish': collect on the way
@@ -71,6 +79,14 @@ function current() {
 // --- the finish check (always shown at the top) -------------------------------------------
 function renderFinish() {
   const box = $('#finishStatus');
+  if (!world.finalRoom) {
+    box.className = 'status';
+    box.replaceChildren(
+      h('h2', {}, 'No finish in this map yet'),
+      h('div', {}, worldId === 'main' ? 'The walk above still shows what can be reached.' : 'This map has no Goal tile (F) yet, so there is no finish to reach. Paint an F in one of its rooms (Room editor: Items, in your own map), save, and come back.'),
+    );
+    return;
+  }
   const name = world.finalRoom && world.rooms[world.finalRoom] ? `${world.finalRoom} (${world.rooms[world.finalRoom].name})` : 'the end';
   if (finish.finishable) {
     const bits = [`The walk reaches ${name}.`];
@@ -130,9 +146,12 @@ function bounds() {
   }
   return { x0, y0, w: x1 - x0, h: y1 - y0 };
 }
-const B = bounds();
-cv.width = (B.w + PAD * 2) * CELL;
-cv.height = (B.h + PAD * 2) * CELL;
+let B = bounds();
+function sizeCanvas() {
+  cv.width = (B.w + PAD * 2) * CELL;
+  cv.height = (B.h + PAD * 2) * CELL;
+}
+sizeCanvas();
 const X = cx => (cx - B.x0 + PAD) * CELL, Y = cy => (cy - B.y0 + PAD) * CELL;
 const roomBox = id => {
   const rs = world.rooms[id].rects;
@@ -351,8 +370,28 @@ function render() {
   renderLists(res);
   readout(hoverRoom || pinnedRoom, res);
   const hint = $('#modeHint');
-  if (mode === 'reach') hint.textContent = `With these items: ${res.rooms.size} of ${roomIds.length} rooms reachable.`;
+  if (mode === 'reach') hint.textContent = `With these items: ${res.rooms.size} of ${roomIds.length} rooms reachable. Guns and modules do not open doors, so they are not part of this check.`;
 }
-renderFinish();
-syncMode();
-render();
+// --- the map picker ----------------------------------------------------------------------------
+// Mirrors the Room editor's map picker: the game's map first, then your separate maps by name.
+const worldPick = $('#worldPick');
+{
+  const opts = [WORLDS.main, ...Object.values(WORLDS).filter(w => w.id !== 'main').sort((a, b) => a.name.localeCompare(b.name))];
+  worldPick.replaceChildren(...opts.map(w => h('option', { value: w.id }, w.id === 'main' ? 'Map: The Unending Works (the game)' : `Map: ${w.name}`)));
+  worldPick.addEventListener('change', () => buildWorld(worldPick.value));
+}
+function buildWorld(id) {
+  worldId = WORLDS[id] ? id : 'main';
+  world = worldFromGame({ world: worldId });
+  finish = finishCheck(world);
+  roomIds = Object.keys(world.rooms);
+  pinnedRoom = null; hoverRoom = null;
+  renderItemChoices();
+  B = bounds(); sizeCanvas();
+  worldPick.value = worldId;
+  $('#worldNote').textContent = worldId === 'main' ? 'Judged from A1, finishing at the Registrar.' : `Judged from its start room ${world.start}, finishing at its Goal tile (F).`;
+  renderFinish();
+  syncMode();
+  render();
+}
+buildWorld('main');

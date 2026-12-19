@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { TILE, STEP } from '../../js/config.js';
 import { Level } from '../../js/world/level.js';
 import { RoomLevel } from '../../js/chapter/room-level.js';
-import { moveBody } from '../../js/world/physics.js';
+import { moveBody, EJECT_DIAG_POP_LIMIT } from '../../js/world/physics.js';
 
 const body = (x, y, vx, vy, extra = {}) => ({ x, y, w: 8, h: 14, vx, vy, hitX: 0, hitY: 0, grounded: false, ...extra });
 
@@ -212,41 +212,39 @@ test('P5-1: a crumble under the head cracks under flipped gravity (ceiling crumb
   assert.equal(ceil.state, 'gone', `ceiling crumble is gone, not idle (state=${ceil.state})`);
 });
 
-test('P5-3: a corner-wedged body is ejected by the diagonal search without a long freeze', () => {
+test('P5-3: a corner-wedged body is ejected by the diagonal search within the candidate bound', () => {
   const bordered = (cols, rows) => new Level({ cols, rows, solids: [[0, 0, cols - 1, 0], [0, rows - 1, cols - 1, rows - 1], [0, 0, 0, rows - 1], [cols - 1, 0, cols - 1, rows - 1]] });
   for (const [cols, rows] of [[210, 17], [120, 40]]) {
     const lv = bordered(cols, rows);
     const b = body(0, 0, 0, 0); // wedged where the top and left borders meet
     assert.ok(lv.rectHitsSolid(b.x, b.y, b.w, b.h), 'starts wedged in the corner');
-    const t0 = performance.now();
-    moveBody(lv, b, STEP);
-    const dtMs = performance.now() - t0;
+    const stats = {};
+    moveBody(lv, b, STEP, stats);
     assert.ok(!lv.rectHitsSolid(b.x, b.y, b.w, b.h), `free after eject (${cols}x${rows})`);
     assert.equal(b.x, 16, `diagonal exit reached (${cols}x${rows})`);
     assert.equal(b.y, 16, `diagonal exit reached (${cols}x${rows})`);
-    assert.ok(dtMs < 15, `one eject step in a ${cols}x${rows} room took ${dtMs.toFixed(2)}ms (must not build/sort ~200k candidates first)`);
+    // Deterministic algorithmic guard (DEVX-6): the diagonal walk visits only a handful of
+    // candidates, never builds/sorts the ~200k pair space (the old wall-clock flake).
+    assert.equal(stats.ejectCalls, 1, 'one eject search');
+    assert.ok(stats.diagPops > 0 && stats.diagPops <= EJECT_DIAG_POP_LIMIT, `diagonal pops ${stats.diagPops} within ${EJECT_DIAG_POP_LIMIT}`);
+    assert.ok(stats.rectChecks < 1000, `candidate collision checks ${stats.rectChecks} < 1000`);
   }
 });
 
-test('P6-3: eject with no in-bounds free spot gives up the diagonal search promptly', () => {
+test('P6-3: eject with no in-bounds free spot stops at the diagonal pop bound', () => {
   // Fully solid levels have no free in-bounds spot for the body at all, so every
-  // diagonal pair is a miss; the search must stay bounded and fall through to the
-  // out-of-bounds last resort (below the level) instead of walking the whole
-  // ~(2*reach)^2 pair space (44-84ms, many 120Hz steps' budget, per step).
+  // diagonal pair is a miss; the search must stop at the deterministic candidate
+  // bound and fall through to the out-of-bounds last resort instead of walking the
+  // whole ~(2*reach)^2 pair space.
   for (const [cols, rows] of [[120, 40], [210, 17]]) {
     const lv = new Level({ cols, rows, solids: [[0, 0, cols - 1, rows - 1]] });
     const b = body(cols * 8, rows * 8, 0, 0);
     assert.ok(lv.rectHitsSolid(b.x, b.y, b.w, b.h), 'starts embedded');
-    // Best of three fresh embeds: a timing guard must not flake on a loaded
-    // machine, while the unbounded walk (44-84ms) fails every attempt.
-    let dtMs = Infinity;
-    for (let i = 0; i < 3; i++) {
-      b.x = cols * 8; b.y = rows * 8; b.vx = 0; b.vy = 0;
-      const t0 = performance.now();
-      moveBody(lv, b, STEP);
-      dtMs = Math.min(dtMs, performance.now() - t0);
-    }
-    assert.ok(dtMs < 15, `one all-solid eject step in a ${cols}x${rows} level took ${dtMs.toFixed(2)}ms`);
+    const stats = {};
+    moveBody(lv, b, STEP, stats);
+    assert.equal(stats.ejectCalls, 1, 'one eject search');
+    assert.equal(stats.diagPops, EJECT_DIAG_POP_LIMIT, `diagonal walk stops exactly at the ${EJECT_DIAG_POP_LIMIT}-pop bound`);
+    assert.ok(stats.rectChecks < 4 * EJECT_DIAG_POP_LIMIT, `bounded collision checks (${stats.rectChecks})`);
     assert.ok(!lv.rectHitsSolid(b.x, b.y, b.w, b.h), `free after the last-resort eject (x=${b.x}, y=${b.y})`);
   }
 });

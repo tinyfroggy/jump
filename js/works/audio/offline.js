@@ -16,7 +16,6 @@ import { createBank } from './bank.js';
 import { createDirector } from './director.js';
 import { createVoices, createTransport, createAmbience, hallKey } from './sched.js';
 import { MIX, BUS_OF, BUSES, CEILING_DB, LOOKAHEAD, PAUSE, STEM_PAN, NOTE_ATTACK, panGains, Curve } from './mix.js';
-import { HALLS } from './halls.js';
 
 export function createOfflineSession({ bank = createBank(), levels = null, seed = 0xa11ce, limiter = true } = {}) {
   const director = createDirector();

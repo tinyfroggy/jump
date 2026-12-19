@@ -1,6 +1,6 @@
 // Three shift callers bricked into a single riot shield. The bearer is the fourth.
-import { FOES, onInit } from '../actors.js';
-import { FOES as rules } from '../../../chapter/enemies.js';
+import { registerActorPose } from '../../../entities/hitboxes.js';
+import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
 import { paint, P, poses, show, remains } from '../astra/cast.js';
 
 function procession(i) {
@@ -33,14 +33,23 @@ function procession(i) {
     if (clang) b.rect(x + 6, 6, 3, 19, P.m);
   });
 }
+// The sheet state/frame the Choir draws (shared with the combat hurtbox, hitboxes.js).
+// The pose picker lives in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor imports (R-ART-ACTORS-11).
+import { choirPose } from '../../../entities/actor-poses.js';
+export { choirPose };
+const choirIndex = p => p.state === 'advance' ? p.frame : p.state === 'look' ? 8 + p.frame : p.state === 'clang' ? 10 : 11;
 let frames;
 FOES.wk_choir = (g, e, world, t, life) => {
-  const i = e.clangT > 0 ? 10 : e.turnT < 0 ? 11 : e.stunT > 0 ? 9 :
-    e.turnT > rules.bulwark.turnDelay * .55 ? 9 : e.turnT > 0 ? 8 :
-    Math.abs(e.vx) > 1 ? Math.floor(e.animT * 20) % 8 : Math.floor(t * 2) % 2;
-  return show(g, frames, i, e, e.y + e.h, 30, life);
+  const p = choirPose(e, world);
+  return show(g, frames, p.state === 'hit' ? 0 : choirIndex(p), e, e.y + e.h, 30, life);
 };
-onInit(() => {
+onInit('choir', () => {
   frames = poses(12, procession);
   FOES.wk_choir.dead = remains(frames[0], 21);
 });
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('wk_choir', { group: 'foe', init: 'choir', file: import.meta.url, hook: 'wk_choir', ...listSheet(() => frames, { advance: span(0, 7), look: [8, 9], clang: [10], yank: [11], hit: ['hit'] }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_choir', (e, world) => choirPose(e, world));

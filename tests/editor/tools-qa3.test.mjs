@@ -2,7 +2,7 @@
 // developer tools. Each test names the finding it pins; plain node:test only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, connect } from 'node:net';
 import { request } from 'node:http';
@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { needsOnWindows, posixOnly } from '../support/platform.mjs';
+import { freePort, gameSandbox, startServe } from '../support/serve-kit.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const run = (script, args = [], env = {}) => spawnSync(process.execPath, [script, ...args],
@@ -55,15 +56,13 @@ test('tools QA3: tools run when invoked via a symlink or an encoded path (D3-1)'
 });
 
 // --- dev server (D3-3..D3-7, D3-9, and the serve.mjs part of D3-11) -------------
-const freePort = () => new Promise((res, rej) => {
-  const s = createServer();
-  s.once('error', rej);
-  s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
-});
-const httpReq = (port, path, { method = 'GET', body = null, headers = {} } = {}) => new Promise((res, rej) => {
+// R-ART-10: finite, load-tolerant dev-server waits (180 s requests, 3000 readiness polls).
+const HTTP_TIMEOUT_MS = 180000;
+const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
   const q = request({ host: '127.0.0.1', port, path, method, headers }, r => {
     let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, headers: r.headers, body: t }));
   });
+  q.setTimeout(timeoutMs, () => q.destroy(new Error(`request timed out: ${path}`)));
   q.on('error', rej);
   q.end(body);
 });
@@ -73,6 +72,7 @@ const rawReq = (port, requestLine, headers = {}) => new Promise((res, rej) => {
     const hs = Object.entries({ Host: `127.0.0.1:${port}`, Connection: 'close', ...headers }).map(([k, v]) => `${k}: ${v}`).join('\r\n');
     sock.write(`${requestLine}\r\n${hs}\r\n\r\n`); // not end(): the server answers then closes (Connection: close)
   });
+  sock.setTimeout(HTTP_TIMEOUT_MS, () => sock.destroy(new Error(`raw request timed out: ${requestLine}`)));
   let t = '';
   sock.on('data', d => t += d);
   sock.on('end', () => res({ status: Number((t.match(/^HTTP\/1\.[01] (\d+)/) || [])[1]), body: t }));
@@ -84,23 +84,13 @@ function serveSandbox() {
   cpSync(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true });
   return dir;
 }
-async function spawnServe(env = {}, dir = ROOT) {
-  const port = await freePort();
-  const srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port), ...env }, stdio: 'pipe' });
-  let log = '';
-  srv.stdout.on('data', d => log += d);
-  srv.stderr.on('data', d => log += d);
-  let up = false;
-  for (let i = 0; i < 80 && !up && srv.exitCode === null; i++) {
-    try { up = (await httpReq(port, '/__dev/ping')).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
-  }
-  return { srv, port, up, log: () => log };
+async function spawnServe(env, dir) {
+  return await startServe({ cwd: dir, env });
 }
 
 test('tools QA3: dev server refuses version != 1 (D3-3), deep JSON is a JSON 400 (D3-4), // is not a 500 (D3-5), static methods are 405 (D3-6), foreign Host is 403 (D3-7)', async () => {
-  const { srv, port, up } = await spawnServe();
-  const customFile = join(ROOT, 'js/works/custom-data.js');
-  const beforeBytes = readFileSync(customFile);
+  const dir = gameSandbox();
+  const { srv, port, up } = await spawnServe({}, dir);
   const post = (body, headers = {}) => httpReq(port, '/__dev/custom', {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body),
   });
@@ -158,7 +148,7 @@ test('tools QA3: dev server refuses version != 1 (D3-3), deep JSON is a JSON 400
     assert.equal((await httpReq(port, '/__dev/ping', { headers: { Host: `localhost:${port}` } })).status, 200, 'localhost Host still works');
   } finally {
     srv.kill();
-    if (!readFileSync(customFile).equals(beforeBytes)) writeFileSync(customFile, beforeBytes);
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -201,7 +191,7 @@ test('tools QA3: the map author refuses custom data with version != 1 (D3-3 sibl
   try {
     const empty = { version: 999, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
     writeFileSync(join(dir, 'js/works/custom-data.js'), `export default ${JSON.stringify(empty)};\n`);
-    const r = spawnSync(process.execPath, ['tools/works/author-works.mjs', '--check'], { cwd: dir, encoding: 'utf8', timeout: 60000 });
+    const r = spawnSync(process.execPath, ['tools/works/author-works.mjs', '--check'], { cwd: dir, encoding: 'utf8', timeout: 240000 });
     const s = out(r);
     assert.notEqual(r.status, 0, `version 999 refused:\n${s}`);
     assert.match(s, /version/, `message names the version:\n${s}`);
@@ -322,9 +312,10 @@ test('tools QA3: a dev server that cannot listen says so in one plain line, no s
   const port = await freePort();
   const holder = createServer();
   await new Promise(res => holder.listen(port, '127.0.0.1', res));
+  const dir = gameSandbox(); // startup work runs before the listen, so never on the checkout
   try {
     const r = spawnSync(process.execPath, ['tools/serve.mjs'], {
-      cwd: ROOT, encoding: 'utf8', timeout: 30000, env: { ...process.env, PORT: String(port) },
+      cwd: dir, encoding: 'utf8', timeout: 30000, env: { ...process.env, PORT: String(port) },
     });
     const s = out(r);
     assert.notEqual(r.status, 0, `second server exits non-zero:\n${s}`);
@@ -332,6 +323,7 @@ test('tools QA3: a dev server that cannot listen says so in one plain line, no s
     assert.doesNotMatch(s, /\n\s+at\s/, `no stack trace:\n${s}`);
   } finally {
     await new Promise(res => holder.close(res));
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

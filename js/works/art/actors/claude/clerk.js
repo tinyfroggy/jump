@@ -27,10 +27,14 @@
 // (the chest the player may strike) is the book flung open, the face split across both covers, on
 // the heart of the ledger, lined with ice. Hurt is the shared milk flash; transition and dying
 // convulse with rolled eyes; dead is the closed book gone to ash.
-import { BOSSES, FRAMES, onInit } from '../../actors.js';
+import { registerActorPose } from '../../../../entities/hitboxes.js';
+import {  BOSSES, FRAMES, lazyFrames, lazyProp, sheet, listSheet, span  } from '../../actors.js';
+import { flicker } from '../../../../core/flash.js';
 import { REG, curtainBeams, scanGap, bandOf } from '../../../bosses/registrar.js';
 import { ENV_OPTS } from '../../../../env/env.js';
-import { P, paint, flashed, put, box, cord, brackets, ink, fire, milk, ice, gold } from '../kit.js';
+import { P, paint, paintPad, flashed, put, box, brackets, ink, fire, milk, ice, gold } from '../kit.js';
+import { clerkPose } from '../boss-pose.js';
+import { clerkChainParts, paintParts } from '../../../../entities/live-parts.js';
 
 const W = 100, H = 112, CX = 50, CY = 50; // CY: core (hitbox) centre in the plate
 const BL = CX - 24, BR = CX + 24, BT = CY - 23, BB = CY + 29; // the book's cover
@@ -248,7 +252,7 @@ const DEAD = {
 
 // The writing arm: a sleeve cuff, the forearm, a hand with a long quill (3 frames).
 function quill(i) {
-  return paint(30, 32, b => {
+  return paintPad(30, 32, { top: 2 }, b => {
     const sx = 15, el = [[13, 9], [14, 10], [12, 10]][i], hd = [[17, 17], [20, 18], [15, 18]][i];
     b.rect(sx - 2, 0, 5, 2, P.n);
     b.line(sx, 1, el[0], el[1], P.r, 2).line(sx - 1, 1, el[0] - 1, el[1], P.a, 1);
@@ -283,20 +287,23 @@ function drone(i) {
   });
 }
 
-let R = null;
-onInit(() => {
+// Every Clerk plate bakes on first use (R-PLAY-1/R-PLAY-2), so a C9 entry / Play-test paints only
+// the frames it draws while warmSheet('clerk') still bakes the full sheet in idle time.
+const R = { closed: {}, open: {}, flash: {}, quill: lazyFrames(3, i => quill(i).canvas()), dead: null };
+{
   const eyes = ['shut', 'look', 'hot', 'roll'];
-  R = { closed: [], open: [], flash: [], quill: [0, 1, 2].map(i => quill(i).canvas()) };
   for (let ph = 1; ph <= 3; ph++) {
     R.closed[ph] = {};
-    for (const e of eyes) R.closed[ph][e] = registrar({ phase: ph, eye: e }).canvas();
-    const op = registrar({ phase: ph, eye: 'roll', open: true });
-    R.open[ph] = op.canvas();
-    R.flash[ph] = [flashed(registrar({ phase: ph, eye: 'roll' })).canvas(), flashed(op).canvas()];
+    for (const e of eyes) lazyProp(R.closed[ph], e, () => registrar({ phase: ph, eye: e }).canvas());
+    lazyProp(R.open, ph, () => registrar({ phase: ph, eye: 'roll', open: true }).canvas());
+    R.flash[ph] = lazyFrames(2, which => {
+      const op = registrar({ phase: ph, eye: 'roll', open: which === 1 });
+      return flashed(op).canvas();
+    });
   }
-  R.dead = registrar({ phase: 3, eye: 'shut', dead: true }).canvas();
-  FRAMES.wk_clerk_face = [0, 1, 2, 3].map(i => drone(i).canvas());
-});
+  lazyProp(R, 'dead', () => registrar({ phase: 3, eye: 'shut', dead: true }).canvas());
+}
+FRAMES.wk_clerk_face = lazyFrames(4, i => drone(i).canvas());
 
 // --- telegraphs and beams (geometry and timing from boss-registrar.js) ---------------------------
 const rgba = (c, a) => `rgba(${c},${Math.max(0, Math.min(1, a)).toFixed(3)})`;
@@ -305,7 +312,7 @@ const FIRE = '255,76,38', MILK = '255,251,213', ICE = '136,255,250', INK = '23,2
 // A burning beam: fire edges, ember body, a milk core and scan rows running down (12 fps).
 function beam(g, x, y, w, h, t) {
   if (h <= 0) return;
-  const fr = Math.floor(t * 12) % 2;
+  const fr = flicker(t, 12);
   box(g, fire, x, y, w, h);
   box(g, P.h, x + 1, y, w - 2, h);
   const cw = w >= 16 ? 6 : 2;
@@ -396,37 +403,22 @@ function press(g, A, y, a) {
 }
 
 function drawCore(g, st, t) {
-  const ph = Math.max(1, Math.min(3, st.phase)), x = Math.round(st.cx), s = st.state;
-  // falling (dying) and fallen (dead), the core sinks to floorY-16: the ledger comes to rest on the
-  // floor on its foot instead of sinking into it (the simulation's point is the core, not the book)
-  let y = Math.round(st.cy);
-  const floor = st.A && st.A.floorY, landed = (s === 'dying' || s === 'dead') && floor && y > floor - (BB - CY) - 2;
-  if (landed) y = floor - (BB - CY) - 2;
+  const q = clerkPose(st, t);
+  const { x, y, s, ph, eye, open, landed, qf, flash } = q;
   // the chains, from the crown ring up to the binding stitches of the ceiling
-  if (s !== 'dead' && s !== 'dying') {
-    for (const u of [-1, 1]) {
-      const cx = x + u * 20, top = Math.min(st.ceilY || 0, y - CY + 7), y1 = y - CY + 7;
-      if (y1 > top) {
-        box(g, ink, cx - 1, top, 3, y1 - top);
-        box(g, P.s, cx, top, 1, y1 - top);
-        for (let j = (top & 3); j < y1 - top; j += 4) box(g, P.c, cx, top + j, 1, 1);
-      }
-    }
-  }
-  if (s === 'dead') { put(g, R.dead, x, y, false, CX, CY); return; }
-  let eye = 'look';
-  if (!st.active && s === 'dormant') eye = 'shut';
-  if (/_tele$/.test(s) || s === 'curtain_on' || s === 'scan_go' || s === 'faces_fire' || s === 'tier_crush' || s === 'tier_sweep') eye = 'hot';
-  if (s === 'transition' || s === 'dying') eye = 'roll';
-  const open = st.open || s === 'open_drop';
-  let dx = 0;
-  if (s === 'transition' || s === 'dying') dx = Math.floor(t * 30) % 2 ? 1 : -1; // convulsing
-  const X = x + dx;
+  paintParts(g, clerkChainParts(st, t, { ink, P }));
+  if (q.dead) { put(g, R.dead, x, y, false, CX, CY); return; }
   // the writing arm (faster while an attack is written)
-  if (!open && !landed) {
-    const qf = Math.floor(t * (eye === 'hot' ? 14 : 4)) % 3;
-    put(g, R.quill[qf], X, y + (BB - CY) + 2, false, 14, 0);
-  }
-  if (st.flash > 0) { put(g, R.flash[ph][open ? 1 : 0], X, y, false, CX, CY); return; }
-  put(g, open ? R.open[ph] : R.closed[ph][eye], X, y, false, CX, CY);
+  if (q.quill) put(g, R.quill[qf], x, y + (BB - CY) + 2, false, 14, 2);
+  if (flash) { put(g, R.flash[ph][open ? 1 : 0], x, y, false, CX, CY); return; }
+  put(g, open ? R.open[ph] : R.closed[ph][eye], x, y, false, CX, CY);
 }
+
+// The sprite sheet for the art tools (SHEETS in ../../actors.js).
+const CLERK_EYES = ['shut', 'look', 'hot', 'roll'];
+sheet('clerk', { group: 'boss', file: import.meta.url, hook: 'clerk', ...listSheet(() => R && [1, 2, 3].flatMap(ph => [...CLERK_EYES.map(e => R.closed[ph][e]), R.open[ph], ...R.flash[ph]]).concat([R.dead, ...R.quill]), {
+  phase1: span(0, 6), phase2: span(7, 13), phase3: span(14, 20), dead: [21], quill: [22, 23, 24],
+}, { anchor: { x: 50, y: 50, base: 'center' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('clerk', (e, world) => clerkPose(e.boss, (world && world.t) || 0));

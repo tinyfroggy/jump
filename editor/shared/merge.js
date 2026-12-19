@@ -6,12 +6,17 @@
 // New things of theirs are added. A name both of you used for different things is renamed on their
 // side (drawing `tree` -> `tree_2`, enemy 3 -> a free digit, new room A9 -> the next free A number),
 // and every reference of theirs follows (enemies' drawings, blocks, reskins, art layers, room maps,
-// doors). A room both of you changed (the same shipped room, or the same new room in the same place)
-// is a conflict: listed in `conflicts`, kept as yours unless `takeTheirs` (its tiles and art layers
-// then come from theirs). Their `removed` list (my-work.json) is ignored: nothing of yours is deleted.
+// and every place that names a room: ./room-refs.js). A room both of you changed (the same shipped
+// room, or the same new room in the same place) is merged part by part (its tiles, sound, name,
+// pictures, painted blocks, look): their parts you lack are added; a part you both have that
+// differs is a conflict, listed in `conflicts` and kept as yours unless `takeTheirs` (the whole
+// room then comes from theirs). Their `removed` list (my-work.json) is ignored: nothing of yours is deleted.
 // Merging the same work twice is safe: content already present under a renamed name (a drawing, an
 // enemy, a block or a room from an earlier merge) is recognised, so the second merge changes nothing.
 // Pure data in, data out (also used by tests in Node).
+
+import { remapRoomRefs } from './room-refs.js';
+import { FOE_GLYPH_POOL } from '../../js/works/custom/custom.js';
 
 const MAPS = ['rooms', 'overrides', 'foes', 'sprites', 'scenery', 'blocks', 'reskins'];
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -134,6 +139,35 @@ function findCandidateKey(map, base, value, limit) {
   return null;
 }
 
+// The parts of a room, per section: the fields each part holds (null: every field no other part
+// names). Parts depend on each other inside (a map and its params, a room's tiles and its traps),
+// so a part is merged whole.
+const ROOM_PARTS = {
+  rooms: [{ name: 'name', fields: ['name'] }, { name: 'sound', fields: ['like', 'music', 'ambience'] }, { name: 'tiles', fields: null }],
+  overrides: [{ name: 'tiles', fields: null }],
+  scenery: [{ name: 'pictures', fields: ['items'] }, { name: 'painted blocks', fields: ['tiles'] }, { name: 'look', fields: null }],
+};
+const SECTION_PART = { rooms: 'room', overrides: 'tiles', scenery: 'art layers' };
+const emptyValue = v => v === undefined || v === null || (Array.isArray(v) && !v.length) || (isObj(v) && !Object.keys(v).length);
+// Yours with theirs added part by part: { value, clashed: [part names], added: [part names] }.
+function mergeParts(mine, theirs, parts) {
+  if (!isObj(mine) || !isObj(theirs)) return { value: mine, clashed: ['tiles'], added: [] };
+  const named = new Set(parts.flatMap(p => p.fields || []));
+  const fieldsOf = (p, o) => (p.fields || Object.keys(o).filter(f => !named.has(f)));
+  const pick = (o, fields) => Object.fromEntries(fields.filter(f => Object.hasOwn(o, f) && !emptyValue(o[f])).map(f => [f, o[f]]));
+  const value = clone(mine), clashed = [], added = [];
+  for (const p of parts) {
+    const fields = [...new Set([...fieldsOf(p, mine), ...fieldsOf(p, theirs)])];
+    const a = pick(mine, fields), b = pick(theirs, fields);
+    if (!Object.keys(b).length || same(a, b)) continue;
+    if (!Object.keys(a).length) { for (const f of fields) if (Object.hasOwn(theirs, f)) value[f] = clone(theirs[f]); added.push(p.name); continue; }
+    clashed.push(p.name);
+  }
+  return { value, clashed, added };
+}
+const unique = list => [...new Set(list)];
+const listWords = list => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
+
 export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false } = {}) {
   const notes = [], conflicts = [];
   const mine = norm(mineIn), th = norm(theirsIn, notes);
@@ -221,9 +255,12 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
     const n2 = uniqueName(desired, new Set([...takenB, ...assignedBlocks.keys()])); takenB.add(n2); assignedBlocks.set(n2, b); blockTo.set(n, n2); claimedBlocks.add(n2); notes.push(`block ${n} (theirs) is now ${n2}`);
   }
   th.blocks = Object.fromEntries(Object.entries(th.blocks).map(([n, b]) => [blockTo.has(n) ? blockTo.get(n) : sp(n), b]));
-  for (const sc of Object.values(th.scenery)) if (isObj(sc) && isObj(sc.tiles)) for (const k of Object.keys(sc.tiles)) { const v = sc.tiles[k]; sc.tiles[k] = (typeof v === 'string' && blockTo.has(v)) ? blockTo.get(v) : sp(v); }
+  // A tile names a block. Every block of theirs is in blockTo; a name that is not is one of yours
+  // (theirs may paint your blocks) and stays as it is: following their drawing rename there sent
+  // it to a block that does not exist (NEW-rooms-data-1).
+  for (const sc of Object.values(th.scenery)) if (isObj(sc) && isObj(sc.tiles)) for (const k of Object.keys(sc.tiles)) { const v = sc.tiles[k]; if (typeof v === 'string' && blockTo.has(v)) sc.tiles[k] = blockTo.get(v); }
 
-  // 2. enemies (digits 1-9 in the room maps)
+  // 2. enemies (their glyphs in the room maps: digits 1-9, then spare letters — ENT-4)
   const glyphTo = new Map(), claimedFoes = new Set(), reservedFoes = new Set();
   for (const [g, f] of Object.entries(th.foes)) {
     if (has(mine.foes, g) && same(mine.foes[g], f)) reservedFoes.add(g);
@@ -237,10 +274,10 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
     const candidates = sameDrawingKeys(mine.foes, f, 'sprite');
     const existing = candidates.find(k => !claimedFoes.has(k) && !reservedFoes.has(k) && ![...glyphTo.values()].includes(k));
     if (existing) { glyphTo.set(g, existing); claimedFoes.add(existing); continue; } // already merged under that digit
-    const free = [...'123456789'].find(d => !has(mine.foes, d) && !has(th.foes, d) && ![...glyphTo.values()].includes(d) && !claimedFoes.has(d));
+    const free = [...FOE_GLYPH_POOL].find(d => !has(mine.foes, d) && !has(th.foes, d) && ![...glyphTo.values()].includes(d) && !claimedFoes.has(d));
     if (!free) {
       if (candidates.length) { glyphTo.set(g, candidates[0]); continue; } // identical foe already there: keep the placement
-      notes.push(`enemy ${g} (${f.name}, theirs): all nine enemy slots are used, so it was left out`); glyphTo.set(g, null); continue;
+      notes.push(`enemy ${g} (${f.name}, theirs): all ${FOE_GLYPH_POOL.length} enemy glyphs are used, so it was left out`); glyphTo.set(g, null); continue;
     }
     glyphTo.set(g, free); claimedFoes.add(free); notes.push(`enemy ${g} (${f.name}, theirs) is now enemy ${free}`);
   }
@@ -249,8 +286,41 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
     for (const [g, f] of Object.entries(th.foes)) if (glyphTo.get(g) !== null) foes[glyphTo.has(g) ? glyphTo.get(g) : g] = f;
     th.foes = foes;
     const remap = rows => (Array.isArray(rows) ? rows : []).map(r => typeof r === 'string' ? [...r].map(c => (glyphTo.has(c) ? (glyphTo.get(c) || '.') : c)).join('') : r);
+    // ENT-7/V3-content-4: per-placement tunings follow their PLACEMENTS through the glyph
+    // remap. When two of their glyphs land on one target (identical foes, pool exhausted),
+    // a per-key copy would overwrite one list with the other and leave the merged room with
+    // fewer settings than placements — work its own gate refuses. So rebuild each touched
+    // def's lists positionally: walk the NEW map, each placement takes the tuning its
+    // source placement (same cell, old glyph) carried.
+    const rebuildFoeParams = (def, oldMap) => {
+      if (!isObj(def) || !isObj(def.foeParams) || !Array.isArray(oldMap) || !Array.isArray(def.map)) return;
+      const oldIndex = new Map();
+      const seen = {};
+      oldMap.forEach((row, r) => { for (let c = 0; c < String(row).length; c++) { const ch = row[c]; oldIndex.set(`${ch}@${c},${r}`, seen[ch] || 0); seen[ch] = (seen[ch] || 0) + 1; } });
+      const out = {}, sources = {};
+      def.map.forEach((row, r) => {
+        for (let c = 0; c < String(row).length; c++) {
+          const to = row[c];
+          const from = String(oldMap[r] || '')[c];
+          if (from === undefined) continue;
+          const target = glyphTo.has(from) ? glyphTo.get(from) : from;
+          if (!target || target !== to || !Object.hasOwn(foes, to)) continue; // only defined foe glyphs carry tunings
+          (sources[to] ||= new Set()).add(from);
+          const list = Array.isArray(def.foeParams[from]) ? def.foeParams[from] : [];
+          (out[to] ||= []).push(list[oldIndex.get(`${from}@${c},${r}`)] ?? {});
+        }
+      });
+      for (const [to, froms] of Object.entries(sources)) {
+        if (froms.size > 1) notes.push(`enemies ${[...froms].sort().join(' and ')} are the same foe, so both are now enemy ${to} here — their per-copy tunings were combined placement by placement`);
+      }
+      if (Object.keys(out).length) def.foeParams = out; else delete def.foeParams;
+    };
+    const mapsBefore = new Map();
+    for (const r of Object.values(th.rooms)) if (isObj(r) && Array.isArray(r.map)) mapsBefore.set(r, r.map);
+    for (const o of Object.values(th.overrides)) if (isObj(o) && Array.isArray(o.map)) mapsBefore.set(o, o.map);
     for (const r of Object.values(th.rooms)) if (isObj(r)) r.map = remap(r.map);
     for (const o of Object.values(th.overrides)) if (isObj(o)) o.map = remap(o.map);
+    for (const [def, oldMap] of mapsBefore) rebuildFoeParams(def, oldMap);
   }
 
   // 3. new rooms: the same id in a different place is a different room -> the next free number.
@@ -322,36 +392,45 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
   }
   if (roomTo.size) {
     for (const id of droppedRooms) { delete th.rooms[id]; delete th.scenery[id]; delete th.overrides[id]; }
-    const rid = id => (typeof id === 'string' && roomTo.has(id)) ? roomTo.get(id) : id;
-    const remap = obj => Object.fromEntries(Object.entries(obj).map(([id, v]) => [rid(id), v]).filter(([k]) => k !== null));
-    th.rooms = remap(th.rooms);
-    th.scenery = remap(th.scenery);
-    th.overrides = remap(th.overrides);
+    // Every reference of theirs to a renamed or dropped room follows it (ROOMDATA-1): section
+    // keys, doors, entries, `like`, lift and hatch targets, room flags. room-refs.js is the one
+    // list of those places, so a new reference field cannot be missed here.
+    const moved = remapRoomRefs(th, roomTo);
     // A door whose ends land on the same room after the rename (one end was recognised as
     // the room at that place, the other already named it) would be a self-door no save can
-    // accept (E7-1): drop it with a note, exactly like a door to a room mapped to null.
-    th.doors = th.doors.flatMap(([a, b, o]) => {
-      if (roomTo.get(a) === null || roomTo.get(b) === null) return [];
-      const na = rid(a), nb = rid(b);
-      if (na === nb) { notes.push(`door ${a}-${b} (theirs): both ends are now ${na}, so it was left out`); return []; }
-      return [[na, nb, o]];
-    });
-    for (const r of Object.values(th.rooms)) if (r.entries && typeof r.entries === 'object' && !Array.isArray(r.entries)) r.entries = Object.fromEntries(Object.entries(r.entries).map(([k, v]) => [rid(k), v]).filter(([k]) => k !== null));
+    // accept (E7-1): left out with a note, exactly like a door to a room mapped to null.
+    for (const [a, b, na] of moved.selfDoors) notes.push(`door ${a}-${b} (theirs): both ends are now ${na}, so it was left out`);
   }
 
-  // 4. rooms both of you changed: conflicts (a room = its tiles and its art layers)
+  // 4. rooms both of you changed. A room is made of parts (ROOM_PARTS): a part clashes only when
+  // both of you have it and it differs. Their parts you do not have are always added; a clashing
+  // part stays yours (ROOMDATA-5: one clash used to throw away every part of theirs, even ones
+  // you never had). The room is listed in `conflicts` when any part clashed, with a note naming
+  // the parts. With `takeTheirs`, a room with a clash is taken whole from theirs (E7-4): their
+  // tiles never end up under your art layers, or the reverse.
   const roomIds = new Set([...Object.keys(th.rooms), ...Object.keys(th.overrides), ...Object.keys(th.scenery)]);
   const out = clone(mine);
   for (const id of roomIds) {
-    const parts = ['rooms', 'overrides', 'scenery'];
-    const clash = parts.some(k => has(th[k], id) && has(mine[k], id) && !same(th[k][id], mine[k][id]));
-    if (clash) conflicts.push(id);
-    const take = !clash || takeTheirs;
-    for (const k of parts) if (has(th[k], id) && take) out[k][id] = th[k][id];
-    // Taking their whole room (E7-4): a part of yours they do not have goes too, so their
-    // tiles never end up under your scenery (or the reverse). Keeping yours already keeps
-    // every part, and parts neither side changed are untouched.
-    if (clash && takeTheirs) for (const k of parts) if (!has(th[k], id)) delete out[k][id];
+    const sections = ['rooms', 'overrides', 'scenery'];
+    const clashed = [], added = [];
+    const merged = {};
+    for (const k of sections) {
+      if (!has(th[k], id)) continue;
+      if (!has(mine[k], id)) { merged[k] = th[k][id]; added.push(SECTION_PART[k]); continue; }
+      if (same(th[k][id], mine[k][id])) continue;
+      const r = mergeParts(mine[k][id], th[k][id], ROOM_PARTS[k]);
+      merged[k] = r.value; clashed.push(...r.clashed); added.push(...r.added);
+    }
+    if (clashed.length) {
+      conflicts.push(id);
+      if (takeTheirs) {
+        for (const k of sections) if (has(th[k], id)) out[k][id] = th[k][id]; else delete out[k][id];
+        continue;
+      }
+      const c = unique(clashed), a = unique(added);
+      notes.push(`room ${id}: you both changed its ${listWords(c)}, so yours ${c.length > 1 ? 'are' : 'is'} kept${a.length ? `; added from theirs: ${listWords(a)}` : ''}`);
+    }
+    for (const k of sections) if (has(merged, k)) out[k][id] = merged[k];
   }
 
   // 5. the rest: add what is new, keep yours on a clash

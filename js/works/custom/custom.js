@@ -2,7 +2,10 @@
 // map author tool. Data lives in ./custom-data.js; with it empty, the game is exactly as shipped.
 //
 //   rooms     { [id]: { name, rects: [[x, y, w, h]] (world cells), map: [rows], params?, entries?,
-//               cond?, like?, music?, ambience?, world?, start?, worldName? } }   new rooms. id = district
+//               cond?, like?, music?, ambience?, world?, start?, worldName?, foeParams? } }   new rooms. id = district
+//               `foeParams`: per-placement tunings for your own foes (ENT-7): { [glyph]: [{hp?, speed?,
+//               damage?}] } with one entry per placement of that glyph in reading order; the Room editor
+//               keeps it synced to the map on every commit, and erasing a foe clears its slots.
 //               letter + number (A9, B12, C10...). `like`: the shipped room whose ambience the new room
 //               borrows (default per district). `music` / `ambience`: the room's own sound, overriding
 //               the district's music and the borrowed ambience (./room-sound.js lists the choices;
@@ -19,23 +22,31 @@
 //               shape: [{ kind: 'metronome', c, r, row, bands: [[c0, c1], ...] } |
 //               { kind: 'lantern', c, r, panes: { c0, c1, r, w } } | { kind: 'bell', c, r }].
 //               The Room editor's Traps settings write these; without them a new room has none.
-//   overrides { [id]: { map: [rows], params? } }   a shipped room repainted in the editor (same size).
+//   overrides { [id]: { map: [rows], params?, foeParams? } }   a shipped room repainted in the editor (same size);
+//               `foeParams` as on rooms above (per-placement tunings, reading order).
 //   doors     [[a, b, { cell?, off?, size?, orient? }]]  extra doors (at least one room is new); orient 'V'|'H' picks the shared wall when both kinds exist; the author
 //               tool carves them like the shipped ones (tools/works/author-works.mjs).
-//   foes      { [glyph]: { name, base, hp, sprite, air } }   new enemy types; glyph is a digit 1-9;
+//   foes      { [glyph]: { name, base, hp, sprite, air } }   new enemy types; glyph is one of
+//               FOE_GLYPH_POOL (the digits 1-9 first, then spare letters like C, D, E: ENT-4).
 //               base is a proven behaviour (crawler, sentry, pod, charger, drifter, bulwark).
 //               Optional speed (0.5-2, a multiplier) and damage (1-3, touch and shot damage);
 //               missing means exactly the base behaviour.
-//   foes also: size (1-4: drawn and hit box scale), boss (a name plate and health bar while it is near;
-//               never returns once beaten).
+//   foes also: size (1-4: drawn and hit box scale), tier ('enemy' | 'mini' | 'boss'; the legacy
+//               boss:true means 'boss', and mini/boss also write boss:true so older copies still
+//               show the name plate and health bar; never returns once beaten), and for a mini-boss
+//               an optional reward ('vessel': a heart piece appears where it falls).
+//               Health caps by tier (ENT-1): enemy 99, mini/boss 999 — editors, gate and runtime
+//               all read foeHpCap, so what is saved is what is played.
 //   foes boss also: fight { phases: [{ from: 0-1 (health fraction the phase starts at), moves:
 //               [{ move, n?, wait? }] }] } — the Boss editor's attack timeline, 1-3 phases of at
 //               most 12 moves each; move ids and numbers are in ./boss-moves.js, run by
 //               ./boss-fight.js. Without it a boss behaves like its base, as before.
 //   sprites   { [name]: { palette: { ch: '#rrggbb' | null }, frames: [[rows]], fps?, facesLeft?, kind? } }
 //               pixel art in the js/sprites*.js format (any size up to 512 x 512). kind is only a label.
-//   scenery   { [roomId]: { hideSky?, hideWall?, sky?: [top, bottom], items: [item], tiles: { 'c,r': block } } }
-//               presentation only; edgeShadows? toggles wall edge shading. item: { art? | effect, tint?, layer: 'sky' | 'back' | 'front', x, y, scale?, flip?, depth?,
+//   scenery   { [roomId]: { hideSky?, hideWall?, sky?: [top, bottom], likeWall?, likeWallFit?, items: [item], tiles: { 'c,r': block } } }
+//               presentation only; edgeShadows? toggles wall edge shading. likeWall is a room id whose
+//               painted back wall this room borrows by reference, fitted by likeWallFit (stretch by
+//               default). item: { art? | effect, tint?, layer: 'sky' | 'back' | 'front', x, y, scale?, flip?, depth?,
 //               alpha?, repeat?, fps? }. Effects are known Astra library keys; tint is optional #rrggbb.
 //               On screen an item sits at (x - cam.x * depth, y - cam.y * depth):
 //               depth 0 stays put on the screen (a moon), 0.2 is far away, 1 moves with the room, above 1
@@ -58,7 +69,31 @@ export const CUSTOM = {
 export const GAME_BOSSES = ['counterweight', 'registrar', 'clerk', 'weighmaster', 'matron', 'abbess', 'scrivener'];
 export const FOE_BASES = ['crawler', 'sentry', 'pod', 'charger', 'drifter', 'bulwark'];
 export const AIR_BASES = new Set(['sentry', 'pod', 'drifter']);
-export const FOE_GLYPHS = '123456789';
+// Editor-foe glyphs (ENT-4): the digits 1-9 first (existing work keeps working, and keys 1-9 still
+// quickly pick the first nine), then the capital letters no shipped room or tile uses (lower-case is
+// all taken by the game's own foes and pieces). One character each, case-sensitive, like every map
+// glyph. The author gate (tools/works/custom-apply.mjs) allows exactly the defined foes' glyphs.
+export const FOE_GLYPH_POOL = '123456789CDEIJNOQTUVWZ';
+export const FOE_GLYPHS = FOE_GLYPH_POOL;
+// Tiers (ENT-8): an enemy has no bar; a mini-boss gets the bar and may keep a reward; a boss gets
+// the bar and runs its fight plan. Legacy boss:true reads as 'boss' (and writes back as boss:true
+// beside tier, so an older copy of the game still shows its bar).
+export const FOE_TIERS = ['enemy', 'mini', 'boss'];
+export const foeTier = f => {
+  const t = FOE_TIERS.includes(f && f.tier) ? f.tier : null;
+  if (t && f.boss !== undefined) {
+    // A stale pair (a patch that flipped only the legacy boolean) follows the boolean: boss:false
+    // means plain enemy, boss:true with tier enemy means boss. UI patches always write both in step.
+    if ((t !== 'enemy') !== !!f.boss) return f.boss ? 'boss' : 'enemy';
+    return t;
+  }
+  if (t) return t;
+  return f && f.boss ? 'boss' : 'enemy';
+};
+// The one health cap (ENT-1): the same number in the editors, the author gate and the game.
+export const foeHpCap = f => (foeTier(f) === 'enemy' ? 99 : 999);
+// A mini-boss's optional reward: only a vessel (a heart piece where it falls) exists today.
+export const foeReward = f => (foeTier(f) === 'mini' && f && f.reward === 'vessel' ? 'vessel' : null);
 export const BASE_SOUND = { crawler: 'salvager', sentry: 'eye', pod: 'carrier', charger: 'piston', drifter: 'tracker', bulwark: 'choir' };
 export const LIKE = { A: 'A2', B: 'B2', C: 'C5' };
 
@@ -87,18 +122,34 @@ export const customKind = glyph => `wk_custom${glyph}`;
 export const foeSpeed = f => { const s = Number(f && f.speed); return Number.isFinite(s) ? Math.max(0.5, Math.min(2, s)) : 1; };
 export const foeDamage = f => { const d = Math.round(Number(f && f.damage)); return Number.isFinite(d) ? Math.max(1, Math.min(3, d)) : 1; };
 export const customFoes = () => Object.entries(asObject(CUSTOM.foes))
-  .filter(([g, f]) => FOE_GLYPHS.includes(g) && g.length === 1 && f && typeof f === 'object' && FOE_BASES.includes(f.base))
+  .filter(([g, f]) => FOE_GLYPH_POOL.includes(g) && g.length === 1 && f && typeof f === 'object' && FOE_BASES.includes(f.base))
   .map(([glyph, f]) => ({ glyph, kind: customKind(glyph), ...f, air: f.air ?? AIR_BASES.has(f.base) }));
+// The one foe descriptor contract (ADR-1, ENT-9/ENT-13): every foe, shipped or editor-made,
+// materializes the same shape for the room brushes, the Library, search, the Bestiary, Show-me
+// and the author gate. Editor-made foes are built here; shipped foes are built by the same shape
+// in editor/shared/foe-core.js (gameFoeDescriptor) from the game's own tables.
+export function customFoeDescriptor(f) {
+  const tier = foeTier(f);
+  return {
+    id: `custom:${f.glyph}`, glyph: f.glyph, name: f.name || (tier === 'enemy' ? 'Enemy' : 'Boss'),
+    tier, source: 'custom', behaviour: f.base, sprite: { drawing: typeof f.sprite === 'string' && f.sprite ? f.sprite : null },
+    hp: Math.max(1, Math.min(foeHpCap(f), Math.round(f.hp) || 3)),
+    hpDormant: ((Math.round(f.hpDormant) || Math.round(f.hp) || 0) > foeHpCap(f) ? Math.min(999, Math.round(f.hpDormant) || Math.round(f.hp)) : null), speed: foeSpeed(f), damage: foeDamage(f),
+    size: Math.max(1, Math.min(4, Math.round(f.size) || 1)), air: f.air ?? AIR_BASES.has(f.base),
+    fight: tier === 'boss' ? (f.fight || null) : null, reward: foeReward(f), ownBehaviour: false,
+    sound: BASE_SOUND[f.base] || 'salvager', blurb: '',
+  };
+}
 export const customRoomIds = () => Object.keys(asObject(CUSTOM.rooms)).filter(id => /^[ABC][0-9]{1,2}$/.test(id));
 export const likeOf = id => (asObject(CUSTOM.rooms)[id] && asObject(CUSTOM.rooms)[id].like) || LIKE[id[0]] || 'A2';
 
-// '#rgb', '#rrggbb' or '#rrggbbaa' as [r, g, b, a]; null for transparent.
+// '#rgb', '#rgba', '#rrggbb' or '#rrggbbaa' as [r, g, b, a] (0-255); null for transparent, and
+// null for anything else: a 7- or 9-digit typo or a non-hex digit is not a colour (SPRITE-7).
 function rgba(col) {
-  if (!col || typeof col !== 'string' || col[0] !== '#') return null;
+  if (typeof col !== 'string' || !/^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(col)) return null;
   let x = col.slice(1);
   if (x.length === 3 || x.length === 4) x = [...x].map(c => c + c).join('');
-  const n = x.length >= 6 ? [0, 2, 4, 6].map(i => parseInt(x.slice(i, i + 2) || 'ff', 16)) : null;
-  return n && n.every(v => v >= 0) ? n : null;
+  return [0, 2, 4, 6].map(i => parseInt(x.slice(i, i + 2) || 'ff', 16));
 }
 
 export const BLOCK_BASES = ['#', '=', 'X', 'Y', '^', 'v', '<', '>', '~', '.'];
@@ -112,7 +163,9 @@ export function spriteCanvas(sprite, frame = 0, scale = 1) {
   if (!rows || !rows.length || typeof rows[0] !== 'string' || !rows[0].length) return null;
   const c = document.createElement('canvas');
   const w = c.width = rows[0].length, h = c.height = rows.length;
-  const g = c.getContext('2d'), img = g.createImageData(w, h), px = img.data, lut = {};
+  const g = c.getContext('2d'), img = g.createImageData(w, h);
+  if (!img || !img.data) return null; // a context with no ImageData (a stub): no picture, never a crash while drawing
+  const px = img.data, lut = {};
   for (const [ch, col] of Object.entries(sprite.palette || {})) lut[ch] = rgba(col);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const v = lut[rows[y][x]];

@@ -47,7 +47,8 @@
 // T = { grid, c, r, hash(i), pal, W, H, solid(c, r), kind(c, r), auth(c, r), id }
 import { makeCanvas } from '../../../core/art.js';
 
-export const ink = '#171931', gold = '#ffca42', milk = '#fffbd5', fire = '#ff4c26', ice = '#88fffa';
+import { ink, gold, milk, fire, ice } from '../../../core/palette.js';
+export { ink, gold, milk, fire, ice };
 export const TILE = 16, VW = 480, VH = 270;
 const M = 24; // plane margin (screen shake, rounding)
 

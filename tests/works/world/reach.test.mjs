@@ -14,7 +14,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../../support/harness.mjs';
-import { ROOMS, DOOR_TABLE } from '../../../js/works/rooms.js';
+import { ROOMS, DOOR_TABLE, WORLDS } from '../../../js/works/rooms.js';
 import { RECTS } from '../../../js/works/world/layout.js';
 
 // Synthetic rooms (ids 'Z…', never in ROOM_ORDER): a ledge by a door, then a 20-wide pit 16 rows
@@ -50,6 +50,41 @@ test('reach self-check: a pit with no way back is a pocket; a plank staircase re
   assert.deepEqual(s.pockets, [], 'ZS: the staircase leads back out (no pocket)');
 });
 
+// Separate maps wake the hero at their start room's P, so that spot is an entrance too (V5-tests-2).
+test('reach: every separate map\'s start spot is judged: sealed in rock it has no way out', () => {
+  const world = (id, roomIds, tiles, doors) => {
+    const g = Array.from({ length: 17 }, (_, r) => Array.from({ length: 30 }, (_, c) => (r === 0 || c === 0 || c === 29 || r >= 16 ? '#' : '.')));
+    for (const d of doors) for (let r = d.a; r <= d.b; r++) g[r][d.wall] = '.';
+    for (const [c, r, ch] of tiles) g[r][c] = ch;
+    const [start] = roomIds;
+    ROOMS[start] = { name: start, district: 'A', zone: 'Test', zoneId: 'wk_intake', map: g.map(l => l.join('')) };
+    DOOR_TABLE[start] = doors;
+    RECTS[start] = [[cell, 60, 1, 1]];
+    cell += 2;
+    WORLDS[id] = { id, name: id, start, rooms: roomIds };
+    return reach.tableB([start]).filter(x => x.from === 'P');
+  };
+  const door = [{ to: 'ZQ', side: 'L', wall: 0, a: 12, b: 15 }];
+  // A rock box around columns 9-13, rows 11-15.
+  const box = [...[9, 10, 11, 12, 13].map(c => [c, 11, '#']), ...[12, 13, 14, 15].flatMap(r => [[9, r, '#'], [13, r, '#']])];
+  const stuck = rows => rows.filter(x => !x.ok || x.pockets.length).length;
+  const rowsPerStart = 6 * 2; // gear sets x tiers
+  const cases = [
+    ['sealed in rock, with another room to get to', ['ZT', 'ZQ'], [...box, [11, 15, 'P']], door, rowsPerStart],
+    ['beside its door', ['ZU', 'ZQ'], [[5, 15, 'P']], door, 0],
+    ['painted above the floor', ['ZV', 'ZQ'], [[5, 9, 'P']], door, 0],
+    ['a one-room level with its Goal in reach', ['ZW'], [[5, 15, 'P'], [20, 15, 'F']], [], 0],
+    ['a one-room level with its Goal up in the air', ['ZX'], [[5, 15, 'P'], [20, 13, 'F']], [], 0],
+    ['a one-room level walled off from its Goal', ['ZY'], [...box, [11, 15, 'P'], [20, 15, 'F']], [], rowsPerStart],
+  ];
+  for (const [what, ids, tiles, doors, bad] of cases) {
+    const rows = world(`map-${ids[0].toLowerCase()}`, ids, tiles, doors);
+    assert.equal(rows.length, rowsPerStart, `${what}: P is judged for every gear set and tier`);
+    assert.equal(stuck(rows), bad, `${what}: ${JSON.stringify(rows.find(x => !x.ok || x.pockets.length) || rows[0])}`);
+  }
+  assert.deepEqual(world('map-zz', ['ZZ'], [[5, 15, 'P']], []), [], 'one room, no door, no Goal: nowhere to get to');
+});
+
 test('reach: C6 exits depend on the entrance (sword: back out only; hook: all)', () => {
   // The physics facts behind progress.js's per-entrance C6 model (comfortable tier):
   // whichever door you entered C6 by, that door is sword-easy back out, crossing to a
@@ -63,6 +98,11 @@ test('reach: C6 exits depend on the entrance (sword: back out only; hook: all)',
 });
 
 test('(b) every entrance x gear x tier: the player can leave, and nothing reachable is a dead end', { timeout: 240000 }, () => {
+  // Every entrance of every room — shipped, main-map editor rooms and separate-map
+  // rooms alike, each judged from its own entrances (tableB enumerates them): a pocket
+  // with no way back out is a softlock wherever the room lives, so it cannot reach
+  // `npm run check` green (DEC-1 reversed in wave 2). The editor flags the same trap
+  // before sharing (the room checklist's way-back step).
   const rows = reach.tableB();
   const fails = [];
   for (const x of rows) {

@@ -1,4 +1,5 @@
 import { VIEW_W, VIEW_H } from '../config.js';
+import { blinkOn, flashesReduced } from '../core/flash.js';
 import { drawSprite } from '../core/art.js';
 import { playerSprite, weaponPivot } from '../entities/player.js';
 import { renderEnemy } from '../entities/enemy.js';
@@ -16,7 +17,7 @@ import { drawHome, homeVisible } from '../ui/home.js';
 import { drawFps } from '../ui/fps.js';
 import { drawWorksWorld, drawWorksFront, drawWorksHud, worksHidePlayer } from '../works/view/render.js';
 import { drawWorksTitle } from '../works/view/title.js';
-import { worksLook, sceneFrame, drawSceneBack, sceneTerrain, drawSceneLight, drawSceneWorld, drawSceneFront, withSceneArt, drawLookHero, drawLookHeroDeath, drawLookTrail, heroOwnsBlade } from '../works/view/look.js';
+import { worksLook, sceneFrame, drawSceneBack, sceneTerrain, drawSceneBlocks, drawSceneLight, drawSceneWorld, drawSceneFront, withSceneArt, drawLookHero, drawLookHeroDeath, drawLookTrail, heroOwnsBlade } from '../works/view/look.js';
 
 const PAD_RETICLE = 40;
 
@@ -36,12 +37,13 @@ function drawSliced(g, img, destX, destY, viewX, viewY) {
 }
 
 function drawPlayer(g, world) {
-  const p = world.player, s = playerSprite(p);
+  const p = world.player, s = playerSprite(p, world.sword && world.sword.slash);
   const x = p.x + p.w / 2, y = p.y + p.h - s.img.height / 2;
   // Hurt: blink. Dash invulnerability: faint cyan ghost under the sprite.
-  if (p.hurtT > 0 && Math.floor(p.hurtT * 30) % 2 === 0) g.globalAlpha = 0.35;
+  // Reduce flashes: the same see-through look, held steady instead of blinking (ANIM-5).
+  if (p.hurtT > 0 && blinkOn(p.hurtT, 30)) g.globalAlpha = flashesReduced() ? 0.6 : 0.35;
   // Chapter damage invulnerability: a slower blink for as long as it lasts.
-  if (p.iframeT > 0 && Math.floor(p.iframeT * 12) % 2 === 0) g.globalAlpha = 0.45;
+  if (p.iframeT > 0 && blinkOn(p.iframeT, 12)) g.globalAlpha = flashesReduced() ? 0.6 : 0.45;
   drawSprite(g, s.img, x, y, { flip: s.flip });
   g.globalAlpha = 1;
 }
@@ -98,6 +100,7 @@ export function render(screen, world, input, menu) {
   g.translate(-cam.x, -cam.y);
   if (scene) {
     drawSliced(g, sceneTerrain(world.level, world, cam, scene, sf), 0, 0, cam.x, cam.y);
+    drawSceneBlocks(g, world, cam, scene, sf); // animated custom blocks live over the baked plate
     g.save();
     g.setTransform(1, 0, 0, 1, 0, 0);
     drawSceneLight(g, world, cam, scene, sf);

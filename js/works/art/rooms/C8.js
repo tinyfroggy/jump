@@ -1,7 +1,8 @@
 import { room } from '../astra/world.js';
-import { reed, iron } from '../astra/engraving.js';
+import { reed, iron, pen } from '../astra/engraving.js';
 import { registrarMotion } from '../astra/registry789.js';
 import { sceneryOf } from '../../custom/art.js';
+import { makeCanvas } from '../../../core/art.js';
 
 const ink = '#090e1c';
 const dusk = ['#0e1526', '#162436', '#223648', '#384f5c'];
@@ -25,6 +26,7 @@ function hallSky({ box, oval, line }, w, h) {
   }
 }
 
+const ribbons = new Map();
 export default room(
   ({ box, line, oval, tendon, wheel }) => {
     // 1. Monumental low-contrast open book-spine vaults arching symmetrically from the center gutter (x = 480)!
@@ -91,17 +93,25 @@ export default room(
     box(reed[1], 232, 518, 31, 3);
   },
   (p, t, f) => {
-    const { line, box } = p;
     const own = sceneryOf(f.id);
     if (own && own.hideWall) return;
     const m = registrarMotion(t, f.opts.reduceMotion);
     const sw = Math.round(m.ribbon * 5);
     // Two solemn deep-crimson bookmark ribbons hanging gently down from the central book-spine vault!
-    for (const [rx, len] of [[466, 118], [494, 96]]) {
-      line('#261122', 6, rx, 0, rx + Math.round(sw * 0.5), Math.round(len * 0.55), rx + sw, len);
-      line('#5c2032', 3, rx, 0, rx + Math.round(sw * 0.5), Math.round(len * 0.55), rx + sw, len);
-      box(brass, rx + sw - 2, len - 3, 5, 3);
+    // Painted once per sway offset (the animation is a small integer shift) and blitted (PLAY-5).
+    const { g } = p;
+    if (!ribbons.has(sw)) {
+      const RX = 456, RW = 50, RH = 124;
+      const cv = makeCanvas(RW, RH), rp = pen(cv.getContext('2d'));
+      for (const [rx, len] of [[466, 118], [494, 96]]) {
+        const lx = rx - RX;
+        rp.line('#261122', 6, lx, 0, lx + Math.round(sw * 0.5), Math.round(len * 0.55), lx + sw, len);
+        rp.line('#5c2032', 3, lx, 0, lx + Math.round(sw * 0.5), Math.round(len * 0.55), lx + sw, len);
+        rp.box(brass, lx + sw - 2, len - 3, 5, 3);
+      }
+      ribbons.set(sw, cv);
     }
+    g.drawImage(ribbons.get(sw), 456, 0);
   },
   hallSky,
 );

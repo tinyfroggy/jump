@@ -16,13 +16,17 @@
 //
 // The small arena kit below (arenaOf, wellInside, addPart, place, bar drawing) is shared with
 // js/works/bosses/registrar.js.
-import { TILE, VIEW_W, VIEW_H } from '../../config.js';
+import { TILE, VIEW_W } from '../../config.js';
+import { blinkOn } from '../../core/flash.js';
+import { ENV_OPTS } from '../../env/env.js';
 import { center, norm, rand, pick } from '../../core/math.js';
 import { ART, drawSprite } from '../../core/art.js';
 import { play } from '../../core/audio.js';
 import { registerEnemyKind, createEnemy } from '../../entities/enemy.js';
+import { playerOverlapsBox } from '../../entities/hitboxes.js';
 import { fireHostile } from '../../entities/hostile.js';
-import { COLORS, fontSize, setFont } from '../../ui/theme.js';
+import { fire, ice, gold } from '../../core/palette.js';
+import { fontSize, setFont } from '../../ui/theme.js';
 import { T } from '../../chapter/room-level.js';
 import { registerBoss } from './registry.js';
 
@@ -167,7 +171,7 @@ export function drawBossBar(ctxOrScreen, view, label, frac, phase, phases, open)
   const ctx = screen.ctx, S = screen.scale || 1, offX = screen.offX || 0, offY = screen.offY || 0;
   const vw = screen.w || VIEW_W;
   const size = fontSize({ scale: S }), q = Math.max(1, Math.round(size / 11));
-  const black = '#0d1120', ember = '#ff4c26', cream = '#fff0cc', ice = '#88fffa';
+  const black = '#0d1120', ember = fire, cream = '#fff0cc';
   setFont(ctx,size);
   const name = Math.ceil(ctx.measureText(label).width), stamp = Math.ceil(ctx.measureText('OPEN').width)+6*q;
   const pips = 8*q*phases;
@@ -193,7 +197,7 @@ export function drawBossBar(ctxOrScreen, view, label, frac, phase, phases, open)
   rect(open ? ice : ember,W-S,3*S,S,H-6*S);
   for (let i=0;i<phases;i++) {
     const l = W-pips-3*q+8*q*i;
-    const c = i+1 === phase ? '#ffca42' : '#92a4ac';
+    const c = i+1 === phase ? gold : '#92a4ac';
     rect(c,l,ry,5*q,5*q);
     if (i+1 !== phase) rect(black,l+q,ry+q,3*q,3*q);
     if (i+1 < phase) rect(black,l,ry+2*q,5*q,q);
@@ -239,11 +243,19 @@ registerEnemyKind('cw_weight', {
 // --- lifecycle --------------------------------------------------------------------------------
 function create(world, run, info) {
   const A = arenaOf(world, info);
+  // PLAY-2: the K anchor can sit far above the arena floor (B6 is 34 rows tall, K at row 8).
+  // Hang the counterweight low enough that a grounded hero can see the foreman and weight:
+  // floorY - 13 tiles puts the body and dangling weight in the upper half of the 270 px view
+  // while leaving room for the sweep and crush descents. Nudge it 8 px right of K so the body
+  // clears the left edge of the camera's rightmost framing at the arena's entry door.
+  const homeX = Math.max(A.kx, Math.min(A.kx + 8, A.right - 64 - CW.weight.w / 2));
+  const homeY = Math.max(A.ky, A.floorY - 13 * TILE);
   const st = {
     name: 'counterweight', info, A, active: false, defeated: false, phase: 1, hp: CW.hp, max: CW.hp,
     state: 'dormant', t: 0, time: 0, step: 0, iframe: 0, flash: 0, open: false, windowDmg: 0,
-    home: { x: A.kx, y: A.ky }, bx: A.kx, by: A.ky, wx: A.kx + 64, wy: A.ky + 34, hot: false,
+    home: { x: homeX, y: homeY }, bx: homeX, by: homeY, wx: homeX + 64, wy: homeY + 34, hot: false,
     target: null, locked: false, side: 1, shots: 0, deathT: 0, log: [], hitsBy: {}, damage: 0,
+    cx: homeX, cy: homeY,
   };
   st.body = addPart(world, 'cw_body', st.bx, st.by, { boss: st });
   st.weight = addPart(world, 'cw_weight', st.wx, st.wy, { boss: st });
@@ -453,7 +465,7 @@ function update(world, st, dt) {
   syncParts(st);
   pushPlayerOutOfWeight(world, st);
   // The weight hurts only while it moves hot.
-  if (st.hot && overlaps(p, st.weight.x, st.weight.y, st.weight.w, st.weight.h, 2) && world.damagePlayer) {
+  if (st.hot && playerOverlapsBox(p, world, st.weight.x, st.weight.y, st.weight.w, st.weight.h, 2) && world.damagePlayer) {
     world.damagePlayer(1, st.wx, st.wy, st.state === 'sweep' ? 'cw_sweep' : 'cw_crush');
   }
 }
@@ -595,7 +607,7 @@ function restTravel(world, st, dt, k) {
   }
   restWeight(st, dt, k);
 }
-function syncParts(st) { place(st.body, st.bx, st.by); place(st.weight, st.wx, st.wy); }
+function syncParts(st) { place(st.body, st.bx, st.by); place(st.weight, st.wx, st.wy); st.cx = st.bx; st.cy = st.by; }
 
 // A landed weight is a physical block (P6-4): while it falls or sweeps it hurts
 // on contact and the knockback clears the player, and while it travels (rise,
@@ -633,7 +645,7 @@ function pushPlayerOutOfWeight(world, st) {
 // --- drawing (world space) ----------------------------------------------------------------------
 function render(g, world, st) {
   const t = world.t || 0, A = st.A, ph = st.phase - 1;
-  const blink = (hz) => Math.floor(t * hz) % 2 === 0;
+  const blink = (hz) => blinkOn(t, hz); // steady when flashes are reduced (ANIM-5)
   // Telegraphs first (under the parts).
   if (st.state === 'sweep_tele' || st.state === 'sweep') {
     const y = Math.round(A.floorY - CW.sweep.lift), k = st.state === 'sweep' ? 1 : Math.min(1, st.t / CW.sweep.tele[ph]);
@@ -679,7 +691,7 @@ function render(g, world, st) {
   if (st.state === 'rivet_tele' || st.state === 'sweep_tele' || st.state === 'crush_tele') f = 1;
   else if (st.state === 'rivet_fire' || st.state === 'sweep' || st.state === 'crush_fall') f = 2;
   else if (st.state === 'stuck' || st.state === 'dying' || st.state === 'dead') f = 3;
-  if (st.flash > 0) f = 4;
+  if (st.flash > 0 && !ENV_OPTS.reduceFlashes) f = 4;
   if (dead) g.globalAlpha = 0.55;
   sprite(g, 'wk_cw_body', f, st.bx, st.by - 2, { flip: st.state === 'stuck' && st.side < 0 });
   g.globalAlpha = 1;

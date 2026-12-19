@@ -8,6 +8,7 @@ import { CATEGORIES, buildCatalog, filterCatalog, countByCategory, roomsWithGlyp
 import { GAME_ENEMIES, GAME_BOSSES, GAME_BOSS_INFO, GAME_TRAPS, TRAP_KINDS, trapTemplate, GAME_GUNS, NEW_ROOM_PIECES, PIECE_CHOICES, glyphPlaces, syncPieceParams, bossRoomAdvice } from '../../editor/shared/game-things.js';
 import { trapErrors } from '../../tools/works/custom-apply.mjs';
 import { levelChecklist, checklistProgress, standable } from '../../editor/rooms/level-checklist.js';
+import { loadWayBackGame, roomWayBack } from '../../editor/rooms/way-back.js';
 import { copyForEditing } from '../../editor/art/art-logic.js';
 import { friendlyMessage, parseProblem } from '../../editor/rooms/live-checks-core.js';
 import { WORKSPACES } from '../../editor/studio/workspaces.js';
@@ -86,16 +87,19 @@ test('game bosses in your rooms: the advice says what the room still needs', () 
   assert.match(friendlyMessage(p), /'dragon' is not one of the game's bosses/);
 });
 
-test('make a level: steps tick off as the room grows', () => {
+test('make a level: steps tick off as the room grows', async () => {
   const empty = Array(10).fill('.'.repeat(20));
   let steps = levelChecklist({ map: empty });
-  assert.deepEqual(steps.map(s => s.id), ['door', 'floor', 'enemy', 'danger', 'rest', 'reward', 'save', 'play']);
+  assert.deepEqual(steps.map(s => s.id), ['door', 'floor', 'way-back', 'enemy', 'danger', 'rest', 'reward', 'save', 'play']);
+  assert.match(steps[0].hint, /unreachable/, 'a doorless room says plainly that nobody can reach it');
   let p = checklistProgress(steps);
   assert.deepEqual([p.done, p.total, p.next.id], [0, 5, 'door']);
 
   const room = [...Array(7).fill('.'.repeat(20)), '..c....^...r...o....', '#'.repeat(20), '#'.repeat(20)];
   assert.equal(standable(room), 19); // the spike stands on rock: not ground to stand on
-  steps = levelChecklist({ map: room, doors: 1, saved: true, played: true });
+  const game = await loadWayBackGame();
+  const wayBack = roomWayBack(game, { map: room, doorways: [{ side: 'L', wall: 0, a: 3, b: 6 }] });
+  steps = levelChecklist({ map: room, doors: 1, wayBack, saved: true, played: true });
   p = checklistProgress(steps);
   assert.deepEqual([p.done, p.total, p.next], [5, 5, null]);
   assert.ok(steps.every(s => s.done));
@@ -104,14 +108,49 @@ test('make a level: steps tick off as the room grows', () => {
   const mine = [...Array(8).fill('.'.repeat(20)).slice(0, 7), '.....1..............', '#'.repeat(20), '#'.repeat(20)];
   assert.equal(levelChecklist({ map: mine }).find(s => s.id === 'enemy').done, false);
   assert.equal(levelChecklist({ map: mine, foeGlyphs: ['1'] }).find(s => s.id === 'enemy').done, true);
-  const boss = levelChecklist({ map: room, doors: 1, boss: 'counterweight', saved: true, played: true });
+  const boss = levelChecklist({ map: room, doors: 1, wayBack, boss: 'counterweight', saved: true, played: true });
   assert.deepEqual(boss.filter(s => !s.done).map(s => s.id), ['boss-anchor', 'boss-gates']);
   assert.equal(checklistProgress(boss).next.fix.brush, 'K');
+
+  // The way-back step runs the game's physics: a deep pit under the door with no climb back
+  // is flagged; the same pit with steps every few rows is not. (Door opening in the left wall.)
+  const pit = (stairs) => {
+    const W = 30, H = 51, g = Array.from({ length: H }, () => Array(W).fill('.'));
+    for (let c = 0; c < W; c++) { g[0][c] = '#'; g[H - 1][c] = '#'; g[H - 2][c] = '#'; }
+    for (let r = 0; r < H; r++) { g[r][0] = '#'; g[r][W - 1] = '#'; }
+    g[8][0] = g[9][0] = g[10][0] = g[11][0] = '.';
+    for (let c = 1; c <= 6; c++) g[12][c] = '='; // the ledge just inside the door
+    if (stairs) for (let r = H - 5; r >= 5; r -= 3) for (let c = 2; c <= W - 3; c++) g[r][c] = '=';
+    return g.map(l => l.join(''));
+  };
+  const [deep, stepped] = [false, true].map(s => roomWayBack(game, { map: pit(s), doorways: [{ side: 'L', wall: 0, a: 8, b: 11 }] }));
+  assert.ok(deep.pockets.length > 0, 'a deep pit under the door is a pocket');
+  assert.equal(stepped.pockets.length, 0, 'steps back up remove the pocket');
+  assert.equal(levelChecklist({ map: pit(false), doors: 1, wayBack: deep }).find(s => s.id === 'way-back').done, false);
+  assert.equal(levelChecklist({ map: pit(true), doors: 1, wayBack: stepped }).find(s => s.id === 'way-back').done, true);
+
+  // The gate warning is visible whenever a gate is painted (boss or not), and clears
+  // once it seals: saving stays free throughout (wave 3 — warning, not a refusal).
+  const loneGate = [...Array(4).fill('.'.repeat(20)), '.....G..............', '#'.repeat(20), '#'.repeat(20)];
+  const gateStep = levelChecklist({ map: loneGate, doors: 1 }).find(s => s.id === 'boss-gates');
+  assert.ok(gateStep, 'a painted gate shows the warning step even without a boss yet');
+  assert.equal(gateStep.done, false);
+  assert.equal(gateStep.optional, true, 'without a boss it advises, it does not block the must-do steps');
+  assert.match(gateStep.hint, /does not seal yet/, 'the warning says the gate does not seal yet');
+  const sealedGate = loneGate.map((l, r) => {
+    if (r === 2) return l.slice(0, 5) + '#' + l.slice(6); // rock above the gate column
+    if (r === 3) return l.slice(0, 5) + 'G' + l.slice(6); // gate column rows 3-4, floor below
+    return l;
+  });
+  assert.equal(levelChecklist({ map: sealedGate, doors: 1 }).find(s => s.id === 'boss-gates').done, true, 'rock past both ends seals it and clears the warning');
 });
 
 test('copy a game drawing: a deep copy, the white hit flash frame dropped', () => {
   const src = { palette: { a: '#123456', w: '#ffffff' }, frames: [['aa', 'a.'], ['.a', 'aa'], ['ww', 'w.']], fps: 8 };
-  const { sprite, flash } = copyForEditing(src);
+  // A game enemy's flash frame is a white silhouette over transparency (ART-5): the game-copy
+  // path opts into dropping it; copyForEditing's default keeps partly transparent frames.
+  assert.equal(copyForEditing(src).flash, false, 'default copyForEditing does not call a partly transparent white frame a flash');
+  const { sprite, flash } = copyForEditing(src, { allowGameFlash: true });
   assert.equal(flash, true);
   assert.equal(sprite.frames.length, 2);
   assert.equal(sprite.fps, 8);
@@ -120,7 +159,9 @@ test('copy a game drawing: a deep copy, the white hit flash frame dropped', () =
   const still = copyForEditing({ palette: { a: '#123456' }, frames: [['a']] });
   assert.equal(still.flash, false);
   assert.equal(still.sprite.frames.length, 1);
-  assert.equal(still.sprite.fps, 6);
+  // Wave 3 (V1-ARTANIM-2): no fps is invented for a source that names none -- the copy then
+  // plays at the game's speeds until the artist sets a timing in the editor.
+  assert.equal(still.sprite.fps, undefined);
 });
 
 test('library: everything the game ships is in it, with where it is used', () => {
@@ -190,6 +231,18 @@ test('studio: the Library has its place, Search and Home point to it', () => {
   assert.equal(WORKSPACES[1].id, 'library');
   assert.ok(ACTIONS.some(a => a.view === 'library'));
   assert.ok(ACTIONS.some(a => a.id === 'make-level' && a.view === 'rooms' && a.click === '#new'));
+});
+
+test('V1-studio-2: Other game art cards carry plain names, never a bare sprite key', () => {
+  const cat = buildCatalog({ data: {}, maps: MAPS, rooms: ROOMS, game: GAME });
+  const art = cat.filter(e => e.cat === 'art');
+  assert.ok(art.length > 0, 'the Other game art kind has cards');
+  for (const e of art) {
+    const key = e.id.replace(/^art:/, '');
+    assert.notEqual(e.label, key, `${key} is humanized, not shown raw`);
+    assert.doesNotMatch(e.label, /^[a-z]+_[a-z_]+$/, `${key} label "${e.label}" is not a snake_case key`);
+    assert.ok(e.sub.includes(key), `${key} stays findable as subtext ("${e.sub}")`);
+  }
 });
 
 test('studio play panel: the game starts in the room, embedded, newest maps', () => {

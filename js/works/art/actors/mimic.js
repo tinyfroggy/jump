@@ -1,10 +1,11 @@
 // The carved face splits along the centre of the reliquary. The real mouth is behind it.
-import { FOES } from '../actors.js';
-import { paint, put, box, cord, P } from '../astra/cast.js';
+import { registerActorPose } from '../../../entities/hitboxes.js';
+import { FOES, sheet, spriteSheet } from '../actors.js';
+import { paint, put, box, cord, P, ink } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
+import { anim, stateProgress } from './pose-clock.js';
 
-const ink = '#120f23',
-  stone = '#233445',
+const stone = '#233445',
   moss = '#375359',
   green = '#63877a',
   mint = '#afc1a0';
@@ -198,19 +199,14 @@ export function mimicSprite(state, i) {
   if (!cache.has(key)) cache.set(key, shrine(state, i));
   return cache.get(key);
 }
+// The rattle and the burst play once over EXTRA.mimic.rattle / .burst from their first frame; the
+// shell closes over the last CLOSE seconds of EXTRA.mimic.open.
+// The anim spec and pose picker live in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor
+// imports (R-ART-ACTORS-11).
+import { MIMIC_ANIM, mimicPose } from '../../../entities/actor-poses.js';
+export { MIMIC_ANIM, mimicPose };
 FOES.wk_mimic = (g, e) => {
-  let state = e.state;
-  let i = 0;
-  if (ENV_OPTS.reduceMotion) {
-    if (state === 'burst') i = 7;
-  } else if (state === 'burst') {
-    i = Math.min(7, Math.floor(e.t * 32));
-  } else if (state === 'open' && e.t >= 1.4) {
-    state = 'closing';
-    i = Math.min(7, Math.floor((e.t - 1.4) * 40));
-  } else {
-    i = Math.floor(e.animT * (state === 'rattle' ? 18 : 7)) % 8;
-  }
+  const { state, frame: i } = mimicPose(e);
   const x = Math.round(e.x + e.w / 2),
     y = Math.round(e.y + e.h);
   put(g, mimicSprite(state, i), x, y, e.dir < 0);
@@ -218,12 +214,13 @@ FOES.wk_mimic = (g, e) => {
   return true;
 };
 
+FOES.wk_mimic.anim = MIMIC_ANIM;
 FOES.wk_mimic.warning = (g, e) => {
   if (e.state !== 'rattle') return;
   const d = e.dir,
     x = Math.round(e.x + e.w / 2),
     y = Math.round(e.y + e.h) - (e.high ? 36 : 7);
-  const offset = ENV_OPTS.reduceMotion ? 0 : Math.round((12 * e.t) / 0.75);
+  const offset = ENV_OPTS.reduceMotion ? 0 : Math.round(12 * stateProgress(e, MIMIC_ANIM));
   for (let j = 0; j < 3; j++) {
     const a = x + d * (25 + offset + j * 12);
     for (const s of [-1, 1]) {
@@ -259,3 +256,9 @@ FOES.wk_mimic.dead = (g, e, world, t, { deadT }) => {
   g.restore();
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('wk_mimic', { group: 'foe', file: import.meta.url, hook: 'wk_mimic', ...spriteSheet(mimicSprite, { sealed: 8, rattle: 8, burst: 8, open: 8, closing: 8 }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_mimic', (e) => mimicPose(e));

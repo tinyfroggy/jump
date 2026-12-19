@@ -4,7 +4,12 @@
 // C2>C3>C4>C5, and retry C5>C7 at full health instead of spinning on "no plan".
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runRoute, ROUTE_PLANS, roomStep } from '../../../tools/works/routes.mjs';
+import { runRoute, ROUTE_PLANS, roomStep, MAX_GOAL_DEATHS } from '../../../tools/works/routes.mjs';
+
+const assertGoalDeaths = trace => {
+  for (const g of trace.goals) assert.ok((g.deaths || 0) <= MAX_GOAL_DEATHS,
+    `${g.goal} used ${g.deaths} deaths (pre-r1 per-goal cap is ${MAX_GOAL_DEATHS + 1} attempts / ${MAX_GOAL_DEATHS} deaths)`);
+};
 
 test('runRoute: a death in C5 detours back via C3/C4 (not the sealed C7 shutter) and reaches C7', async () => {
   const G = ROUTE_PLANS['C-first'].goals;
@@ -13,6 +18,7 @@ test('runRoute: a death in C5 detours back via C3/C4 (not the sealed C7 shutter)
   assert.deepEqual(trace.skipped || [], [], `no goal is skipped (got ${trace.skipped})`);
   assert.equal(trace.result, 'reached', `C5>C7 is reached (${trace.result})`);
   assert.equal(trace.final.room, 'C7', 'standing in C7 after C5>C7');
+  assertGoalDeaths(trace);
 });
 
 // The detour planner itself: a sealed shutter door is not a way back, a blacklisted exit is
@@ -53,6 +59,7 @@ test('runRoute: B-first crosses B2 (knocked onto its spike strip) and reaches B4
   assert.deepEqual(trace.skipped || [], [], `no goal is skipped (got ${trace.skipped})`);
   assert.equal(trace.result, 'reached', `B2>B4 is reached (${trace.result})`);
   assert.equal(trace.final.room, 'B4', 'standing in B4 after B2>B4');
+  assertGoalDeaths(trace);
 });
 
 // RB-2: skip-guns dies in C5 and respawns at A1 (it never rested on its route); the detour back
@@ -67,6 +74,7 @@ test('runRoute: skip-guns detours back via the C route (not the B5 shaft) and re
   assert.deepEqual(trace.skipped || [], [], `no goal is skipped (got ${trace.skipped})`);
   assert.equal(trace.result, 'reached', `C5>C7 is reached (${trace.result})`);
   assert.equal(trace.final.room, 'C7', 'standing in C7 after C5>C7');
+  assertGoalDeaths(trace);
 });
 
 // B-first reaches B1 at low health (veil orb in A5) and the B1 floor is guarded by a piston
@@ -80,6 +88,7 @@ test('runRoute: B-first shoots the B1 floor guards with the pistol and climbs to
   assert.deepEqual(trace.skipped || [], [], `no goal is skipped (got ${trace.skipped})`);
   assert.equal(trace.result, 'reached', `B1>B2 is reached (${trace.result})`);
   assert.equal(trace.final.room, 'B2', 'standing in B2 after B1>B2');
+  assertGoalDeaths(trace);
 });
 
 // After the owner-approved foe placement (D3-8), a salvager paces a ledge ~66 px above B1's
@@ -94,4 +103,11 @@ test('runRoute: B-first climbs B1 past a ledge salvager it cannot reach (no endl
   assert.deepEqual(trace.skipped || [], [], `no goal is skipped (got ${trace.skipped})`);
   assert.equal(trace.result, 'reached', `B1>B2 is reached (${trace.result})`);
   assert.equal(trace.final.room, 'B2', 'standing in B2 after B1>B2');
+  assertGoalDeaths(trace);
+});
+
+// R-GAMEPLAY-4 / row 123: the route bot per-goal death cap must stay at its pre-r1 value (4 deaths,
+// fail on the 5th). R1 had raised it to 9 to mask the unfair 1 px hero hurtbox sliver hits.
+test('runRoute: per-goal death cap is restored to its pre-r1 value (R-GAMEPLAY-4, row 123)', () => {
+  assert.equal(MAX_GOAL_DEATHS, 4);
 });

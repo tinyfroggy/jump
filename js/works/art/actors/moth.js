@@ -1,14 +1,14 @@
 // The Ink Nautilus (District C — The Registry). An original abyssal cephalopod-reliquary with a
 // chambered verdigris-and-bone spiral shell, pulsing brass ink-siphon, cyclopean astrolabe eye,
 // and six sinuous tentacles tipped with gilded calligraphy nibs.
-import { FOES, FRAMES, onInit } from '../actors.js';
-import { paint, put, box, cord, P } from '../astra/cast.js';
-import { drawSprite } from '../../../core/art.js';
+import { registerActorPose } from '../../../entities/hitboxes.js';
+import { FOES, FRAMES, lazyFrames, sheet, spriteSheet } from '../actors.js';
+import { paint, paintPad, put, box, cord, P, ink, fire, ice } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
+import { anim, stateProgress } from './pose-clock.js';
 
 // District C Registry palette: abyssal ink, verdigris slate/jade, crimson-plum flesh, calcified bone, gilded brass.
-const ink = '#0e141f',
-  abyss = '#152233',
+const abyss = '#152233',
   slate = '#214554',
   teal = '#366f73',
   jade = '#5ca38e',
@@ -28,7 +28,7 @@ const clay = '#9e6b54',
 const W = 108,
   H = 92,
   X = 54,
-  Y = 44;
+  Y = 44, PAD = { top: 4 }, ANCHOR_Y = Y + PAD.top;
 const wave = [0, 1, 2, 1, 0, -1, -2, -1];
 
 // Pulsing brass propulsion siphon at the rear of the shell + drifting phosphor-jade ink-mist rings.
@@ -255,7 +255,7 @@ function nautilusFrame(state, i) {
   const bob = wave[i];
   const cy = Y + (spent ? 4 : Math.round(bob * (flutter ? 1.5 : 0.8)));
 
-  return paint(W, H, (b) => {
+  return paintPad(W, H, PAD, (b) => {
     // 1. Rear brass siphon + buoyant ink-vapor rings behind the shell.
     brassSiphon(b, X - 16, cy - 2, hot, spent, i);
     // 2. Back 3 tentacles emerging from under the shell.
@@ -289,13 +289,13 @@ function globFrame(i, returned) {
   return paint(20, 16, (b) => {
     const outer = returned ? '#264f66' : abyss;
     const mid = returned ? '#62d4e0' : teal;
-    const hi = returned ? '#88fffa' : jade;
+    const hi = returned ? ice : jade;
     const core = returned ? '#ffffff' : i % 2 === 0 ? P.f : gold;
     const glint = returned ? '#ffffff' : P.m;
     // Trailing dripping ink droplets behind the teardrop (left side).
     b.oval(3, 8 + sw, 2, 1, outer).set(3, 8 + sw, hi);
     b.oval(7, 7 - sw, 2, 2, outer).set(7, 7 - sw, mid);
-    b.set(5, 10 + sw, returned ? '#88fffa' : mist);
+    b.set(5, 10 + sw, returned ? ice : mist);
     // Pressurized teardrop ink-globule body centered at (13, 8).
     b.oval(13, 8, 5, 5, outer);
     b.oval(13, 8, 4, 4, mid);
@@ -311,29 +311,19 @@ function globFrame(i, returned) {
     .canvas();
 }
 
-let globImgs = null;
-function getGlobFrames() {
-  if (!globImgs) {
-    globImgs = {
-      enemy: [0, 1, 2, 3].map((i) => globFrame(i, false)),
-      returned: [0, 1, 2, 3].map((i) => globFrame(i, true)),
-    };
-  }
-  return globImgs;
-}
-onInit(() => {
-  const f = getGlobFrames();
-  FRAMES.wk_nautilus_glob = f.enemy;
-  FRAMES.wk_nautilus_glob_returned = f.returned;
-});
+FRAMES.wk_nautilus_glob = lazyFrames(4, i => globFrame(i, false));
+FRAMES.wk_nautilus_glob_returned = lazyFrames(4, i => globFrame(i, true));
 
+// The seal and the burst play once over EXTRA.moth.seal / .burst from their first frame.
+// The anim spec and pose picker live in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor
+// imports (R-ART-ACTORS-11).
+import { MOTH_ANIM, mothPose } from '../../../entities/actor-poses.js';
+export { MOTH_ANIM, mothPose };
 FOES.wk_moth = (g, e) => {
-  const state = e.stunT > 0 || e.grabbed ? 'spent' : e.state;
-  const fps = state === 'burst' ? 20 : state === 'seal' ? 14 : state === 'watch' ? 7 : 13;
-  const i = ENV_OPTS.reduceMotion ? 0 : Math.floor(e.animT * fps) % 8;
+  const { state, frame: i } = mothPose(e);
   const x = Math.round(e.x + e.w / 2),
     y = Math.round(e.y + e.h / 2);
-  put(g, mothSprite(state, i), x, y, (e.dir || 1) < 0, X, Y);
+  put(g, mothSprite(state, i), x, y, (e.dir || 1) < 0, X, ANCHOR_Y);
   if (e.hurtT > 0) {
     for (const d of [-1, 1]) cord(g, P.m, x + d * 9, y - 8, x + d * 3, y - 4, 2);
   }
@@ -353,7 +343,7 @@ function drawInkVortex(g, mx, my, r, rot, hot, alpha) {
       const rad = r * f;
       const nx = mx + Math.round(Math.cos(a) * rad);
       const ny = my + Math.round(Math.sin(a) * rad);
-      cord(g, '#0e141fbb', px, py, nx, ny, 3);
+      cord(g, ink + 'bb', px, py, nx, ny, 3);
       cord(g, s < 3 ? (hot ? P.m : mist) : hot ? P.f : jade, px, py, nx, ny, 1);
       px = nx; py = ny;
     }
@@ -377,8 +367,8 @@ function drawParabolicPreview(g, mx, my, vx, vy, grav, ease, shift, isCenter, ho
     const x = Math.round(mx + vx * t);
     const y = Math.round(my + vy * t + 0.5 * grav * t * t);
     if (s > 1 && isCenter) {
-      cord(g, '#0e141f88', px, py, x, y, 2);
-      cord(g, hot ? '#ff4c26aa' : '#5ca38eaa', px, py, x, y, 1);
+      cord(g, ink + '88', px, py, x, y, 2);
+      cord(g, hot ? fire + 'aa' : '#5ca38eaa', px, py, x, y, 1);
     }
     const sz = isCenter ? 3 : 2;
     box(g, ink, x - 1, y - 1, sz + 2, sz + 2);
@@ -388,6 +378,7 @@ function drawParabolicPreview(g, mx, my, vx, vy, grav, ease, shift, isCenter, ho
 }
 
 // Brand-new Ink Nautilus attack telegraph & pressurized ink-jet muzzle spray (persists even if reskinned).
+FOES.wk_moth.anim = MOTH_ANIM;
 FOES.wk_moth.warning = (g, e) => {
   if ((e.state !== 'seal' && e.state !== 'burst') || e.stunT > 0 || e.grabbed) return;
   const still = ENV_OPTS.reduceMotion;
@@ -398,7 +389,7 @@ FOES.wk_moth.warning = (g, e) => {
   const jets = e.jets || [];
 
   if (e.state === 'seal') {
-    const k = still ? 0.65 : Math.min(1, e.t / 0.60);
+    const k = still ? 0.65 : stateProgress(e, MOTH_ANIM);
     const u = still ? 1 : Math.min(1, e.t / 0.16);
     const ease = 1 - Math.pow(1 - u, 3);
     const hot = k > 0.72;
@@ -431,7 +422,7 @@ FOES.wk_moth.warning = (g, e) => {
       for (const off of [-0.42, -0.18, 0, 0.18, 0.42]) {
         const ex = Math.round(mx + Math.cos(a + off) * r);
         const ey = Math.round(my + Math.sin(a + off) * r);
-        cord(g, '#0e141fcc', mx, my, ex, ey, 3);
+        cord(g, ink + 'cc', mx, my, ex, ey, 3);
         cord(g, off === 0 ? P.m : Math.abs(off) < 0.25 ? P.f : mist, mx, my, ex, ey, 1);
       }
       box(g, ink, mx - 3, my - 3, 7, 7);
@@ -448,12 +439,12 @@ FOES.wk_moth.dead = (g, e, world, t, { deadT }) => {
     fall = ENV_OPTS.reduceMotion ? 0 : k;
   const x = Math.round(e.x + e.w / 2),
     y = Math.round(e.y + e.h / 2);
-  const img = mothSprite('spent', 0);
+  const img = mothSprite('spent', 0), DH = img.height;
   g.save();
   g.globalAlpha *= 1 - k * k;
   for (const d of [-1, 1]) {
     const u = d < 0 ? 0 : X;
-    g.drawImage(img, u, 0, X, H, x - X + u + d * Math.round(16 * fall), y - Y + Math.round(22 * fall * fall), X, H);
+    g.drawImage(img, u, 0, X, DH, x - X + u + d * Math.round(16 * fall), y - ANCHOR_Y + Math.round(22 * fall * fall), X, DH);
   }
   for (let j = 0; j < 14; j++) {
     const a = (j * Math.PI) / 7,
@@ -463,3 +454,9 @@ FOES.wk_moth.dead = (g, e, world, t, { deadT }) => {
   g.restore();
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('wk_moth', { group: 'foe', file: import.meta.url, hook: 'wk_moth', ...spriteSheet(mothSprite, { watch: 8, flutter: 8, seal: 8, burst: 8, spent: 8 }, { anchor: { x: X, y: ANCHOR_Y, base: 'center' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_moth', (e) => mothPose(e));

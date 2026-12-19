@@ -3,6 +3,7 @@
 // replacing a room. The host in editor/rooms/rooms.js supplies the room's size, shape and doors,
 // a way to paint a preview with the room canvas's own tile painting, and apply(map, template).
 import { h } from '../shared/common.js';
+import { confirmAction } from '../shared/confirm-dialog.js'; // shared custom dialogs (V2-coverage-4)
 import { TEMPLATES, buildTemplate } from './room-templates.js';
 
 // Preview pixels per tile row/column: big enough to read, small enough for tall rooms.
@@ -11,8 +12,8 @@ const previewScale = cols => Math.max(2, Math.min(10, Math.round(320 / Math.max(
 export function openRoomTemplates(host) {
   const { dlg, cols, rows } = host;
   const scale = previewScale(cols);
-  const pick = (tpl, map) => {
-    if (!host.isEmpty && !confirm(`Replace room ${host.roomId}'s map with the ${tpl.name} template?\n\nThe tiles you painted will be replaced. You can undo this with Ctrl+Z.`)) return;
+  const pick = async (tpl, map) => {
+    if (!host.isEmpty && !(await confirmAction({ title: `Replace room ${host.roomId}'s map with the ${tpl.name} template?`, message: 'The tiles you painted will be replaced. You can undo this with Ctrl+Z.', confirmLabel: 'Replace map', cancelLabel: 'Keep my map', danger: true }))) return;
     dlg.close();
     host.apply(map, tpl);
   };

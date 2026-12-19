@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
 import { deflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { CHAPTER_SPRITE_DEFAULTS } from '../js/core/sprite-defaults.js';
 
 // One plain named line for any failure, never a stack trace with this copy's
 // absolute path (D7-7). Inlined from tools/works/cli.mjs so this checker stays
@@ -23,35 +24,10 @@ import { fileURLToPath } from 'node:url';
   process.on('unhandledRejection', handler);
 }
 
-const expected = {
-  ch_tile_wall: [16, 16, 4],
-  ch_tile_top: [16, 16, 1],
-  ch_tile_bg: [16, 16, 2],
-  ch_bg_far: [64, 64, 1],
-  ch_spikes: [16, 16, 1],
-  ch_slag: [16, 16, 2],
-  ch_crumble: [16, 16, 3],
-  ch_cracked: [16, 16, 1],
-  ch_oneway: [16, 6, 1],
-  ch_anchor: [12, 12, 2],
-  ch_pedestal: [16, 10, 1],
-  ch_relic: [12, 12, 2],
-  ch_gate: [16, 48, 2],
-  ch_bell: [12, 16, 2],
-  ch_heart_full: [9, 8, 1],
-  ch_heart_empty: [9, 8, 1],
-  en_crawler: [14, 10, 3],
-  en_drifter: [12, 12, 3],
-  en_sentry: [12, 12, 3],
-  en_charger: [18, 14, 6],
-  en_bulwark: [16, 18, 4],
-  en_puffer: [14, 14, 3],
-  boss_head: [48, 40, 4],
-  boss_hand: [32, 24, 3],
-  boss_core: [16, 16, 3],
-  boss_wave: [16, 12, 3],
-  boss_rune: [16, 16, 2],
-};
+// Derived from the shared table (js/core/sprite-defaults.js) like js/core/art.js, so the tool
+// and the game cannot disagree about the chapter sprites.
+const expected = Object.fromEntries(Object.entries(CHAPTER_SPRITE_DEFAULTS)
+  .map(([key, [width, height, count]]) => [key, [width, height, count]]));
 
 const context = createContext({ window: {} });
 function load(file) {

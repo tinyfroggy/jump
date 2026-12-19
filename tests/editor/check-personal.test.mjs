@@ -18,6 +18,7 @@ test('tools QA2: generated-file names are caught nested, in reports content path
   for (const f of [
     'screenshot.png', 'clip.gif', 'movie.MP4', 'photo.JPG', 'sub/pack.zip', 'dist/out.txt',
     'sub/BIT-TASKS.md', 'a/b/MASTER-PLAN.md', 'js/works/custom-data.shipped.json', 'x.mov', 'x.webm',
+    'js/works/.custom-data-renames.json', 'nested/js/works/.custom-data-renames.json',
   ]) assert.equal(badAddedFile(f), true, `${f} must be flagged`);
   for (const f of [
     'notes.txt', 'js/main.js', 'tools/check.mjs', 'reports/summary.md', 'reports/media/shot.png',
@@ -89,6 +90,12 @@ function cloneJump() {
   execFileSync('git', ['clone', '-q', '--no-local', ROOT, dir], { encoding: 'utf8' });
   execFileSync('git', ['-C', dir, 'config', 'user.email', 'ci@example.invalid']);
   execFileSync('git', ['-C', dir, 'config', 'user.name', 'Probe']);
+  // The clone's origin/main comes from the source's branches: a source with no local
+  // main (a topic-branch clone) yields none, and every personalInCommit case then fails
+  // with "origin/main not found" (V6-tests-5). Point it at the cloned HEAD — the base
+  // these probes commit on top of — so the fixture never depends on the source's refs.
+  const head = execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  execFileSync('git', ['-C', dir, 'update-ref', 'refs/remotes/origin/main', head]);
   return dir;
 }
 const gitIn = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' }).trim();
@@ -122,6 +129,17 @@ test('tools QA2: personalInCommit flags crafted commits and passes clean ones (D
       const r = personalInCommit(dir, sha);
       assert.equal(r.ok, !wantBad, `${label}: ${JSON.stringify(r).slice(0, 300)}`);
     }
+    // A local rename history force-added past .gitignore is still a generated file.
+    gitIn(dir, 'checkout', '-q', '-f', base);
+    gitIn(dir, 'clean', '-fdxq');
+    mkdirSync(join(dir, 'js/works'), { recursive: true });
+    writeFileSync(join(dir, 'js/works/.custom-data-renames.json'), '{"version":1,"drawings":{},"blocks":{}}\n');
+    gitIn(dir, 'add', '-f', 'js/works/.custom-data-renames.json');
+    gitIn(dir, 'commit', '-qm', 'probe force-added rename log');
+    const logCheck = personalInCommit(dir, gitIn(dir, 'rev-parse', 'HEAD'));
+    assert.equal(logCheck.ok, false, 'force-added rename log fails the guard');
+    assert.ok(logCheck.bad.includes('js/works/.custom-data-renames.json'),
+      `flags the forced rename log by name: ${JSON.stringify(logCheck.bad)}`);
     // Missing origin/main: a named failure result, never a throw (D2-9).
     gitIn(dir, 'update-ref', '-d', 'refs/remotes/origin/main');
     const r = personalInCommit(dir, gitIn(dir, 'rev-parse', 'HEAD'));
@@ -170,7 +188,10 @@ test('tools QA2: pack-windows ships no personal strings in JUMP.html or JUMP-dev
       '',
     ].join('\n'));
     writeFileSync(join(dir, 'editor/probe-art.svg'), '<svg><text>/home/alice/inside.svg alice@example.com</text></svg>\n');
+    mkdirSync(join(dir, 'js/works'), { recursive: true });
+    writeFileSync(join(dir, 'js/works/.custom-data-renames.json'), '{"version":1,"drawings":{"old":"new"},"blocks":{}}\n');
     gitIn(dir, 'add', 'index.html', 'js/probe-personal.js', 'editor/probe-data.txt', 'editor/probe-art.svg', 'tools/pack-windows.mjs', 'tools/works/personal.mjs');
+    gitIn(dir, 'add', '-f', 'js/works/.custom-data-renames.json');
     gitIn(dir, 'commit', '-qm', 'probe: personal strings for pack test');
     const stubDir = mkdtempSync(join(tmpdir(), 'jump-esbuild-stub-'));
     // A .mjs stand-in: pack-windows runs it through node, so it works on Windows too.
@@ -196,6 +217,8 @@ test('tools QA2: pack-windows ships no personal strings in JUMP.html or JUMP-dev
       const text = readFileSync(f, 'utf8');
       for (const pat of banned) assert.doesNotMatch(text, pat, `${f} must not contain ${pat}`);
     }
+    assert.equal(existsSync(join(share, built, 'JUMP-dev/js/works/.custom-data-renames.json')), false,
+      'the local rename log never ships in the JUMP-dev pack');
   } finally {
     rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }

@@ -101,6 +101,15 @@ export function summarizeDiff(prev, next) {
   return shown.join(' · ');
 }
 
+// The save that puts an old copy back (PER-5): the copy's sections sent over the newest
+// saved data as their base, so the dev server merges them inside its save queue against
+// whatever is newest when it processes the save. Work another editor saved after the
+// newest read (or between the check and the save) is merged — kept, or reported as a
+// conflict — instead of being wiped by a whole-data replace sent with no base.
+export function restoreSave(target, newest) {
+  return { sections: normalizeData(target), base: normalizeData(newest) };
+}
+
 // --- keeping and pruning ------------------------------------------------------------------------
 // Local calendar day of a time, as YYYY-MM-DD.
 export function dayKey(time) {
@@ -126,6 +135,10 @@ export function pruneSnapshots(snapshots, now = Date.now(), { keep = HISTORY_KEE
   const firstDay = firstDate.getTime();
   const seenDays = new Set();
   for (const s of list) {
+    // A snapshot from the future (a clock that ran ahead) is never a day's keeper: it would take
+    // that day's place and push out the real newest one (ART-15). The newest-`keep` rule above
+    // still keeps it when it is among the newest.
+    if (s.time > now) continue;
     const day = dayKey(s.time);
     if (seenDays.has(day)) continue;
     seenDays.add(day);

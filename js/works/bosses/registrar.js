@@ -16,19 +16,23 @@
 // Phase 3 FINAL ENTRY: everything combined, quicker, the core opening after every tier attack.
 // Death (the room rebuilds) restarts the fight from phase 1 through create(). Nothing is random:
 // the gap side and safe tier follow a fixed script relative to where you stand.
-import { TILE } from '../../config.js';
+import { TILE, VIEW_W } from '../../config.js';
+import { blinkOn, flicker } from '../../core/flash.js';
+import { ENV_OPTS } from '../../env/env.js';
+import { POSE_TUNING } from './pose-tuning.js';
 import { center, norm, rand } from '../../core/math.js';
 import { play } from '../../core/audio.js';
 import { registerEnemyKind } from '../../entities/enemy.js';
+import { playerOverlapsBox } from '../../entities/hitboxes.js';
 import { fireHostile } from '../../entities/hostile.js';
 import { T } from '../../chapter/room-level.js';
 import { registerBoss } from './registry.js';
-import { arenaOf, wellInside, addPart, place, overlaps, burst, clang, clearEnemyShots, banner, drawBossBar, sprite, spawnAdds, tendAdds, dropAdds } from './counterweight.js';
+import { arenaOf, wellInside, addPart, place, burst, clang, clearEnemyShots, banner, drawBossBar, sprite, spawnAdds, tendAdds, dropAdds } from './counterweight.js';
 
 export const REG = {
-  hp: [28, 32, 36], faceDmg: 2, hitIframe: 0, windowCap: Infinity, maxHit: Infinity,
+  hp: [28, 32, 36], faceDmg: 2, hitIframe: 0, windowCap: POSE_TUNING.registrar.windowCap, maxHit: Infinity,
   hoverAbove: 196, // px above the floor at most (the K anchor may sit higher)
-  wake: 6, intro: 1.3, transition: 1.6, death: 2.2,
+  wake: 6, intro: 1.3, transition: POSE_TUNING.registrar.transition, death: 2.2,
   rest: [0.6, 0.45, 0.32],
   curtain: { tele: [0.85, 0.75, 0.62], on: 0.5, fade: 0.25, beamW: 24, pitch: 88 },
   scan: { tele: [0.95, 0.85, 0.72], speed: [265, 290, 320], w: 10, gapAbove: 34, gapBelow: 6 },
@@ -124,10 +128,21 @@ function create(world, run, info, cfg = REG) {
   // Hover low enough that the camera can frame the core and a hero on the floor together
   // (view 270 px; js/render/camera.js applyFocus). The core has no contact damage.
   const hy = Math.max(A.ky, A.floorY - R.hoverAbove);
+  // PLAY-6: a dormant boss whose rect straddles the right edge of a left-aligned view (C8:
+  // home x 488, core x 471..505 against the 480-wide entry view) starts fully off-stage to the
+  // right instead of showing as a clipped red sliver. The framing must clear the whole drawn
+  // sprite, not just the core rect: the Registrar's 80x90 wing plates are drawn out to 80 px from
+  // cx, so the dormant cx sits at least one full wing width past the entry view edge (R-PLAY-6).
+  const DORMANT_CLEAR = 88; // held wing plate width (80) + margin
+  const coreLeft = A.kx - R.core.w / 2, coreRight = A.kx + R.core.w / 2;
+  const straddlesRightEdge = coreLeft < VIEW_W && coreRight > VIEW_W;
+  const idleX = straddlesRightEdge
+    ? Math.min(A.right - R.core.w / 2, Math.max(A.kx + 24, VIEW_W + DORMANT_CLEAR))
+    : A.kx;
   const st = {
     name: R.name, cfg: R, info, A, levels: levelsOf(world, A), active: false, defeated: false,
     phase: 1, hp: R.hp[0], max: R.hp[0], state: 'dormant', t: 0, time: 0, step: 0,
-    iframe: 0, flash: 0, open: false, windowDmg: 0, home: { x: A.kx, y: hy }, cx: A.kx, cy: hy,
+    iframe: 0, flash: 0, open: false, windowDmg: 0, home: { x: A.kx, y: hy }, cx: idleX, cy: hy,
     ceilY: ceilingAbove(world.level, A), log: [], hitsBy: {}, damage: 0, shots: 0, deathT: 0,
     curtainShift: false, mark: null, safe: null, beamX: 0, beamDir: 1, tierKind: null, openAt: null, facesWithCurtain: false,
   };
@@ -247,7 +262,7 @@ function update(world, st, dt) {
     case 'curtain_on':
       hover(st, dt);
       for (const x of curtainBeams(st)) {
-        if (overlaps(p, x - R.curtain.beamW / 2, st.ceilY, R.curtain.beamW, A.floorY - st.ceilY, 1)) { hurt(world, x, pc.y, 'scan'); break; }
+        if (playerOverlapsBox(p, world, x - R.curtain.beamW / 2, st.ceilY, R.curtain.beamW, A.floorY - st.ceilY, 1)) { hurt(world, x, pc.y, 'scan'); break; }
       }
       if (st.facesWithCurtain && st.shots < R.faces.n[ph] && st.t > 0.1 * st.shots) { releaseFace(world, st); st.shots++; }
       if (st.t > R.curtain.on) setState(st, 'curtain_fade');
@@ -265,7 +280,7 @@ function update(world, st, dt) {
       hover(st, dt);
       st.beamX += st.beamDir * R.scan.speed[ph] * dt;
       const gap = scanGap(st.levels[st.safe]), w = R.scan.w, x = st.beamX - w / 2;
-      if (overlaps(p, x, st.ceilY, w, gap.y0 - st.ceilY, 1) || overlaps(p, x, gap.y1, w, A.floorY - gap.y1, 1)) hurt(world, st.beamX, pc.y, 'scan');
+      if (playerOverlapsBox(p, world, x, st.ceilY, w, gap.y0 - st.ceilY, 1) || playerOverlapsBox(p, world, x, gap.y1, w, A.floorY - gap.y1, 1)) hurt(world, st.beamX, pc.y, 'scan');
       if ((st.beamDir > 0 && st.beamX > A.right) || (st.beamDir < 0 && st.beamX < A.left)) { st.safe = null; setState(st, 'rest'); }
       break;
     }
@@ -296,7 +311,7 @@ function update(world, st, dt) {
     case 'tier_crush': {
       hover(st, dt);
       const b = bandOf(st.mark);
-      if (overlaps(p, A.left, b.y0, A.width, b.y1 - b.y0, 1)) hurt(world, pc.x, b.y0, 'audit');
+      if (playerOverlapsBox(p, world, A.left, b.y0, A.width, b.y1 - b.y0, 1)) hurt(world, pc.x, b.y0, 'audit');
       if (st.t > R.tier.crushOn) { st.mark = null; setState(st, 'rest'); }
       break;
     }
@@ -304,7 +319,7 @@ function update(world, st, dt) {
       hover(st, dt);
       const b = bandOf(st.mark);
       st.beamX += st.beamDir * R.tier.sweepSpeed * dt;
-      if (overlaps(p, st.beamX - R.tier.sweepW / 2, b.y0, R.tier.sweepW, b.y1 - b.y0, 1)) hurt(world, st.beamX, b.y0, 'audit');
+      if (playerOverlapsBox(p, world, st.beamX - R.tier.sweepW / 2, b.y0, R.tier.sweepW, b.y1 - b.y0, 1)) hurt(world, st.beamX, b.y0, 'audit');
       if ((st.beamDir > 0 && st.beamX > A.right) || (st.beamDir < 0 && st.beamX < A.left)) { st.mark = null; setState(st, 'rest'); }
       break;
     }
@@ -435,7 +450,7 @@ function hover(st, dt, k = 4) { approachCore(st, st.home.x + Math.sin(st.time * 
 // --- drawing (world space) ----------------------------------------------------------------------
 function render(g, world, st) {
   const t = world.t || 0, A = st.A, ph = st.phase - 1;
-  const blink = hz => Math.floor(t * hz) % 2 === 0;
+  const blink = hz => blinkOn(t, hz); // steady when flashes are reduced (ANIM-5)
   // Curtain: warning lines, then burning beams.
   if (st.state === 'curtain_tele' || st.state === 'curtain_on' || st.state === 'curtain_fade') {
     for (const x of curtainBeams(st)) {
@@ -490,7 +505,7 @@ function render(g, world, st) {
   if (/_tele$/.test(st.state) || st.state === 'curtain_on' || st.state === 'scan_go' || st.state === 'faces_fire') f = 1;
   if (st.open || st.state === 'open_drop') f = 2;
   if (st.state === 'transition' || st.state === 'dying' || st.state === 'dead') f = 3;
-  if (st.flash > 0) f = 4;
+  if (st.flash > 0 && !ENV_OPTS.reduceFlashes) f = 4;
   if (st.state === 'dead') g.globalAlpha = 0.5;
   sprite(g, 'wk_reg_core', f, st.cx, st.cy - 4);
   g.globalAlpha = 1;
@@ -509,7 +524,7 @@ function render(g, world, st) {
 // A scan beam: wk_scan segments tiled over the rectangle.
 function beam(g, x, y, w, h, t) {
   if (h <= 0) return;
-  const fr = Math.floor(t * 12) % 2;
+  const fr = flicker(t, 12);
   for (let yy = y; yy < y + h; yy += 8) for (let xx = x; xx < x + w; xx += 8) sprite(g, 'wk_scan', fr, xx + 4, yy + 4);
 }
 

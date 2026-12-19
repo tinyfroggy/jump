@@ -3,8 +3,10 @@
 // drawing as a new enemy when the Astra cast became the default. The face behind the glass, the
 // hands pressed flat. Its mouth works faster and the pipe shakes during the 0.6 s telegraph; a hurt
 // flash whitens it.
-import { FOES, onInit } from '../../actors.js';
-import { P, paint, put, flashed, ink } from '../kit.js';
+import { registerActorPose } from '../../../../entities/hitboxes.js';
+import { FOES, onInit, sheet, listSheet, span } from '../../actors.js';
+import { P, paintPad, put, flashed, ink, milk, box } from '../kit.js';
+import { ENV_OPTS } from '../../../../env/env.js';
 
 // --- the Voice in the Conduit ---------------------------------------------------------------------
 // The glass is translucent (the niche shows through it); what is inside is not, and it is cold: a
@@ -13,7 +15,7 @@ const GLASS = 'rgba(132,146,161,0.30)', MURK = 'rgba(38,42,63,0.78)', SHEEN = 'r
 const COLD = { a: '#c9b9ae', w: '#e6ddcc', p: '#9c8a8c', v: '#5c4a5a', d: '#34203a' }; // drowned flesh
 // o: { m: 0..3 the mouth, h: 0..1 hands slid, bub: 0..5 bubble height }
 function conduit(o) {
-  return paint(26, 34, b => {
+  return paintPad(26, 34, { left: 1, right: 1, top: 1 }, b => {
     b.rect(4, 4, 18, 26, MURK);
     // hands pressed flat against the glass, palms out, the pads whitened where they touch;
     // deeper ones dimmer behind
@@ -51,27 +53,43 @@ function conduit(o) {
     }
     b.rect(0, 0, 1, 4, ink).rect(25, 0, 1, 4, ink).rect(0, 30, 1, 4, ink).rect(25, 30, 1, 4, ink);
     b.rect(1, 0, 24, 1, ink).rect(1, 33, 24, 1, ink);
+    b.outline(ink);
   });
 }
 
 let C = null;
-onInit(() => {
+onInit('crier', () => {
   C = { f: [], hurt: null };
   for (let m = 0; m < 4; m++) for (const h of [0, 1]) for (let bub = 0; bub < 6; bub++) C.f[m * 12 + h * 6 + bub] = conduit({ m, h, bub }).canvas();
   C.hurt = flashed(conduit({ m: 2, h: 1, bub: 5 })).canvas();
 });
 
-const TELE = 0.6; // EXTRA.crier.telegraph (js/works/foes/extra.js)
-
+const CRIER_CALL_FRAMES = 48; // 4 mouths x 2 hand phases x 6 bubble heights
+// The sheet state/frame the Crier draws (shared with the combat hurtbox, hitboxes.js). All 48
+// breathing/call combinations are registered as the sheet's 'all' state.
+// The pose picker lives in ../../../../entities/actor-poses.js so hitboxes.js does not depend on actor imports (R-ART-ACTORS-11).
+import { crierPose } from '../../../../entities/actor-poses.js';
+export { crierPose };
 FOES.wk_crier = (g, e, world, t) => {
   if (!C) return false;
   const x = Math.round(e.x + e.w / 2), y = Math.round(e.y + e.h);
-  if (e.hurtT > 0) { put(g, C.hurt, x, y, false, 13, 34); return true; }
-  const warn = Number.isFinite(e.fireT) && e.fireT < TELE && !(e.stunT > 0);
-  const ph = e.spawnX * 0.013, at = e.animT;
-  const m = warn ? Math.floor(at * 14) % 4 : Math.floor(at * 2.5 + ph) % 4;
-  const h = warn ? 1 : Math.floor(at * 0.5 + ph) % 2, bub = Math.floor(at * 3 + ph) % 6;
-  const dx = warn ? (Math.floor(at * 30) % 2 ? 1 : -1) : 0;
-  put(g, C.f[m * 12 + h * 6 + bub], x + dx, y, false, 13, 34);
+  // The warning runs for the sim's own telegraph (EXTRA.crier.telegraph, ANIM-8), its frames on the
+  // telegraph's own clock so it always starts on its first frame (ANIM-1).
+  const p = crierPose(e);
+  put(g, p.state === 'hurt' ? C.hurt : C.f[p.frame], x, y, false, 14, 35);
+  // Reduce Flashes keeps the normal body above and marks the hit with the milk indicator
+  // (matches astra/cast.js show()); the full-body milk hurt frame only draws without it.
+  if (e.hurtT > 0 && ENV_OPTS.reduceFlashes) {
+    const top = Math.round(e.y) - 3;
+    box(g, milk, x - 3, top, 6, 1);
+    box(g, milk, x - 1, top - 1, 2, 3);
+  }
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../../actors.js).
+// C.f[m * 12 + h * 6 + bub]: mouth m 0-3, head h 0-1, bubbles 0-5.
+sheet('wk_crier', { group: 'foe', init: 'crier', file: import.meta.url, hook: 'wk_crier', ...listSheet(() => C && [...C.f, C.hurt], { all: span(0, CRIER_CALL_FRAMES - 1), call: [0, 12, 24, 36], warn: [6, 18, 30, 42], bubble: span(0, 5), hurt: [48] }, { anchor: { x: 14, y: 35, base: 'feet' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_crier', (e) => crierPose(e));

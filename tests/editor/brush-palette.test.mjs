@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GLYPHS } from '../../editor/shared/common.js';
 import {
-  COLLAPSED_GROUPS_KEY, brushMatches, filterBrushGroups, glyphSpriteName,
+  COLLAPSED_GROUPS_KEY, brushFootprint, brushMatches, filterBrushGroups, glyphSpriteName,
   parseCollapsedGroups, serializeCollapsedGroups, shortBrushLabel,
 } from '../../editor/rooms/brush-palette.js';
 
@@ -60,6 +60,17 @@ test('short tile labels keep the four spikes apart', () => {
   assert.equal(shortBrushLabel('Spikes (down)'), 'Spikes↓');
   assert.equal(shortBrushLabel('Spikes (left)'), 'Spikes←');
   assert.equal(shortBrushLabel('Spikes (right)'), 'Spikes→');
+});
+
+test('brushFootprint: terrain and hazards stamp big, everything else exactly one tile (RUX-8)', () => {
+  assert.equal(brushFootprint('#', 3), 3);
+  assert.equal(brushFootprint('^', 3), 3);
+  assert.equal(brushFootprint('.', 2), 2);
+  assert.equal(brushFootprint('c', 3), 1, 'an enemy places one tile even at brush size 3');
+  assert.equal(brushFootprint('S', 3), 1, 'a sign places one tile');
+  assert.equal(brushFootprint('1', 3, { 1: { name: 'mine' } }), 1, 'a custom enemy places one tile');
+  assert.equal(brushFootprint('#', 3, new Set(['x'])), 3);
+  assert.equal(brushFootprint('c', 1), 1);
 });
 
 test('collapsed groups round-trip through storage text, junk reads as none', () => {

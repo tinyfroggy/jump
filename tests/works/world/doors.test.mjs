@@ -21,7 +21,11 @@ const allDoors = () => REAL_ROOMS.flatMap(room => (DOOR_TABLE[room] || []).map(d
 const SHUTTER_FLAGS = ['shutter:B1', 'shutter:C2'];
 
 test('doors: every room has doors and every door pairs with one back (same world span)', () => {
-  for (const room of REAL_ROOMS) assert.ok((DOOR_TABLE[room] || []).length > 0, `${room} has a door`);
+  // Every shipped room has a door. Your own rooms may be doorless works in progress (a
+  // duplicated room starts with no doors until it is placed and connected), so the
+  // pairing check below — every door that exists pairs with one back — is the rule for
+  // them, and it applies to shipped and editor-made rooms alike.
+  for (const room of REAL_ROOMS.filter(id => !ROOMS[id].custom)) assert.ok((DOOR_TABLE[room] || []).length > 0, `${room} has a door`);
   for (const { room, d } of allDoors()) {
     assert.ok(REAL_ROOMS.includes(d.to), `${room} -> ${d.to} is a real room`);
     const back = (DOOR_TABLE[d.to] || []).filter(x => x.to === room);

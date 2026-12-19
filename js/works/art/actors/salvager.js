@@ -1,16 +1,16 @@
 // The last sorter. Four overgrown fingers carry a jaw that still tests every scrap.
-import { FOES, onInit } from '../actors.js';
+import { registerActorPose } from '../../../entities/hitboxes.js';
+import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
 import { ENV_OPTS } from '../../../env/env.js';
-import { paint, P, poses, show, box, cord, remains } from '../astra/cast.js';
+import { paintPad, P, poses, show, box, cord, remains } from '../astra/cast.js';
 
-import { salvagerPose } from '../astra/foe-motion.js';
 
 // Each finger plants before the next lifts. The furnace travels with the shoulder.
 function crawl(i) {
   const walk = i < 8, limp = i === 8, air = i === 9;
   const y = limp ? 22 : air ? 15 : 18 + [1,0,-1,0,1,0,-1,0][i % 8];
   const gape = walk ? [1,3,5,6,5,3,1,0][i] : limp ? 0 : i % 3;
-  return paint(52,40,b => {
+  return paintPad(52, 40, { top: 4 }, b => {
     for (let j=0;j<4;j++) {
       const k=(i+2*j)%8, x=12+j*7;
       const foot=x+(walk?[4,2,0,-2,-4,-3,0,3][k]:0);
@@ -93,17 +93,30 @@ function brokenJaw(g, e, age) {
   g.restore();
 }
 
+// The sheet state/frame the Salvager draws (shared with the combat hurtbox, hitboxes.js).
+// The pose picker lives in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor imports (R-ART-ACTORS-11).
+import { salvagerSheetPose } from '../../../entities/actor-poses.js';
+export { salvagerSheetPose };
+const salvagerIndex = p => p.state === 'crawl' ? p.frame : p.state === 'hurt' ? 8 : p.state === 'air' ? 9
+  : p.state === 'alert' ? 10 : p.state === 'windup' ? 11 + p.frame : p.frame ? 13 : 10;
 let frames;
 FOES.wk_salvager = (g, e, world, t, life) => {
-  const i = salvagerPose(e, ENV_OPTS.reduceMotion);
-  return show(g, frames, i, e, e.y + e.h, 40, life);
+  const p = salvagerSheetPose(e);
+  return show(g, frames, p.state === 'hit' ? 0 : salvagerIndex(p), e, e.y + e.h, 44, life);
 };
-onInit(() => {
+onInit('salvager', () => {
   frames = poses(14, crawl);
-  const regrow = remains(frames[0], 35);
+  const regrow = remains(frames[0], 39);
   FOES.wk_salvager.dead = (g, e, world, t, life) => {
     if (life.deadT >= .34) return regrow(g, e, world, t, life);
     brokenJaw(g, e, life.deadT);
     return true;
   };
 });
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+// salvagerPose (../astra/foe-motion.js) picks these indices.
+sheet('wk_salvager', { group: 'foe', init: 'salvager', file: import.meta.url, hook: 'wk_salvager', ...listSheet(() => frames, { crawl: span(0, 7), hurt: [8], air: [9], alert: [10], idle: [10, 13], windup: [11, 12], hit: ['hit'] }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_salvager', (e) => salvagerSheetPose(e));

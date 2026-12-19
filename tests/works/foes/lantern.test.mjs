@@ -1,4 +1,4 @@
-// The Spine Lantern (wk_lantern, glyph L): floating Vertebrae catacomb lantern, 26x34, 5 HP, in B4 col 26 row 25.
+// The Spine Lantern (wk_lantern, glyph L): floating Vertebrae catacomb lantern, 26x34, 5 HP, in B4 col 25 row 11.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { worksSim, FEET } from '../../support/works-kit.mjs';
@@ -44,7 +44,7 @@ function start(roomId, playerCol, { alone = false } = {}) {
 const reach = (s, pred, max, what, each) => { const n = s.until(pred, max, each); assert.ok(n >= 0, `never reached: ${what}`); return n; };
 const inState = (s, e, st, max = 600, each) => reach(s, () => e.state === st, max, `state ${st} (is ${e.state})`, each);
 
-test('Spine Lantern editor & map wiring (B4 col 22 row 11, 26x34 aerial, 5 HP)', () => {
+test('Spine Lantern editor & map wiring (B4 col 25 row 11, 26x34 aerial, 5 HP)', () => {
   assert.equal(FOE_OF.L, KIND);
   assert.ok(AIR_FOES.has('L'));
   assert.equal(AIR_CENTRED.L, 17);
@@ -53,6 +53,8 @@ test('Spine Lantern editor & map wiring (B4 col 22 row 11, 26x34 aerial, 5 HP)',
   assert.deepEqual(AIR_BODIES.L, [26, 34]);
   const def = enemyKindDef(KIND);
   assert.equal(def.w, 26); assert.equal(def.h, 34); assert.equal(def.hp, 5);
+  assert.equal(MAPS.B4[11][25], 'L', 'Spine Lantern sits at B4 col 25 row 11');
+  assert.equal(MAPS.B4[11][22], '.', 'old B4 col 22 row 11 spot is empty');
   const errors = [];
   checkAirBodies({ B4: { w: MAPS.B4[0].length, h: MAPS.B4.length, at: (c, r) => MAPS.B4[r][c] } }, errors);
   assert.deepEqual(errors, []);

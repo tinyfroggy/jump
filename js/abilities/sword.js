@@ -16,6 +16,7 @@ import { ART, frameAt, drawPivoted } from '../core/art.js';
 import { play } from '../core/audio.js';
 import { endAbility, startAbility, spendCharge, setChargeRule, weaponPivot, playerSprite } from '../entities/player.js';
 import { damageEnemy, pushEnemy } from '../entities/enemy.js';
+import { hurtBoxes } from '../entities/hitboxes.js';
 import { moveBody } from '../world/physics.js';
 import { addHitstop } from '../world/hitstop.js';
 
@@ -62,7 +63,12 @@ function dashVector(p, aim) {
   return { dir: { x: aim.x, y: aim.y }, scale: 1 };
 }
 
-function createDash(world, dir, scale) {
+// The horizontal side a strike is drawn on (ANIM-2): its own locked facing from the aim, or the
+// hero's facing at activation for a straight up/down aim. The slash and dash both keep it, so the
+// drawn hero, blade and hitbox never disagree if the player turns while the strike runs.
+function dirFace(p, dir) { return dir && Math.abs(dir.x) > 1e-6 ? Math.sign(dir.x) : p.facing < 0 ? -1 : 1; }
+
+function createDash(world, dir, scale, face) {
   const p = world.player, sw = world.sword;
   const base = SWORD.dashSpeed * scale;
   const along = p.vx * dir.x + p.vy * dir.y;
@@ -71,13 +77,13 @@ function createDash(world, dir, scale) {
   // braking to dashSpeed. Speed is never added on top, so chaining cannot accelerate.
   const carry = SWORD.momentumMode === 'aware' && along > base;
   const speed = carry ? along : base;
-  let t = SWORD.dashTime, age = 0;
+  let t = SWORD.dashTime, age = 0, ghosts = 0;
   const exit = () => {
     if (carry) { p.vx = dir.x * speed; p.vy = dir.y * speed; }
     else { p.vx *= SWORD.dashKeep; p.vy *= SWORD.dashKeep; }
   };
   const dash = {
-    kind: 'swordDash', pose: 'player_jump', dir, speed, carry,
+    kind: 'swordDash', pose: 'player_jump', dir, face, speed, carry,
     // Any end (natural, wall, jump, pogo, recoil override, respawn) ends the
     // invulnerability that the dash granted.
     cancel() {
@@ -102,8 +108,12 @@ function createDash(world, dir, scale) {
         p.ability = null;
         dash.cancel();
       }
-      if (Math.random() < SWORD.ghostChance) {
-        const s = playerSprite(p);
+      // A ghost on ghostChance of the steps, evenly spaced (ANIM-7: no Math.random in the step, so a
+      // replay or a test sees the same trail every time).
+      ghosts += SWORD.ghostChance;
+      if (ghosts >= 1) {
+        ghosts -= 1;
+        const s = playerSprite(p, w.sword && w.sword.slash);
         w.effects.ghost(s.img, p.x + p.w / 2, p.y + p.h, s.flip);
       }
       return true;
@@ -117,8 +127,9 @@ function activate(world) {
   sw.cooldown = SWORD.cooldown;
   sw.bufferT = 0;
   sw.activations++;
+  const face = dirFace(p, a);
   sw.slash = {
-    t: 0, ang: Math.atan2(a.y, a.x), flip: a.x < 0, dir: a,
+    t: 0, ang: Math.atan2(a.y, a.x), flip: a.x < 0, dir: a, face,
     hit: new Set(), rewarded: false, deflects: 0, dashed: false,
   };
   play('slash');
@@ -127,7 +138,7 @@ function activate(world) {
   const free = p.grounded && !SWORD.groundDashUsesCharge;
   if (!free) spendCharge(p, SWORD_ID);
   endAbility(p); // a sword dash cleanly cancels a hook pull (and its hook)
-  sw.dash = createDash(world, v.dir, v.scale);
+  sw.dash = createDash(world, v.dir, v.scale, face);
   startAbility(p, sw.dash);
   sw.slash.dashed = true;
   p.invulnT = SWORD.invulnTime;
@@ -290,21 +301,41 @@ export function onDeflect(world, x, y) {
   }
 }
 
+// Does the slash reach one hurtbox rectangle with a clear air probe? Each visible hurt box is
+// tested by a small grid of points (corners, edge midpoints, centre): a wing or blade that
+// enters the arc around a corner is struck, while terrain or a plank blocks the probe in full.
+function slashHitsBox(world, sl, pv, b) {
+  // The pivot itself inside a hurt box is a point-blank cut.
+  if (pv.x >= b.x && pv.x <= b.x + b.w && pv.y >= b.y && pv.y <= b.y + b.h) return true;
+  // Sample a grid across the hurt box (about 8 px apart): any point in the arc, within reach
+  // and with a clear probe to the pivot is struck.
+  const nx = Math.max(1, Math.ceil(b.w / 8)), ny = Math.max(1, Math.ceil(b.h / 8));
+  for (let j = 0; j <= ny; j++) {
+    const y = b.y + (b.h * j) / ny;
+    for (let i = 0; i <= nx; i++) {
+      const x = b.x + (b.w * i) / nx;
+      const d = norm(x - pv.x, y - pv.y);
+      if (d.len > SWORD.reach) continue;
+      if (d.len >= 1 && d.x * sl.dir.x + d.y * sl.dir.y < SWORD.arcDot) continue;
+      if (pathBlocked(world.level, pv.x, pv.y, x, y, true)) continue;
+      return true;
+    }
+  }
+  return false;
+}
+
 // Called once per simulation step after movement: slash vs enemies.
 export function updateSwordHits(world) {
   const sl = world.sword.slash;
   if (!sl) return;
   const pv = weaponPivot(world.player);
+  const seenBoss = new Set();
   for (const e of world.enemies) {
     if (e.dead || sl.hit.has(e)) continue;
-    const ec = center(e), d = norm(ec.x - pv.x, ec.y - pv.y);
-    if (d.len > SWORD.reach + e.w / 2 || d.x * sl.dir.x + d.y * sl.dir.y < SWORD.arcDot) continue;
-    // Occlusion to the enemy's near edge (not its centre): solid terrain blocks in
-    // full, and so does a one-way plank between the pivot and the enemy — but an
-    // enemy whose edge peeks around a corner with a clear probe still takes the hit.
-    const qx = Math.max(e.x, Math.min(pv.x, e.x + e.w));
-    const qy = Math.max(e.y, Math.min(pv.y, e.y + e.h));
-    if (pathBlocked(world.level, pv.x, pv.y, qx, qy, true)) continue;
+    if (e.boss && seenBoss.has(e.boss)) continue;
+    const boxes = hurtBoxes(e, world);
+    if (!boxes.some(b => slashHitsBox(world, sl, pv, b))) continue;
+    if (e.boss) seenBoss.add(e.boss);
     strike(world, sl, e);
   }
 }

@@ -3,12 +3,16 @@
 // archive/art-lab-b3) without the lab's variant registry, review sheets and lab-only rooms.
 // Drawing only: nothing here reads input or changes the simulation. js/works/view/look.js decides where
 // each part applies.
+import { registerActorPose } from '../../entities/hitboxes.js';
+import { counterweightTendonParts, paintParts } from '../../entities/live-parts.js';
 import { drawSprite } from '../../core/art.js';
+import { flicker } from '../../core/flash.js';
 import { ENV_OPTS } from '../../env/env.js';
-import { FOES as rules } from '../../chapter/enemies.js';
+import { loopFrame, wrapIndex, MIN_POSE_TIME } from '../../core/frames.js';
 import { CW } from '../bosses/counterweight.js';
-import { eyePose } from '../art/astra/foe-motion.js';
+import { eyePose, eyeSheetPose } from '../art/astra/foe-motion.js';
 import { bake } from './figures.js';
+import { counterweightBodyPose, counterweightWeightPose } from './pose.js';
 import { box, plate, cord, ink, gold, fire, milk, ice, scenery, terrain } from './masonry.js';
 
 export { terrain };
@@ -58,14 +62,14 @@ function signals(g, s, t) {
   const { state, A, target, locked } = s,
     ph = s.phase - 1,
     floor = A.floorY;
-  const pulse = Math.floor(t * 12) % 2 ? milk : gold;
+  const pulse = flicker(t, 12) ? milk : gold;
   if (state === 'sweep_tele' || state === 'sweep') {
     const k = state === 'sweep' ? 1 : Math.min(1, s.t / CW.sweep.tele[ph]);
     g.save();
     g.translate(s.sweepDir === 1 ? A.left : A.right, floor - CW.sweep.lift - 12);
     g.scale(s.sweepDir, 1);
     box(g, '#f9362638', 0, 12 - 12 * k, A.width, 24 * k);
-    for (let x = (Math.floor(t * 90) % 48) - 48; x < A.width; x += 48) g.drawImage(sweep, x, 0);
+    for (let x = wrapIndex(t * 90, 48) - 48; x < A.width; x += 48) g.drawImage(sweep, x, 0);
     g.restore();
   }
   if (state === 'crush_tele' || state === 'crush_fall') {
@@ -77,7 +81,7 @@ function signals(g, s, t) {
       box(g, ink, x + u - 1, top, 3, floor - top);
       box(g, color, x + u, top, 1, floor - top);
     }
-    for (let y = top + (Math.floor(t * 85) % 24); y < floor - 9; y += 24)
+    for (let y = top + wrapIndex(t * 85, 24); y < floor - 9; y += 24)
       for (let i = -5; i <= 5; i++) {
         box(g, ink, x + i, y - Math.abs(i), 1, 5);
         box(g, color, x + i, y + 1 - Math.abs(i), 1, 2);
@@ -98,44 +102,27 @@ function signals(g, s, t) {
     }
   }
 }
-function tendon(g, x, y, u, v) {
-  cord(g, ink, x - 1, y, u - 1, v, 3);
-  const n = Math.ceil(Math.hypot(u - x, v - y) / 7);
-  for (let i = 0; i < n; i++) box(g, '#ce8e65', x + ((u - x) * i) / n, y + ((v - y) * i) / n, 2, 2);
-}
 function drawBoss(g, world, s, t) {
   const { state, bx, by, wx, wy, home } = s;
   const dead = state === 'dead',
     warn = state.endsWith('_tele');
   if (!dead) {
-    tendon(g, home.x, home.y - 18, bx, by - 10);
-    tendon(g, home.x, home.y - 18, wx, wy - 10);
+    paintParts(g, [...counterweightTendonParts(s, 'body', { ink }), ...counterweightTendonParts(s, 'weight', { ink })]);
   }
   signals(g, s, t);
-  const frame =
-    s.flash > 0
-      ? 4
-      : s.open
-        ? 3
-        : dead || state === 'dying'
-          ? 0
-          : warn || state === 'transition'
-            ? 1
-            : state === 'rivet_fire' || s.hot || s.phase === 2
-              ? 2
-              : 0;
+  const { frame, shake } = counterweightBodyPose(s);
   g.save();
   if (dead) g.globalAlpha = 0.55;
-  drawSprite(g, cast.weight[+s.hot], wx, wy);
+  drawSprite(g, cast.weight[counterweightWeightPose(s).frame], wx, wy);
   drawSprite(
     g,
     cast.body[frame],
-    bx + (state === 'dying' ? Math.round(2 * Math.sin(t * 80)) : 0),
+    bx + shake,
     by,
   );
   g.restore();
   if (s.open) {
-    const r = Math.floor(t * 7) % 2;
+    const r = flicker(t, 7);
     brackets(g, bx, by, 13 + r, 16 + r, r ? milk : ice);
     box(g, ink, bx - 11, by - 20, 22, 3);
     box(g, ice, bx - 10, by - 19, 20 * (1 - s.t / CW.crush.stuck[s.phase - 1]), 1);
@@ -185,14 +172,19 @@ function drawHero(g, world, h) {
   scuff(g, h.launch, false);
   scuff(g, h.landing, true);
   let pose = h.pose;
+  // Same pose rules as the Stalker (art/actors/hero.js choose): the cut owns the body while the
+  // slash runs, braces last MIN_POSE_TIME, every phase from a simulation clock, any index safe.
   if (h.hurt > .87) pose = h.hurt > .955 && !ENV_OPTS.reduceFlashes ? 'hit' : 'recoil';
-  else if (pose === 'dash') pose = h.t < .025 ? 'brace' : 'dash';
-  else if (h.slash) pose = h.slash.t < .04 ? 'brace' : 'cut';
+  else if (h.slash) {
+    const st = h.slash.t || 0;
+    pose = st < MIN_POSE_TIME ? 'brace' : 'cut';
+  }
+  else if (pose === 'dash') pose = h.t < MIN_POSE_TIME ? 'brace' : 'dash';
   else if (h.landT < .1 && h.grounded) pose = h.landT < .058 ? 'land' : 'recover';
   else if (pose === 'jump' && h.airT < .065) pose = 'push';
   else if ((pose === 'jump' || pose === 'fall') && Math.abs(h.vy) < 48) pose = 'apex';
-  const frames = cast.hero[pose];
-  const i = Math.floor(h.t * (pose === 'run' ? 14 : 2)) % frames.length;
+  const frames = cast.hero[pose] || cast.hero.idle;
+  const i = loopFrame(h.t, pose === 'run' ? 14 : 2, frames.length);
   drawSprite(g, frames[i], h.x, h.bottom - 12, { flip: h.flip });
   heroLocator(g, world, h);
   return true;
@@ -222,8 +214,7 @@ const foes = {
       const radius = ENV_OPTS.reduceMotion ? 23 : 26 - pose;
       brackets(g, x, y, radius, radius + 1, gold);
     }
-    const hit = e.hurtT > .15 && !ENV_OPTS.reduceFlashes;
-    drawSprite(g, cast.palm[hit ? 6 : pose], x, y);
+    drawSprite(g, cast.palm[eyeSheetPose(e)], x, y);
     if (e.hurtT > 0) box(g, milk, x - 3, y + 2, 7);
     return true;
   },
@@ -243,7 +234,7 @@ function collapse(g, e, world, t, { deadT }) {
     const drift = Math.round(6 * k * k);
     for (const d of [-1, 1]) {
       const x = d < 0 ? 0 : 26;
-      g.drawImage(hand, x, 0, 26, 52, x - 26 + d * Math.round(fold * 5), -26 + drift, 26, 52);
+      g.drawImage(hand, d < 0 ? 2 : 28, 2, 26, 52, x - 26 + d * Math.round(fold * 5), -26 + drift, 26, 52);
     }
   } else {
     if (e.dir < 0) g.scale(-1, 1);
@@ -307,3 +298,7 @@ export function drawLight(g, world, cam, opts) {
       1,
     );
 }
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_eye', (e) => ({ state: 'pose', frame: eyeSheetPose(e) }));
+registerActorPose('cw', (e) => ({ body: counterweightBodyPose(e.boss), weight: counterweightWeightPose(e.boss) }));

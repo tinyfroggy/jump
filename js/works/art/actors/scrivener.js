@@ -3,9 +3,10 @@
 // its body is an open book whose pages are teeth. Drawn facing right (flipped to face left),
 // 156 x 140, feet at (74, 136). Frames bake lazily and warm up in idle time (warm.js, R7-3),
 // never on the drawn frame, so entering the Scriptorium never stalls. Also draws the telegraphs and the Ink Echo (renderFx, drawLookEcho).
-import { BOSSES, FRAMES, onInit } from '../actors.js';
+import { registerActorPose } from '../../../entities/hitboxes.js';
+import {  BOSSES, FRAMES, lazyFrames, sheet, spriteSheet  } from '../actors.js';
 import { put, flashed } from './kit.js';
-import { px, bake, ink, IRON, BRASS, BONE, CRIM, PORC, HEART, NIGHT, VIOL, gold, milk, fire, ICE } from './kit2.js';
+import { px, pxPad, bake, ink, IRON, BRASS, BONE, CRIM, PORC, HEART, VIOL, gold, milk, fire, ICE } from './kit2.js';
 import { makeFrameWarmer } from './warm.js';
 import { renderFx, poseOf } from '../../bosses/scrivener.js';
 import { drawLookEcho } from '../../view/look.js';
@@ -13,6 +14,7 @@ import { ENV_OPTS } from '../../../env/env.js';
 
 const W = 156, H = 140;
 const X = 74, Y = 136; // feet line
+const PAD = { top: 12 }, ANCHOR_Y = Y + PAD.top;
 const INKR = ['#07060d', '#0f0c1c', '#1c1630', '#2f2550', '#4a3a78'];
 const GLASS = ['#1b2c3a', '#2c4a5c', '#4f7d8c', '#8fc3c6', '#d9f4ee'];
 const FEATH = ['#3a3450', '#6c6688', '#a8a4c0', '#dcd8ea', '#fbf9ff'];
@@ -160,7 +162,7 @@ function scrivFrame(state, i) {
   const bob = hurt ? 4 : walk ? Math.abs(w) : state === 'read' ? -2 : Math.round(w * 0.5);
   const gape = state === 'cast' ? 8 + (i % 2) * 2 : hurt ? 6 : state === 'read' ? 2 : 1 + (i % 4 === 1 ? 1 : 0);
   const cx = X + 2, cy = Y - 70 + bob;
-  return px(W, H, b => {
+  return pxPad(W, H, PAD, b => {
     // feet positions (front pair to the right). Walking shuffles them.
     const step = walk ? i : 0;
     const off = k => walk ? Math.round(Math.sin((step / 8 + k / 4) * Math.PI * 2) * 5) : 0;
@@ -199,10 +201,8 @@ function frame(s, i, hit) {
 // Remaining frames bake in idle time, never on the drawn frame (R7-3).
 const warmer = makeFrameWarmer(WARM, (s, i) => frame(s, i));
 
-onInit(() => {
-  FRAMES.wk_sc_blot = [0, 1, 2, 3].map(i => bake(blot(i, INKR)));
-  FRAMES.wk_sc_blot_returned = [0, 1, 2, 3].map(i => bake(blot(i, ICE)));
-});
+FRAMES.wk_sc_blot = lazyFrames(4, i => bake(blot(i, INKR)));
+FRAMES.wk_sc_blot_returned = lazyFrames(4, i => bake(blot(i, ICE)));
 
 BOSSES.scrivener = (g, world, st, t) => {
   if (!st || !st.A) return false;
@@ -212,8 +212,15 @@ BOSSES.scrivener = (g, world, st, t) => {
   renderFx(g, world, st, 'under');
   const { pose, i } = poseOf(st, t);
   if (st.state === 'dead') g.globalAlpha = 0.55;
-  put(g, frame(pose, i, st.flash > 0 && !calm), st.bx, st.A.floorY, st.face < 0, X, Y);
+  put(g, frame(pose, i, st.flash > 0 && !calm), st.bx, st.A.floorY, st.face < 0, X, ANCHOR_Y);
   g.globalAlpha = 1;
   renderFx(g, world, st, 'over', drawLookEcho);
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('scrivener', { group: 'boss', file: import.meta.url, hook: 'scrivener', ...spriteSheet((s, i) => frame(s, i), Object.fromEntries(STATES.map(s => [s, 8])), { anchor: { x: 74, y: ANCHOR_Y, base: 'feet', dy: -53 }, warmExtra: (s, i) => frame(s, i, true) }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('sc_body', (e, world) => { const f = poseOf(e.boss, (world && world.t) || 0); return { state: f.pose, frame: f.i }; });
+registerActorPose('sc_head', (e, world) => { const f = poseOf(e.boss, (world && world.t) || 0); return { state: f.pose, frame: f.i }; });

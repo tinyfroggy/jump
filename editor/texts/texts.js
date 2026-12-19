@@ -1,10 +1,12 @@
 // JUMP developer tool: the Text editor. Every sign, lore plate and NPC line in the game, grouped
 // by room, with a live preview drawn by the game's own text functions. Editing writes params
 // (your rooms, or shipped rooms you already repainted) through saveSections like the other editors.
-import { $, h, toast, loadData, saveSections, serverUp, autoSaver, loadGameSprites, EMPTY } from '../shared/common.js';
+import { $, h, toast, loadData, serverUp, autoSaver, loadGameSprites, EMPTY, toastSaveText } from '../shared/common.js';
+import { textsSaver, textsSavePlan } from '../shared/save-paths.js';
+import { createDraftStore } from '../shared/draft.js'; // reload draft (V2-coverage-1)
 import { startIcons } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
-import { collectTexts, searchTexts, spellHints, assessText, applyEdits, KIND_LABEL, FONT_SIZE, SIGN_BOX } from './texts-core.js';
+import { collectTexts, searchTexts, spellHints, assessText, copyRoomOverride, pendingEdits, KIND_LABEL, FONT_SIZE, SIGN_BOX } from './texts-core.js';
 import { ROOMS, ROOM_ORDER } from '../../js/works/rooms.js';
 import { MAPS } from '../../js/works/room-maps.js';
 import { LORE, NPCS } from '../../js/works/lore.js';
@@ -13,6 +15,7 @@ import { setFont } from '../../js/ui/theme.js';
 
 const clone = o => JSON.parse(JSON.stringify(o));
 let data = EMPTY();
+let saver = null; // this editor's saves, merged with the Room editor's rooms/overrides (R-ROOMDATA-4)
 let entries = [];
 let edits = new Map(); // entry key -> { text?, padText? }
 let selectedKey = null;
@@ -39,10 +42,23 @@ function recollect() {
   if (!entryByKey(selectedKey)) selectedKey = (entries[0] || {}).key || null;
 }
 
+// Reload draft (shared/draft.js, the Rooms rules): pending word edits are NOT in `data`
+// until a save applies them, so the draft carries the edits map itself (+ the selection),
+// keyed to the snapshot of the saved rooms/overrides it was taken against. The sections
+// carry the other unsaved work, "my own copy" of a shipped room's words (V5-content-3);
+// while a save is on its way `data` already has the words applied, so they come from
+// `unsent`, the data as it was before that save.
+const DRAFT_SECTIONS = ['rooms', 'overrides'];
+let draftStore = null; // owns the saved marker (draft.js): advanced only to what a save SENT (V3-PER-1)
+let unsent = null;
+function draftPayload() { const d = unsent || data; return { savedSnapshot: draftStore.savedSnapshot, sections: { rooms: d.rooms, overrides: d.overrides }, extra: { edits: [...edits.entries()], selectedKey } }; }
+function scheduleDraft() { if (draftStore) draftStore.schedule(draftPayload); }
+function flushDraft() { if (draftStore) draftStore.flush(draftPayload); } // a made copy is durable NOW (V2-beginner-5)
 function setDirty(v) {
   dirty = v;
   $('#state').innerHTML = v ? '<span style="color:var(--gold)">● unsaved changes</span>' : '<span style="color:var(--green)">saved</span>';
   if (v && auto) auto.poke();
+  if (v) scheduleDraft();
 }
 function showMsg(text, ok = true) {
   $('#msg').replaceChildren(h('span', { class: ok ? 'ok' : 'err' }, text));
@@ -141,12 +157,27 @@ function renderWarn(e) {
 }
 
 // --- editor panel ------------------------------------------------------------------------------------
+function undoChangeButton(e) {
+  return h('button', { 'data-undo-change': '', onclick: () => { edits.delete(e.key); setDirty(edits.size > 0); renderList(); renderEditor(); drawPreview(); } }, 'Undo my change');
+}
+// V3-coverage-2: typing must reveal "Undo my change" at once, not only after some later
+// re-render — but re-rendering the whole panel per keystroke would steal the caret from the
+// textarea being typed in. So setEdit only syncs this one button in the links row: the
+// textarea element (focus, caret, selection) is never touched.
+function syncUndoButton(e) {
+  const row = document.getElementById('editorLinks');
+  if (!row || entryByKey(selectedKey) !== e) return;
+  const btn = row.querySelector('[data-undo-change]');
+  if (edits.has(e.key) && !btn) row.append(undoChangeButton(e));
+  else if (!edits.has(e.key) && btn) btn.remove();
+}
 function setEdit(e, patch) {
   const cur = edits.get(e.key) || {};
   edits.set(e.key, { ...cur, ...patch });
   setDirty(true);
   drawPreview();
   renderList();
+  syncUndoButton(e);
 }
 function renderEditor() {
   const box = $('#editor'), e = entryByKey(selectedKey);
@@ -157,23 +188,37 @@ function renderEditor() {
   if (e.kind === 'lore' && e.loreId) out.push(h('div', { class: 'hint' }, `Shipped plate “${e.loreId}”. Changing the words here keeps your version for this plate only.`));
   if (e.kind === 'sign' && (e.hasPadVariant || curPad(e) !== curText(e))) {
     out.push(h('label', { class: 'hint' }, 'Words (keyboard)'));
-    out.push(h('textarea', { rows: 4, readonly: e.editable ? undefined : '', oninput: ev => setEdit(e, { text: ev.target.value }) }, curText(e)));
+    out.push(h('textarea', { rows: 4, readonly: e.editable ? undefined : '', 'aria-label': 'Words (keyboard)', oninput: ev => setEdit(e, { text: ev.target.value }) }, curText(e)));
     out.push(h('label', { class: 'hint' }, 'Gamepad words (shown instead on a gamepad)'));
-    out.push(h('textarea', { rows: 4, readonly: e.editable ? undefined : '', oninput: ev => setEdit(e, { padText: ev.target.value }) }, curPad(e)));
+    out.push(h('textarea', { rows: 4, readonly: e.editable ? undefined : '', 'aria-label': 'Gamepad words', oninput: ev => setEdit(e, { padText: ev.target.value }) }, curPad(e)));
   } else if (e.editable) {
-    out.push(h('textarea', { rows: 5, oninput: ev => setEdit(e, { text: ev.target.value }) }, curText(e)));
+    out.push(h('textarea', { rows: 5, 'aria-label': 'Text', oninput: ev => setEdit(e, { text: ev.target.value }) }, curText(e)));
   } else {
-    out.push(h('textarea', { rows: 5, readonly: '' }, e.text));
+    out.push(h('textarea', { rows: 5, readonly: '', 'aria-label': 'Text' }, e.text));
   }
   if (!e.editable) {
-    out.push(h('div', { class: 'hint' },
-      e.kind === 'npc'
-        ? 'NPC lines come with the game and cannot be changed here. You can still read them, search them, and go to the room to meet them.'
-        : 'This room ships with the game, so its words are read-only here. To change them: repaint the room in the Room editor and Save once, then come back — its signs and plates can be edited here.'));
+    if (e.kind === 'npc') {
+      out.push(h('div', { class: 'hint' }, 'NPC lines come with the game and cannot be changed here. You can still read them, search them, and go to the room to meet them.'));
+    } else {
+      // BEG-12: the copy is made right here — no leaving to repaint the room first. The
+      // override pins this room's own map + words (what a repaint would save); the shipped
+      // room is untouched until the user edits and saves.
+      out.push(h('div', { class: 'hint' }, `This room ships with the game, so its words are read-only here. Make your own copy of this room's words — the game's room stays exactly as shipped, and yours becomes editable here.`));
+      out.push(h('div', { class: 'row' }, h('button', { class: 'primary', 'data-icon': 'copy', title: 'Copy this room\'s map and words into your work, ready to edit (the shipped room is not changed)', onclick: () => {
+        const r = copyRoomOverride(data, e.room, { shippedMaps: MAPS, shippedMeta });
+        if (!r.created) { toast('This room already has your own copy.'); return; }
+        data = r.data;
+        if (unsent) unsent = copyRoomOverride(unsent, e.room, { shippedMaps: MAPS, shippedMeta }).data;
+        recollect();
+        flushDraft();
+        renderList(); renderEditor(); drawPreview();
+        toast(`Your own copy of ${e.room}'s words is ready to edit. Change the words and press Save — the game's room is untouched.`, 5000);
+      } }, 'Make my own copy of these words')));
+    }
   }
   const links = [h('a', { href: `../rooms/#room=${e.room}&tile=${e.col},${e.row}`, target: '_blank', 'data-icon': 'room', title: 'Open this room in the Room editor, centred on this tile' }, 'Go to the room')];
-  if (edits.has(e.key)) links.push(h('button', { onclick: () => { edits.delete(e.key); setDirty(edits.size > 0); renderList(); renderEditor(); drawPreview(); } }, 'Undo my change'));
-  out.push(h('div', { class: 'row' }, ...links));
+  if (edits.has(e.key)) links.push(undoChangeButton(e));
+  out.push(h('div', { class: 'row', id: 'editorLinks' }, ...links));
   box.replaceChildren(...out);
 }
 function selectEntry(key) {
@@ -184,36 +229,44 @@ function selectEntry(key) {
 }
 
 // --- save ------------------------------------------------------------------------------------------------
-async function save(isAuto = false) {
+// One save at a time: a Ctrl+S during an auto-save waits its turn, so `unsent` is only ever
+// the data from before the one save in flight.
+let saving = Promise.resolve();
+function save(isAuto = false) {
+  const run = saving.then(() => saveNow(isAuto));
+  saving = run.catch(() => {});
+  return run;
+}
+async function saveNow(isAuto) {
   if (!edits.size) { if (!isAuto) showMsg('No changes to save.'); return true; }
-  const list = [];
-  for (const e of entries) {
-    const x = edits.get(e.key);
-    if (!x) continue;
-    list.push({
-      room: e.room, kind: e.kind, index: e.index,
-      text: x.text !== undefined ? x.text : e.text,
-      padText: e.kind === 'sign' && (x.padText !== undefined || e.hasPadVariant) ? (x.padText !== undefined ? x.padText : e.padText) : undefined,
-    });
-  }
-  const r = applyEdits(data, list, { shippedMeta, lore: LORE });
-  const sections = {};
-  if (r.changed.rooms) sections.rooms = r.data.rooms;
-  if (r.changed.overrides) sections.overrides = r.data.overrides;
-  if (!Object.keys(sections).length) { showMsg('Those texts cannot be changed here (see the note by the text).', false); return false; }
+  const plan = textsSavePlan(data, entries, edits, { shippedMeta, lore: LORE });
+  if (!Object.keys(plan.sections).length) { showMsg('Those texts cannot be changed here (see the note by the text).', false); return false; }
   showMsg(isAuto ? 'Auto-saving…' : 'Saving…');
-  const res = await saveSections(sections);
-  etrack('save', { auto: !!isAuto, ok: !!res.ok, texts: list.length, errors: (res.errors || []).length });
+  // Snapshot what this save sends (PER-2): words typed over while the save is on its way
+  // are not in it, so afterwards only the sent edits are dropped — the rest stay pending
+  // (and unsaved, honestly) for the next save.
+  const sentEdits = new Map([...edits].map(([k, v]) => [k, { ...v }]));
+  unsent = data;
+  data = plan.data; // the save path sends the edited rooms/overrides over the loaded snapshot
+  const sentSnapshot = draftStore ? draftStore.beginSave(data) : null; // what this save sends (V3-PER-1)
+  const res = await saver.save({}, { deferWarnings: true }); // warnings fold into the toast below (V7-persistence-2)
+  const before = unsent || data;
+  unsent = null;
+  etrack('save', { auto: !!isAuto, ok: !!res.ok, texts: plan.count, errors: (res.errors || []).length });
   if (!res.ok) {
+    data = before;
     $('#msg').replaceChildren(...(res.errors || ['Save failed.']).slice(0, 20).map(line => h('div', { class: 'err' }, line)));
     $('#state').innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>';
     return false;
   }
-  data = r.data;
-  edits.clear();
-  setDirty(false);
+  if (draftStore) draftStore.markSavedTo(saver.base, sentSnapshot);
+  edits = pendingEdits(edits, sentEdits);
+  setDirty(edits.size > 0);
+  if (!edits.size && draftStore) draftStore.clear();
   recollect();
-  showMsg(isAuto ? `Auto-saved into the game at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : 'Saved into the game.');
+  if (res.conflictText || res.freshWarnings) toastSaveText(res, res.conflictText || '', 9000); // conflicts and fresh warnings together, spent only when shown
+  if (edits.size) showMsg('Saved — but words changed while saving are not in yet; they save next. Still here, not lost.');
+  else showMsg(isAuto ? `Auto-saved into the game at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : 'Saved into the game.');
   renderList(); renderEditor(); drawPreview();
   return true;
 }
@@ -231,6 +284,17 @@ try {
 } catch (err) { console.warn('dialog preview unavailable', err); }
 
 data = { ...EMPTY(), ...(await loadData()) };
+saver = textsSaver(() => data);
+draftStore = createDraftStore('jump-editor:draft:texts', { sections: DRAFT_SECTIONS, onFail: () => toast('Unsaved work could not be kept in this browser (storage full or blocked): with auto-save off, a reload would lose it.', 7000) });
+draftStore.init(data);
+draftStore.guardUnload(() => dirty, draftPayload);
+const adoptedDraft = draftStore.adopt();
+if (adoptedDraft) {
+  for (const s of DRAFT_SECTIONS) if (adoptedDraft.sections[s]) data[s] = adoptedDraft.sections[s];
+  const pairs = adoptedDraft.extra && Array.isArray(adoptedDraft.extra.edits) ? adoptedDraft.extra.edits : [];
+  edits = new Map(pairs.filter(p => Array.isArray(p) && typeof p[0] === 'string' && p[1] && typeof p[1] === 'object').map(p => [p[0], p[1]]));
+  if (adoptedDraft.extra && typeof adoptedDraft.extra.selectedKey === 'string') selectedKey = adoptedDraft.extra.selectedKey;
+}
 recollect();
 renderList(); renderEditor(); drawPreview();
 
@@ -240,8 +304,10 @@ addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(false); }
 });
 const up = await serverUp();
-$('#server').innerHTML = up ? '<span style="color:var(--green)">dev server: saving on</span>' : '<span style="color:var(--red)">dev server not found: you can look, search and copy, but not save</span>';
+$('#server').innerHTML = up ? '<span style="color:var(--green)">dev server: saving on</span>' : '<span style="color:var(--red)">dev server not found yet: you can look, search and copy now; saving starts by itself when the server is back</span>';
 $('#save').disabled = !up;
-if (up) auto = autoSaver(() => save(true));
-else $('#autosave').closest('label').hidden = true;
-setDirty(false);
+// PER-4/BEG-7: autosave exists even when the server is down at boot — it retries until the
+// server answers (common.js watchServerUp re-enables Save when it comes back).
+auto = autoSaver(() => save(true));
+setDirty(edits.size > 0);
+if (edits.size) toast('Restored your unsaved writing from before the reload (it was kept only in this browser). Save to keep it in the game.', 8000);

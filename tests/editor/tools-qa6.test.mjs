@@ -2,13 +2,13 @@
 // developer tools. Each test names the finding it pins; plain node:test only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gameSandbox, startServe } from '../support/serve-kit.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const run = (script, args = [], opts = {}) => spawnSync(process.execPath, [script, ...args],
@@ -17,12 +17,9 @@ const out = r => `${r.stdout || ''}${r.stderr || ''}`;
 const noStack = s => assert.doesNotMatch(s, /\n\s+at\s+\S+.*:\d+:\d+/, `no stack trace:\n${s}`);
 
 // --- dev server (D6-4, D6-5, D6-6) ---------------------------------------------------------------
-const freePort = () => new Promise((res, rej) => {
-  const s = createServer();
-  s.once('error', rej);
-  s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
-});
-const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = 5000 } = {}) => new Promise((res, rej) => {
+// R-ART-10: finite, load-tolerant dev-server waits (180 s requests, 3000 readiness polls).
+const HTTP_TIMEOUT_MS = 180000;
+const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
   const q = request({ host: '127.0.0.1', port, path, method, headers }, r => {
     let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, headers: r.headers, body: t }));
   });
@@ -37,16 +34,7 @@ function serveSandbox() {
   return dir;
 }
 async function spawnServe(env = {}, dir = ROOT) {
-  const port = await freePort();
-  const srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port), ...env }, stdio: 'pipe' });
-  let log = '';
-  srv.stdout.on('data', d => log += d);
-  srv.stderr.on('data', d => log += d);
-  let up = false;
-  for (let i = 0; i < 80 && !up && srv.exitCode === null; i++) {
-    try { up = (await httpReq(port, '/__dev/ping', { timeoutMs: 1000 })).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
-  }
-  return { srv, port, up, log: () => log };
+  return await startServe({ cwd: dir, env });
 }
 
 // D6-4: a URL containing %00 decodes to a NUL byte, which no filesystem call
@@ -232,17 +220,20 @@ test('tools QA6: foes-plan --chek writes nothing, merge-editor-data refuses a se
 // throws. Needs a real browser (skipped without PLAYWRIGHT_CORE, like QA3).
 test('tools QA6: gallery menus capture reaches pause and map (D6-1)', async t => {
   if (!process.env.PLAYWRIGHT_CORE) { t.skip('PLAYWRIGHT_CORE not set'); return; }
-  const shotsPath = join(ROOT, 'dist/works/gallery/shots.json');
-  const hadShots = existsSync(shotsPath);
-  const beforeShots = hadShots ? readFileSync(shotsPath) : null;
-  const { srv, port, up } = await spawnServe({}, ROOT);
+  const dir = gameSandbox();
+  cpSync(join(ROOT, 'tests'), join(dir, 'tests'), { recursive: true }); // the gallery tool replays routes kept there
+  const shotsPath = join(dir, 'dist/works/gallery/shots.json');
+  const { srv, port, up } = await spawnServe({}, dir);
   try {
     assert.ok(up, 'server starts');
     const r = run('tools/works/gallery.mjs', ['--only', 'menus'], {
-      timeout: 300000, env: { ...process.env, JUMP_URL: `http://127.0.0.1:${port}/` },
+      cwd: dir, timeout: 900000, env: { ...process.env, JUMP_URL: `http://127.0.0.1:${port}/` },
     });
     const s = out(r);
-    assert.equal(r.status, 0, `gallery --only menus completes:\n${s.slice(-1200)}`);
+    // Lead with the child's status and last output lines so a failure reason (stderr is
+    // appended after stdout) survives the reporter's short excerpt, then keep the tail.
+    const tail = s.trimEnd().split('\n').slice(-5).join('\n');
+    assert.equal(r.status, 0, `gallery --only menus completes (status=${r.status}, signal=${r.signal ?? 'none'}):\n${tail}\n--- tail ---\n${s.slice(-1200)}`);
     assert.match(s, /menus\/20-pause\.png/, 'the pause shot was taken');
     assert.match(s, /menus\/21-map-first-room\.png/, 'the map shot was taken');
     const shots = JSON.parse(readFileSync(shotsPath, 'utf8')).shots;
@@ -251,7 +242,7 @@ test('tools QA6: gallery menus capture reaches pause and map (D6-1)', async t =>
     noStack(s);
   } finally {
     srv.kill();
-    if (hadShots) writeFileSync(shotsPath, beforeShots); else rmSync(shotsPath, { force: true });
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

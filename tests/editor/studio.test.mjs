@@ -113,6 +113,15 @@ test('search: ids, names, plain words and typos', () => {
   assert.deepEqual(search(idx, 'zzzz'), []);
 });
 
+test('the deck rows are explicitly placed, so a hidden first-visit bar cannot collapse the frames (BEG-15)', () => {
+  const css = readFileSync(editor('studio/studio.css'), 'utf8');
+  assert.match(css, /\.deck > \.frames \{ grid-row: 3; \}/, 'frames always take the 1fr row');
+  assert.match(css, /\.deck > \.firstvisit \{ grid-row: 2; \}/, 'the bar has its own row when shown');
+  assert.match(css, /\.firstvisit\[hidden\] \{ display: none; \}/, 'hidden bar leaves layout to the explicit rows');
+  const html = readFileSync(editor('index.html'), 'utf8');
+  assert.match(html, /id="firstVisit"/, 'the bar exists in the shell');
+});
+
 test('with nothing typed, the list is what you can do and where you can go', () => {
   const idx = buildIndex(DATA, ROOMS), r = search(idx, '', 100);
   assert.ok(r.length > 0);

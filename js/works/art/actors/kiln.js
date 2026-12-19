@@ -2,13 +2,14 @@
 // A four-armed Intake reliquary penitent carrying a bone-and-iron sorting hopper on its hunched
 // shoulders. Its upper gaunt flesh-arms echo A6's giant hopper hands, wrenching blazing skull-relics
 // from its back-chute to hurl in a three-arc volley while its lower arms brace a branded iron crook.
-import { FOES, FRAMES, onInit } from '../actors.js';
-import { paint, put, box, cord, P } from '../astra/cast.js';
+import { registerActorPose } from '../../../entities/hitboxes.js';
+import { FOES, FRAMES, lazyFrames, sheet, spriteSheet } from '../actors.js';
+import { paint, paintPad, put, box, cord, P, ink, ice } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
+import { anim, stateProgress } from './pose-clock.js';
 
 const W = 104, H = 92, X = 52, Y = 85;
 
-const ink = '#140f23';
 const robe0 = '#221830', robe1 = '#382a4c', robe2 = '#5e4c73', robe3 = '#8b7a9e';
 const flesh0 = '#6d313d', flesh1 = '#a85a5c', flesh2 = '#d48d83', scar = '#a72a39', vein = '#e64a42';
 const bone0 = '#8c5a4f', bone1 = '#e4c194', ivory = '#fff3cf';
@@ -331,7 +332,7 @@ function titheFrame(state, i) {
   const gy = 85;
   const cy = 54 + crouch + Math.round(sw * 0.4);
 
-  return paint(104, 92, (b) => {
+  return paintPad(W, H, { right: 4 }, (b) => {
     // 1. Far upper flesh-arm (behind hopper/head).
     if (stoker) {
       fleshArm(b, cx - 2, cy - 8, cx - 12, cy - 22, cx - 16, cy - 30 + sw, true, 0.4, false);
@@ -388,7 +389,7 @@ function titheFrame(state, i) {
 // Custom 16x14 Blazing Reliquary Skull-Relic projectile (4 animated frames + ice-cyan deflected form).
 function skullRelicSprite(idx, returned) {
   const c0 = returned ? '#2c7da0' : scar;
-  const c1 = returned ? '#88fffa' : P.f;
+  const c1 = returned ? ice : P.f;
   const c2 = returned ? '#e0ffff' : P.g;
   const c3 = returned ? '#ffffff' : P.m;
   const sk0 = returned ? '#4895b8' : bone0;
@@ -410,17 +411,8 @@ function skullRelicSprite(idx, returned) {
   }).outline(ink).canvas();
 }
 
-let slagImgs = null;
-onInit(() => {
-  if (!slagImgs) {
-    slagImgs = {
-      enemy: [0, 1, 2, 3].map((i) => skullRelicSprite(i, false)),
-      returned: [0, 1, 2, 3].map((i) => skullRelicSprite(i, true)),
-    };
-  }
-  FRAMES.wk_kiln_slag = slagImgs.enemy;
-  FRAMES.wk_kiln_slag_returned = slagImgs.returned;
-});
+FRAMES.wk_kiln_slag = lazyFrames(4, i => skullRelicSprite(i, false));
+FRAMES.wk_kiln_slag_returned = lazyFrames(4, i => skullRelicSprite(i, true));
 
 const cache = new Map();
 export function kilnSprite(state, i) {
@@ -435,10 +427,13 @@ export function kilnSprite(state, i) {
   return img;
 }
 
+// The stoking and the eruption play once over EXTRA.kiln.stoker / .erupt from their first frame.
+// The anim spec and pose picker live in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor
+// imports (R-ART-ACTORS-11).
+import { KILN_ANIM, kilnPose } from '../../../entities/actor-poses.js';
+export { KILN_ANIM, kilnPose };
 FOES.wk_kiln = (g, e) => {
-  const s = e.stunT > 0 || e.grabbed ? 'vent' : e.state || 'watch';
-  const hz = s === 'erupt' ? 16 : s === 'stoker' ? 12 : s === 'scuttle' ? 11 : 7;
-  const idx = ENV_OPTS.reduceMotion ? 0 : Math.floor(e.animT * hz) % 8;
+  const { state: s, frame: idx } = kilnPose(e);
   const x = Math.round(e.x + e.w / 2);
   const y = Math.round(e.y + e.h);
   put(g, kilnSprite(s, idx), x, y, e.dir < 0, X, Y);
@@ -449,9 +444,10 @@ FOES.wk_kiln = (g, e) => {
 };
 
 // World-space parabolic trajectory telegraph during stoker (smooth cubic ease-out).
+FOES.wk_kiln.anim = KILN_ANIM;
 FOES.wk_kiln.warning = (g, e) => {
   if (e.state !== 'stoker' || e.stunT > 0 || e.grabbed || ENV_OPTS.highContrast) return;
-  const raw = Math.min(1, e.t / 0.58);
+  const raw = stateProgress(e, KILN_ANIM);
   const u = 1 - (1 - raw) ** 3;
   const d = e.dir || 1;
   const ox = e.x + e.w / 2 + d * 6;
@@ -464,7 +460,8 @@ FOES.wk_kiln.warning = (g, e) => {
   ];
   g.save();
   // Overhead stoker halo behind the clutched skull-relic.
-  const pulse = 0.7 + 0.3 * Math.sin(e.t * 24);
+  // The overhead stoker halo pulse is steady when flashes are reduced (ANIM-5).
+  const pulse = ENV_OPTS.reduceFlashes ? 1 : 0.7 + 0.3 * Math.sin(e.t * 24);
   g.strokeStyle = ink;
   g.lineWidth = 3;
   g.beginPath();
@@ -547,3 +544,9 @@ FOES.wk_kiln.dead = (g, e, world, t, { deadT }) => {
   g.restore();
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('wk_kiln', { group: 'foe', file: import.meta.url, hook: 'wk_kiln', ...spriteSheet(kilnSprite, { watch: 8, scuttle: 8, stoker: 8, erupt: 8, vent: 8 }, { anchor: { x: 52, y: 85, base: 'feet' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_kiln', (e) => kilnPose(e));

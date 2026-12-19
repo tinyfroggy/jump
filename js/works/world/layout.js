@@ -9,8 +9,32 @@
 //   - B3 <-> C3 is the maintenance arch: a crawl duct behind C5's machinery, drawn dashed on the map.
 import { WORKS_ZONES, ZONES } from '../../env/zones.js';
 import { CUSTOM, customRoomIds } from '../custom/custom.js';
+import { TILE } from '../../config.js';
 
 export const CW = 30, CH = 17;
+
+// The one solid-rock tile list, shared by the game (collision in run/run-room.js), the room
+// editor (door tunnelling in editor/rooms/door-drag.js) and the author tool (door carving in
+// tools/works/author-works.mjs and tools/works/custom-apply.mjs). Four hand-copied lists had
+// drifted (the author's omitted Y and H), so a reinforced tile behind a door passed every
+// gate and then stayed solid in the game (RDA-4). Y is reinforced rock and H is a shutter
+// tile: both are solid, and a door tunnel must carve through them exactly like plain rock.
+export const SOLID_TILES = ['#', '%', 'X', 'Y', 'A', 'G', 'H'];
+export const SOLID_TILE_SET = new Set(SOLID_TILES);
+
+// The wake spawn a room's map gives the player, in pixels { x, bottom }: the game walks
+// the map in reading order and every 'P' overwrites the last, so with two or more P
+// tiles the LAST one is the spawn. One helper shared by the game (parseRoom in
+// run/run-room.js) and the door judge (doorLanding's scan-null fallback in
+// door-carve.js), so they can never disagree about which P a hazard return or respawn
+// lands on (V9-COV-1). Rows may be strings or char arrays. Null when the map has no P.
+export function wakeSpawn(lines) {
+  let spawn = null;
+  (lines || []).forEach((row, r) => {
+    for (let c = 0; c < row.length; c++) if (row[c] === 'P') spawn = { x: c * TILE + TILE / 2, bottom: (r + 1) * TILE };
+  });
+  return spawn;
+}
 
 export const DISTRICTS = Object.fromEntries(Object.entries(WORKS_ZONES).map(([id, zone]) => {
   const { name, motto } = ZONES[zone];

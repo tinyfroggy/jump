@@ -17,16 +17,20 @@
 //   5-6 blink-out (the body glitching apart)  7 blink-in (reassembling, crouched)
 //   13 coil -> 21 raise -> 8 overhead windup (the windup, in that order)
 //   16-20 the swing: five frames from overhead down into the floor, with an ember crescent
-//   9 slash A  14 follow-through (the edge buried in the floor, sparks)  15 recover
+//   14 follow-through (the edge buried in the floor, sparks)  15 recover
+//   9 is a spare early mid-swing frame (same blade angle as swing frame 18); it is aliased to 18
+//   below and never baked or drawn on its own (w7-dead-frames).
 //   10 aim (cross lens)  11 beam (lens blazing, recoil)  12 hurt
 // The weapon: a great cleaver about as long as the machine is tall, riveted plates, a toothed back
 // and an ember channel that goes milk-hot as it swings.
-import { FOES, onInit } from '../actors.js';
-import { paint, P, poses, show, remains } from '../astra/cast.js';
+import { registerActorPose } from '../../../entities/hitboxes.js';
+import { FOES, sheet, listSheet, span } from '../actors.js';
+import { paintPad, P, lazyPoses, show, remains } from '../astra/cast.js';
 
 // Big enough for the great blade: raised overhead it towers above the skull, swung it reaches ~40 px
 // in front. The body keeps its size and stays centred on the feet.
 const W = 100, H = 72, OY = 24, FLOOR = H - 1, CX = 50;
+const PAD = { left: 12, right: 12, top: 12, bottom: 0 }, DH = H + PAD.top + PAD.bottom;
 const OX = CX - 22;
 const BLADE = 30;   // the great blade's length in pixels: about as long as the machine is tall
 
@@ -45,7 +49,6 @@ const SWING = [
   { th: 14, hy: 33, lean: 6, hdx: 4, near: [10, 0], far: [-7, 0] },
   { th: 34, hy: 34, lean: 7, hdx: 4, near: [10, 0], far: [-7, 0], impact: true },
 ];
-export const SWING_FIRST = 16, SWING_N = SWING.length, RAISE = SWING_FIRST + SWING_N;   // 16-20 swing, 21 mid-raise
 
 // The other cuts, each its own body and blade, frame by frame (from frame 22 on). Every entry is
 // [hy, lean, hdx, hdy, tilt, near, far, blade, extra]: hip height, lean, head offset, feet, the
@@ -84,15 +87,6 @@ const MORE = [
   [32, 1, 3, 0, -1, [6, 0], [-5, 0], armAt(-40, 0, 1), { left: Lb, tail: [-13, 9] }],                                  // 43 D3
 ];
 export const FRAMES = 22 + MORE.length;
-const R0 = 22, T0 = 30, S0 = 35, D0 = 40;
-// Every cut: its windup frames, its swing frames and its follow-through frames.
-export const CUT_FRAMES = {
-  cleave: { wind: [13, RAISE, 8], swing: [16, 17, 18, 19, 20], after: [14, 15] },
-  rise: { wind: [R0, R0 + 1], swing: [R0 + 2, R0 + 3, R0 + 4, R0 + 5, R0 + 6], after: [R0 + 7, 15] },
-  thrust: { wind: [T0, T0 + 1], swing: [T0 + 2, T0 + 3], after: [T0 + 4, 15] },
-  sweep: { wind: [S0], swing: [S0 + 1, S0 + 2, S0 + 3, S0 + 4, S0 + 1], after: [S0 + 1, 15] },
-  rend: { wind: [13, D0], swing: [D0 + 1, D0 + 2], after: [D0 + 3, 15] },
-};
 
 // Frame table: hip height, lean, head offset, visor mode, arms, feet, tail end, glitch.
 function cfg(i) {
@@ -122,11 +116,6 @@ function cfg(i) {
     c.hy = 36; c.lean = -5; c.hdx = 2; c.hdy = 1; c.tilt = -1; c.near = [5, 0]; c.far = [-6, 0];
     c.blade = armAt(-118, -8, 2);   // raised high behind the head, the tip far above the crest
     c.left = { e: [4, 5], h: [9, 8] }; c.tail = [-12, 7];
-  }
-  if (i === 9) {
-    c.hy = 32; c.lean = 5; c.hdx = 4; c.hdy = 2; c.near = [9, 0]; c.far = [-6, 0];
-    c.blade = armAt(-16, 0, 2);
-    c.left = { e: [-3, 6], h: [-6, 12] }; c.tail = [-16, -3]; c.smear = 'A';
   }
   if (i === 10 || i === 11) {
     c.hy = 31; c.lean = i === 11 ? 0 : 2; c.hdx = i === 11 ? 1 : 3; c.hdy = -1; c.tilt = -1; c.vis = 'cross';
@@ -405,7 +394,7 @@ function shoulder(b, x, y, hot, far) {
 
 function draw(i, hot = false) {
   const c = cfg(i);
-  const b0 = paint(W, H, b => {
+  const b0 = paintPad(W, H, PAD, b => {
     const hy = c.hy, cx = CX + c.lean, cy = hy - 8;
     const hipP = [CX - 1, hy], neck = [cx + 2, cy - 7];
     const sR = [neck[0] + 2, neck[1] + 3], sL = [neck[0] - 4, neck[1] + 3];
@@ -452,7 +441,6 @@ function draw(i, hot = false) {
     // The blade arm, in front.
     if (!back) arm(b, sR, eR, hR, false);
     const reachR = 11 + c.blade.len;
-    if (c.smear === 'A') smear(b, sR, reachR, -80, -16, 8, hot);
     if (c.smear === 'B') smear(b, sR, reachR, -20, 34, 5, hot, 0);
     if (c.sweep && Math.abs(c.sweep.to - c.sweep.from) > 5) smear(b, sR, reachR, c.sweep.from, c.sweep.to, c.sweep.impact ? 5 : 9, hot, c.sweep.impact || c.sweep.fade ? 0 : 1);
     if (c.ring !== undefined) ring(b, CX, hy - 9, c.ring, hot, true);
@@ -509,55 +497,54 @@ function rim(b) {
 
 // The blink: horizontal slices of the machine slip sideways, rows drop out, scanlines open.
 function glitch(b, i) {
-  const out = new Array(b.px.length).fill(null), hard = i === 6;
+  const out = new Array(b.px.length).fill(null), hard = i === 6, pw = b.w, ox = PAD.left, oy = PAD.top;
   const SHIFT = [0, 2, -3, 1, 4, -2, 0, 3, -1, -4, 2];
-  for (let y = 0; y < b.h; y++) {
+  for (let y = 0; y < H; y++) {
     const band = Math.floor(y / 3);
     const gap = hard ? (y % 3 === 2 || band % 4 === 1 || (y > 24 + OY && band % 3 === 0)) : (y % 6 === 5 || band % 7 === 3);
     if (gap) {
       // A thin ember scanline remains where a row was lost.
-      if (hard && y % 6 === 2) for (let x = 14 + OX; x < 30 + OX; x++) if (b.get(x, y + 1)) out[y * b.w + x] = x % 3 ? null : P.f;
+      if (hard && y % 6 === 2) for (let x = 14 + OX; x < 30 + OX; x++) if (b.get(x + ox, y + 1 + oy)) out[(y + oy) * pw + x + ox] = x % 3 ? null : P.f;
       continue;
     }
     const s = SHIFT[(band * 3 + i) % SHIFT.length] * (hard ? 1 : (band % 2 ? 1 : 0));
-    for (let x = 0; x < b.w; x++) {
-      const c = b.get(x, y);
+    for (let x = 0; x < W; x++) {
+      const c = b.get(x + ox, y + oy);
       if (!c) continue;
       if (hard && band % 3 === 0 && x > CX + 2) continue;
       const nx = x + s;
-      if (nx >= 0 && nx < b.w) out[y * b.w + nx] = c;
+      if (nx >= 0 && nx < W) out[(y + oy) * pw + nx + ox] = c;
     }
   }
   b.px = out;
   return b;
 }
 
-let frames, hot;
-export function revenantPose(e) {
-  if (e.stunT > 0) return 12;
-  switch (e.state) {
-    case 'blinkOut': return (e.stateT || 0) < (e.blinkT || 0.34) * 0.5 ? 5 : 6;
-    case 'phase': return 5;
-    case 'blinkIn': return 7;
-    case 'slashWind': {
-      const f = (CUT_FRAMES[e.cut] || CUT_FRAMES.cleave).wind, k = (e.stateT || 0) / (e.windT || (e.hot ? 0.2 : 0.26));
-      if (f === CUT_FRAMES.cleave.wind) return k < 0.3 ? 13 : k < 0.55 ? RAISE : 8;
-      return f[Math.min(f.length - 1, Math.floor(k * f.length))];
-    }
-    case 'slash': { const f = (CUT_FRAMES[e.cut] || CUT_FRAMES.cleave).swing; return f[Math.min(f.length - 1, Math.floor(((e.stateT || 0) / (e.slashT || 0.2)) * f.length))]; }
-    case 'aim': return 10;
-    case 'beam': return 11;
-    case 'recover': { const f = (CUT_FRAMES[e.cut] || CUT_FRAMES.cleave).after; return e.after === 'slash' && (e.stateT || 0) < 0.14 ? f[0] : (e.stateT || 0) < 0.3 ? 15 : 4; }
-    default: return Math.abs(e.vx || 0) > 2 ? Math.floor((e.animT || 0) * 7) % 4 : 4;
-  }
-}
-FOES.wk_revenant = (g, e, world, t, life) => {
-  if (!frames) return false;
-  return show(g, e.hot ? hot : frames, revenantPose(e), e, e.y + e.h, H, life);
-};
-onInit(() => {
-  frames = poses(FRAMES, i => draw(i));
-  hot = poses(FRAMES, i => draw(i, true));
-  // The remains anchor: the sprite top sits 33 + OY px above the body centre (the feet are 15 below it).
-  FOES.wk_revenant.dead = remains(frames[12], 33 + OY);
+// Frames bake one at a time on first use (R-PLAY-1/R-PLAY-2): this is the largest foe sheet, so
+// the Works idle warmer advances it slice by slice instead of painting all 44 frames at once.
+// Frame 9 is a proven spare (an early mid-swing version superseded by the 16-20 swing): reading
+// it resolves to frame 18, so it never bakes a canvas of its own (and neither does its hot twin).
+const aliasSpare = (list, from, to) => new Proxy(list, {
+  get(t, prop, recv) { return prop === String(from) ? t[to] : Reflect.get(t, prop, recv); },
 });
+const frames = aliasSpare(lazyPoses(FRAMES, i => draw(i)), 9, 18);
+const hot = aliasSpare(lazyPoses(FRAMES, i => draw(i, true)), 9, 18);
+// The Revenant cut frames and pose pickers live in ../../../entities/actor-poses.js so hitboxes.js does not depend on
+// actor imports (R-ART-ACTORS-11).
+import { SWING_FIRST, SWING_N, RAISE, CUT_FRAMES, revenantPose, revenantSheetPose } from '../../../entities/actor-poses.js';
+export { SWING_FIRST, SWING_N, RAISE, CUT_FRAMES, revenantPose, revenantSheetPose };
+FOES.wk_revenant = (g, e, world, t, life) => {
+  const p = revenantSheetPose(e);
+  return show(g, e.hot ? hot : frames, p.state === 'hit' ? 0 : p.frame, e, e.y + e.h, DH, life);
+};
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_revenant', (e) => revenantSheetPose(e));
+// The remains anchor: the sprite top sits 33 + OY px above the body centre (the feet are 15 below it).
+let deadHook = null;
+FOES.wk_revenant.dead = (g, e, world, t, life) =>
+  (deadHook || (deadHook = remains(frames[12], 33 + OY + PAD.top)))(g, e, world, t, life);
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+const cut = c => [...CUT_FRAMES[c].wind, ...CUT_FRAMES[c].swing, ...CUT_FRAMES[c].after];
+const REV_SLICES = { walk: span(0, 3), all: span(0, FRAMES - 1), cleave: cut('cleave'), rise: cut('rise'), thrust: cut('thrust'), sweep: cut('sweep'), rend: cut('rend'), hit: ['hit'] };
+sheet('wk_revenant', { group: 'foe', file: import.meta.url, hook: 'wk_revenant', ...listSheet(() => frames, REV_SLICES, { warmExtra: (s, i) => hot[REV_SLICES[s][i]] }) });
