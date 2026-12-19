@@ -212,7 +212,8 @@ test('library: your things are in it, and redrawn game art says so', () => {
   };
   const maps = currentMaps(data, MAPS);
   assert.deepEqual(maps.A9, ['.c..1', '#####']);
-  const cat = buildCatalog({ data, maps: MAPS, rooms: ROOMS, game: GAME });
+  // The fixture owns glyph 1. Real maps can assign it to a different custom enemy.
+  const cat = buildCatalog({ data, maps: { A1: ['.c.'] }, rooms: ROOMS, game: GAME });
   const blob = cat.find(e => e.id === 'foe:1');
   assert.equal(blob.mine, true);
   assert.deepEqual(blob.usedIn, ['A9']);

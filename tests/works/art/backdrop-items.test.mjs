@@ -147,8 +147,9 @@ test('perf: a tiled picture fills as one pattern at full opacity; alpha, overlap
 });
 
 test('BGL-2/7/8: the author gate names a bad fit, a sub-pixel repeat and an outside picture', () => {
-  const old = CUSTOM.scenery, oldSprites = CUSTOM.sprites;
+  const oldRooms = CUSTOM.rooms, old = CUSTOM.scenery, oldSprites = CUSTOM.sprites;
   try {
+    CUSTOM.rooms = {}; // The synthetic room dimensions belong only to this art fixture.
     CUSTOM.sprites = { pic: drawing };
     const R = { A9: { w: 30, h: 17 } }; // one screen: 480 x 272 px
     const errorsOf = items => { CUSTOM.scenery = { A9: { items } }; const e = []; checkArt(R, e); return e; };
@@ -164,6 +165,6 @@ test('BGL-2/7/8: the author gate names a bad fit, a sub-pixel repeat and an outs
     assert.deepEqual(errorsOf([{ ...base, x: 900, repeat: 80 }]).filter(m => /outside/.test(m)), [], 'a repeating picture whose copies tile the room is legal');
     assert.deepEqual(errorsOf([{ ...base, x: 5000, fit: 'stretch' }]).filter(m => /outside/.test(m)), [], 'a room-fitting picture is inside by definition');
   } finally {
-    CUSTOM.scenery = old; CUSTOM.sprites = oldSprites;
+    CUSTOM.rooms = oldRooms; CUSTOM.scenery = old; CUSTOM.sprites = oldSprites;
   }
 });
