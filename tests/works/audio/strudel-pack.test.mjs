@@ -13,6 +13,7 @@ import { SFX } from '../../../js/works/audio/sfx.js';
 import { CUES, CUE_NAMES } from '../../../js/works/audio/score.js';
 import { compileClip, clipKeys, hasClipCue } from '../../../js/works/audio/clips.js';
 import { createTransport } from '../../../js/works/audio/sched.js';
+import { canPlayFiles } from '../../../js/works/audio/engine.js';
 import { fileOf, variantsOf, cueKeysOf } from '../../../js/works/audio/engine.js';
 import { inventory } from '../../../tools/audio/strudel/inventory.mjs';
 import { badAddedFile } from '../../../tools/works/personal.mjs';
@@ -146,4 +147,30 @@ test('strudel pack: after a stall a file cue joins mid-file in time instead of s
   const late = tr.advance(3.5, 3.8).notes.filter(n => n.key === 'clip:music/toy-loop-pad.ogg');
   assert.equal(late.length, 1, 'the loop that started during the stall is heard');
   assert.ok(late[0].t >= 3.5 - 1e-6 && late[0].offset > 1, `joining ${late[0].offset.toFixed(2)} s in`);
+});
+
+test('the game plays the files only where the browser can decode Opus in Ogg (else the procedural bank, music too)', () => {
+  const keep = { O: globalThis.OfflineAudioContext, A: globalThis.Audio };
+  assert.equal(globalThis.location, undefined, 'Node has no page location');
+  try {
+    globalThis.OfflineAudioContext = function () {};
+    let answer = 'probably';
+    globalThis.Audio = function () { return { canPlayType: () => answer }; };
+    assert.equal(canPlayFiles(), true, 'Opus supported: files');
+    answer = '';
+    assert.equal(canPlayFiles(), false, 'no Opus (older Safari): the bank, so music never goes silent');
+    answer = 'maybe';
+    globalThis.location = { protocol: 'file:' };
+    assert.equal(canPlayFiles(), false, 'a page from file:// cannot fetch: the bank');
+    globalThis.JUMP_AUDIO_INLINE = {};
+    assert.equal(canPlayFiles(), true, 'the one-file build carries the files inline');
+    delete globalThis.JUMP_AUDIO_INLINE; delete globalThis.location;
+    delete globalThis.Audio;
+    assert.equal(canPlayFiles(), true, 'no media element to ask: decoding decides');
+    delete globalThis.OfflineAudioContext;
+    assert.equal(canPlayFiles(), false, 'no decoder (Node): the bank');
+  } finally {
+    if (keep.O) globalThis.OfflineAudioContext = keep.O; else delete globalThis.OfflineAudioContext;
+    if (keep.A) globalThis.Audio = keep.A; else delete globalThis.Audio;
+  }
 });

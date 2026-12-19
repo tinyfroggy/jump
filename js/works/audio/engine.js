@@ -78,7 +78,16 @@ export const cueKeysOf = name => (hasClipCue(name) ? clipKeys(name) : cueKeys(na
 export const compileAny = name => (hasClipCue(name) ? compileClip(name) : compileCue(name));
 // Files need a decoder and fetch (every browser); without them (Node, an old browser) the engine
 // plays the procedural bank exactly as before.
-export const canPlayFiles = () => !!(globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext) && typeof fetch === 'function';
+// Files need a decoder, fetch (or the inline copy), and Opus in Ogg (older Safari has none): otherwise the whole game
+// uses the procedural bank, music included (a music file that fails is not re-rendered).
+const opusOk = () => {
+  const A = globalThis.Audio;
+  if (typeof A !== 'function') return true; // no media element to ask (a worker): let decoding decide
+  try { return new A().canPlayType('audio/ogg; codecs=opus') !== ''; } catch { return true; }
+};
+// A page opened from file:// cannot fetch: there only the one-file build's inline copy works.
+const reachable = () => !!globalThis.JUMP_AUDIO_INLINE || !(globalThis.location && globalThis.location.protocol === 'file:');
+export const canPlayFiles = () => !!(globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext) && typeof fetch === 'function' && opusOk() && reachable();
 const FILE_WAYS = { variants: variantsOf, sfxKeys: sfxKeysOf, cueKeys: cueKeysOf, compile: compileAny, hasCue: hasClipCue };
 const BANK_WAYS = { variants: n => (SFX[n] && SFX[n].n) || 1, sfxKeys, cueKeys, compile: compileCue, hasCue: n => !!CUES[n] };
 

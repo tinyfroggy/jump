@@ -153,9 +153,12 @@ export function personalInCommit(root, sha) {
     // added symlinks to home paths flag here too (D5-6).
     const diff = execFileSync('git', ['-C', root, 'diff', '--no-color', '--text', '-U0', base, sha, '--', '.', ':(exclude)tests'], GIT_OPTS);
     const personal = [];
-    let file = '', inHunk = false;
+    // The game's sound files (GAME_AUDIO_RE, real files, not symlinks) are compressed audio: as
+    // text their bytes now and then look like a path, so their content is not read.
+    let file = '', inHunk = false, link = false;
     for (const line of String(diff).split('\n')) {
-      if (line.startsWith('diff --git ')) { inHunk = false; file = ''; continue; }
+      if (line.startsWith('diff --git ')) { inHunk = false; file = ''; link = false; continue; }
+      if (!inHunk && /^(?:new file |new )?mode 120000/.test(line)) { link = true; continue; }
       if (!inHunk && line.startsWith('+++ ')) {
         const p = line.slice(4);
         file = p.startsWith('b/') ? p.slice(2) : p;
@@ -163,6 +166,7 @@ export function personalInCommit(root, sha) {
       }
       if (line.startsWith('@@')) { inHunk = true; continue; }
       if (!inHunk || !line.startsWith('+')) continue;
+      if (!link && GAME_AUDIO_RE.test(file)) continue;
       const added = line.slice(1);
       if (isPersonalLine(added)) personal.push(file && file !== '/dev/null' ? `${file}: ${added}` : added);
     }
