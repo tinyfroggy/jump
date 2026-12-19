@@ -377,6 +377,12 @@ async function main() {
   process.removeListener('SIGINT', onEarlySignal);
   process.removeListener('SIGTERM', onEarlySignal);
 
+  // One reach capture for every step (tools/works/reach-capture.mjs): the tests make many
+  // scratch copies of the game, and each would capture the same jump arcs again. The folder is
+  // inside the clean copy, so it starts empty every check and goes away with it; whatever the
+  // caller's own JUMP_REACH_CACHE says is never used here.
+  CHILD_ENV.JUMP_REACH_CACHE = join(dir, 'dist', 'works');
+
   // Children run detached (their own process group) and tracked, so a signal can take the
   // whole tree — the test runner's own children included — down with this process.
   // tee: capture the output like quiet, but also forward it live, so a closed output pipe
