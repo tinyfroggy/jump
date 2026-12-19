@@ -82,3 +82,22 @@ test('collapsed groups round-trip through storage text, junk reads as none', () 
   assert.deepEqual([...parseCollapsedGroups(JSON.stringify(['foe', 3, null]))], ['foe']);
   assert.deepEqual([...parseCollapsedGroups(null)], []);
 });
+
+// The Bosses group: every game boss and mini boss is a brush, built from GAME_BOSSES alone, so a
+// boss added to the game's list shows up here with no other registration.
+test('every game boss and mini boss is a brush in the Bosses group', async () => {
+  const { GAME_BOSSES, GAME_BOSS_INFO } = await import('../../editor/shared/game-things.js');
+  const { bossBrushItems, bossOfBrush } = await import('../../editor/rooms/brush-palette.js');
+  const items = bossBrushItems(GAME_BOSSES, GAME_BOSS_INFO);
+  assert.deepEqual(items.map(i => i.ch), GAME_BOSSES.map(k => `boss:${k}`));
+  assert.ok(GAME_BOSSES.some(k => GAME_BOSS_INFO[k].mini), 'the mini bosses are on the list too');
+  for (const it of items) {
+    assert.equal(bossOfBrush(it.ch, GAME_BOSSES), it.ch.slice(5));
+    assert.ok(it.name && it.label && !/^The /.test(it.label), `${it.ch} has a name and a short label`);
+    assert.match(it.title, /mini boss|boss/);
+  }
+  assert.equal(filterBrushGroups([{ id: 'boss', title: 'Bosses', items }], 'matron')[0].items.length, 1, 'search finds a boss by name');
+  assert.equal(bossOfBrush('boss:nobody', GAME_BOSSES), null);
+  assert.equal(bossOfBrush('K', GAME_BOSSES), null);
+  assert.equal(bossOfBrush('blk:x', GAME_BOSSES), null);
+});

@@ -89,10 +89,11 @@
     </div>
     <aside class="right">
       <div id="levelGuideBox" hidden>
-        <h2 data-icon="target">Make a level <span class="hint" id="levelGuideCount"></span></h2>
+        <h2 data-icon="target" class="lg-head">Make a level <span class="hint" id="levelGuideCount"></span><button id="levelGuideClose" class="ic lg-close" data-icon="x" title="Close this guide (Show guide brings it back)" aria-label="Close the level guide">Close</button></h2>
         <div class="hint" id="levelGuideNext" role="status"></div>
         <div id="levelGuide" class="level-guide"></div>
       </div>
+      <button id="levelGuideShow" data-icon="target" hidden title="Show the Make a level checklist again">Show guide</button>
       <div id="artRight" hidden>
         <h2 data-icon="palette">Room look</h2>
         <div id="look"></div>
