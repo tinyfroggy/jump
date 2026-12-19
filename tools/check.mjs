@@ -7,7 +7,7 @@
 // It tests a clean temporary copy of that commit, never your folder, so uncommitted editor work
 // or stray files can neither break nor fake a result. It runs, in order:
 //   1. Node 22 or newer
-//   2. the whole test suite (npm test)
+//   2. the whole test suite (the same files as npm test, slowest first: tools/run-tests.mjs)
 //   3. the door audit (every boss gate and shutter sealed while shut)
 //   4. the foes plan is what the deterministic planner produces from the maps
 //   5. room ids: no room this branch adds is on main or added by an older open PR
@@ -417,12 +417,14 @@ async function main() {
     step('Node 22 or newer', major >= 22, `node ${process.versions.node}`);
 
     const t0 = Date.now();
-    // Custom reporter (tools/test-reporter.mjs): same quiet stream, plus the slowest per-file
-    // durations and failure details, so a slowdown is visible in the one gate everyone runs.
+    // tools/run-tests.mjs: every tests/**/*.test.mjs file, exactly as `node --test` runs them,
+    // but the slowest files start first so the suite does not wait on them at the end. Its
+    // reporter (tools/test-reporter.mjs, the same quiet stream) prints failures and the slowest
+    // per-file durations, so a slowdown is visible in the one gate everyone runs.
     // Its output is teed live and kept, so the skipped count it prints (V6-tests-2) can go on
     // this step too: a pass that skipped the browser tests must say so, not hide behind "all
     // passed". Skipping never fails the step — whether a browser is required is the owner's call.
-    const tests = await run(['--test', '--test-reporter=' + join(dir, 'tools/test-reporter.mjs'), 'tests/**/*.test.mjs'], true, dir, true);
+    const tests = await run(['tools/run-tests.mjs'], true, dir, true);
     let skipDetail = '';
     const skipBrowser = /^skipped tests: (\d+) need a browser \(set PLAYWRIGHT_CORE to run them\)(?:; (\d+) skipped for other reasons)?$/m.exec(tests.stdout);
     const skipOther = /^skipped tests: (\d+) skipped for other reasons$/m.exec(tests.stdout);
