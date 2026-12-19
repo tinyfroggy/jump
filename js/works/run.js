@@ -40,12 +40,7 @@ import { createHookAbility, resetHook, updateHookInput, updateHookWorld } from '
 import { loadSave, loadSaveState, clearSave, preserveUnsupportedSave, restSpotKey } from './save.js';
 import { track, flushAnalytics } from './playdata/analytics.js';
 import { BOSSES } from './bosses/registry.js';
-import './bosses/counterweight.js'; import './bosses/registrar.js'; // register B6 / C8 / C9
-import './bosses/weighmaster.js'; // registers A13
-import './bosses/matron.js'; // registers B13
-import './bosses/abbess.js'; // registers C13
-import './bosses/vesper.js'; // The Vesper Regent, 1v1 arena
-import './bosses/scrivener.js'; // registers B15
+import './bosses/index.js'; // registers every boss and mini boss (B6, C8, C9, A13, B13, C13, B15, the Vesper Regent)
 import { makeTraps, updateTraps, trapHazardHit, trapUnsafe, settleTraps } from './world/traps.js';
 import { crossedSortingJam } from './art/astra/sorting.js';
 import { makeCanvas } from '../core/art.js';

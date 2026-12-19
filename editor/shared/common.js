@@ -8,6 +8,7 @@
 import { recordSnapshot } from './history-store.js';
 import { adoptSavedDetailed, applyInPlace, conflictText, adoptHeldGens } from './save-merge.js';
 import { heroSource } from '../../js/core/art.js';
+import { FOE_OF, FOE_NAMES, AIR_FOES, GAME_FOE_GLYPHS } from '../../js/works/foes/glyphs.js';
 
 export const EMPTY = () => ({ version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} });
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -608,6 +609,10 @@ export const GLYPHS = {
   K: { name: 'Boss anchor', group: 'special', color: '#ff5fa0' },
   P: { name: 'Wake spawn (start room)', group: 'special', color: '#5fb0ff' },
 };
+// Every other game enemy (js/works/foes/glyphs.js: the Foe Lab's three, and any enemy given a glyph
+// there later) joins the enemy brushes by itself, named as the game names it. Those have no sprite
+// sheet: the Room editor draws them with the game's art (editor/shared/live-pictures.js).
+for (const ch of GAME_FOE_GLYPHS) if (!GLYPHS[ch]) GLYPHS[ch] = { name: FOE_NAMES[ch] || FOE_OF[ch], group: 'foe', sprite: FOE_OF[ch], ...(AIR_FOES.has(ch) ? { air: true } : {}), color: '#c9b8e8' };
 export const PARAM_GLYPHS = Object.entries(GLYPHS).filter(([, g]) => g.param).map(([ch]) => ch);
 
 // Proven behaviours a new enemy can borrow (js/chapter/enemies.js), in plain words.

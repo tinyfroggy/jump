@@ -22,6 +22,7 @@ import { roomSoundErrors } from '../../js/works/world/room-sound.js';
 import { RECTS } from '../../js/works/world/layout.js';
 import { EFFECTS } from '../../js/works/art/astra/library.js';
 import { duplicateJsonKeys } from './json-keys.js';
+import { GAME_FOE_GLYPHS } from '../../js/works/foes/glyphs.js';
 import { FIT_MODES, REPEAT_MAX } from '../../js/works/view/layer-fit.js';
 
 export const SHARE_KIND = 'jump-shared-map';
@@ -141,7 +142,7 @@ const BAD_ROOM_IDS = new Set(['__proto__', 'constructor', 'prototype', '']);
 const ROOM_ID_RE = /^[ABC][0-9]{1,2}$/;
 const DRAWING_NAME_RE = /^[a-z][a-z0-9_]{0,31}$/;
 const ITEM_LAYERS = ['sky', 'back', 'front'];
-const TILE_GLYPHS = new Set([...'#.%X=^v<>~AGHY:rnoSlgmkjuicpeatqhfwzdbyxsRMBLKPF123456789']);
+const TILE_GLYPHS = new Set([...'#.%X=^v<>~AGHY:rnoSlgmkjuiKPF123456789', ...GAME_FOE_GLYPHS]); // game enemies: js/works/foes/glyphs.js
 const isHexColor = isHexColour;
 const validRects = rects => Array.isArray(rects) && rects.length > 0
   && rects.every(r => Array.isArray(r) && r.length >= 4 && r.slice(0, 4).every(Number.isInteger) && r[0] >= 0 && r[1] >= 0 && r[2] >= 1 && r[3] >= 1);

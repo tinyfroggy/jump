@@ -66,7 +66,9 @@ export const CUSTOM = {
 // Stitch Matron, the Cog Abbess and the Scrivener). Every one of them reads its arena the same
 // way (the K anchor and the floor, boss-counterweight.js arenaOf), so any of them can fight in
 // a room of your own exactly as in its own hall.
-export const GAME_BOSSES = ['counterweight', 'registrar', 'clerk', 'weighmaster', 'matron', 'abbess', 'scrivener'];
+// The Vesper Regent has no hall of its own yet (the 1v1 menu's arena): a room of yours can be one.
+// Every boss js/works/bosses/index.js registers must be here (tests/works/bosses/registry-cards.test.mjs).
+export const GAME_BOSSES = ['counterweight', 'registrar', 'clerk', 'weighmaster', 'matron', 'abbess', 'scrivener', 'vesper'];
 export const FOE_BASES = ['crawler', 'sentry', 'pod', 'charger', 'drifter', 'bulwark'];
 export const AIR_BASES = new Set(['sentry', 'pod', 'drifter']);
 // Editor-foe glyphs (ENT-4): the digits 1-9 first (existing work keeps working, and keys 1-9 still

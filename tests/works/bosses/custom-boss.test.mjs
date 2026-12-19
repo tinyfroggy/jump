@@ -20,16 +20,16 @@ function arena() {
   return g.map(r => r.join(''));
 }
 let cell = 80;
-for (const [id, boss] of [['ZW', 'counterweight'], ['ZR', 'registrar'], ['ZM', 'weighmaster'], ['ZS', 'scrivener']]) {
+for (const [id, boss] of [['ZW', 'counterweight'], ['ZR', 'registrar'], ['ZM', 'weighmaster'], ['ZS', 'scrivener'], ['ZV', 'vesper']]) {
   ROOMS[id] = { name: `Test ${id}`, district: 'A', zone: 'Test', zoneId: 'wk_intake', custom: true, boss, map: arena() };
   RECTS[id] = [[cell, 40, 2, 1]];
   cell += 3;
 }
 
 test('custom boss: the flag of a new room is its own, a shipped room keeps the old one', () => {
-  // All seven: the three story bosses and the four optional mini bosses (vessel fights), each
-  // reusable in a room of your own.
-  assert.deepEqual(GAME_BOSSES, ['counterweight', 'registrar', 'clerk', 'weighmaster', 'matron', 'abbess', 'scrivener']);
+  // The story bosses and the optional mini bosses (vessel fights), each reusable in a room of your
+  // own; tests/works/bosses/registry-cards.test.mjs checks the list against the boss registry.
+  for (const k of ['counterweight', 'registrar', 'clerk', 'weighmaster', 'matron', 'abbess', 'scrivener', 'vesper']) assert.ok(GAME_BOSSES.includes(k), k);
   assert.equal(bossFlag('B6', ROOMS.B6), 'boss:counterweight');
   assert.equal(bossFlag('C8', ROOMS.C8), 'boss:registrar');
   assert.equal(bossFlag('ZW', ROOMS.ZW), 'boss:counterweight@ZW');
@@ -80,4 +80,17 @@ test('custom boss: a Registrar in a new room is a fight, not the ending', () => 
   assert.ok(run.flags.has('boss:registrar@ZR'), 'its own win is kept');
   assert.ok(!run.flags.has('boss:registrar'), 'the real Registrar is not counted as beaten');
   assert.ok(!run.complete, 'the game does not end');
+});
+
+// The Vesper Regent has no hall in the game: a room of yours is its arena, like any other boss's.
+test('custom boss: the Vesper Regent fights in a room of yours', () => {
+  resetStorage();
+  const s = worksSim(null);
+  works.devEnterRoom(s.world, 'ZV');
+  const B = s.world.works.boss;
+  assert.ok(B, 'the Regent is in ZV');
+  assert.equal(B.name, 'vesper');
+  assert.equal(B.flag, 'boss:vesper@ZV');
+  s.step(1);
+  assert.ok(s.world.works.boss, 'and its fight runs');
 });

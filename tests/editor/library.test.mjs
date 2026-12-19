@@ -14,6 +14,7 @@ import { friendlyMessage, parseProblem } from '../../editor/rooms/live-checks-co
 import { WORKSPACES } from '../../editor/studio/workspaces.js';
 import { ACTIONS } from '../../editor/studio/search.js';
 import { FOE_OF, WORKS_HP } from '../../js/works/foes/roles.js';
+import { GAME_FOE_GLYPHS } from '../../js/works/foes/glyphs.js';
 import { EXTRA } from '../../js/works/foes/extra.js';
 import { MAPS } from '../../js/works/room-maps.js';
 import { ROOMS } from '../../js/works/rooms.js';
@@ -23,7 +24,7 @@ import { dockUrl, clampDock, DOCK_MIN } from '../../editor/studio/play-dock.js';
 const GAME = SPRITES; // the game's own sprite table, as the Library reads it in the browser
 
 test('game things: every enemy the game ships is in the list, with its sprite and health', () => {
-  assert.deepEqual(Object.keys(GAME_ENEMIES).sort(), Object.keys(FOE_OF).filter(ch => /^[a-zA-Z]$/.test(ch)).sort()); // letters: the game's; 1-9: your own
+  assert.deepEqual(Object.keys(GAME_ENEMIES).sort(), [...GAME_FOE_GLYPHS].sort()); // the game's glyphs; 1-9 and spare capitals: your own
   for (const [ch, g] of Object.entries(GAME_ENEMIES)) {
     assert.equal(g.sprite, FOE_OF[ch], ch);
     const extra = EXTRA[g.sprite.replace(/^wk_/, '')];
@@ -32,9 +33,10 @@ test('game things: every enemy the game ships is in the list, with its sprite an
   }
 });
 
-test('game things: every game boss, mini bosses included, each in its own room', () => {
+test('game things: every game boss, mini bosses included, each in its own room if it has one', () => {
   assert.deepEqual(Object.keys(GAME_BOSS_INFO).sort(), [...GAME_BOSSES].sort());
-  for (const [id, b] of Object.entries(GAME_BOSS_INFO)) assert.equal(ROOMS[b.room].boss, id, `${id} lives in ${b.room}`);
+  for (const [id, b] of Object.entries(GAME_BOSS_INFO)) if (b.room !== null) assert.equal(ROOMS[b.room].boss, id, `${id} lives in ${b.room}`);
+  assert.equal(GAME_BOSS_INFO.vesper.room, null, 'the Vesper Regent has no hall of its own yet');
   // The four optional mini bosses (the vessel fights) are reusable like the story bosses.
   for (const id of ['weighmaster', 'matron', 'abbess', 'scrivener']) {
     assert.ok(GAME_BOSSES.includes(id), `${id} can fight in a room of yours`);

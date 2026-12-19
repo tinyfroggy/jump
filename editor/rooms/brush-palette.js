@@ -93,8 +93,9 @@ export function serializeCollapsedGroups(set) {
 // boss, painted where it should stand. Built from the list itself, so a boss added to the game's
 // list is a brush here with no other registration.
 export const BOSS_BRUSH = 'boss:';
-export function bossBrushItems(ids, info) {
-  return ids.filter(k => info[k]).map(k => {
+// `mini`: true lists only the mini bosses, false only the bosses, undefined both.
+export function bossBrushItems(ids, info, mini) {
+  return ids.filter(k => info[k] && (mini === undefined || !!info[k].mini === mini)).map(k => {
     const b = info[k];
     return { ch: BOSS_BRUSH + k, glyph: 'K', name: b.name, label: b.name.replace(/^The /, ''), key: '',
       title: `${b.name} · ${b.mini ? 'mini boss' : 'boss'} · ${b.hp} hp — click where it should fight, in a room of your own. ${b.blurb || ''}`.trim() };

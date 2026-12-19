@@ -7,6 +7,7 @@ import { startIcons } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { openView } from '../shared/embed.js';
 import { renderInspector, spriteThumb } from '../shared/inspector.js';
+import { loadLivePictures, livePictureFit } from '../shared/live-pictures.js';
 import { buildCatalog, filterCatalog, countByCategory, CATEGORIES } from './catalog.js';
 import { MAPS } from '../../js/works/room-maps.js';
 import { ROOMS } from '../../js/works/rooms.js';
@@ -22,7 +23,7 @@ function spriteOf(e) {
 function picture(e, px) {
   const key = `${e.art && e.art.from}:${e.art && e.art.key}:${px}`;
   if (px <= 80 && thumbs.has(key)) return copyCanvas(thumbs.get(key));
-  const c = spriteThumb(spriteOf(e), px, frameCanvas);
+  const c = e.art && e.art.from === 'live' ? livePictureFit(e.art.key, px) : spriteThumb(spriteOf(e), px, frameCanvas);
   if (c && px <= 80) thumbs.set(key, c);
   return c ? (px <= 80 ? copyCanvas(c) : c) : null;
 }
@@ -143,6 +144,8 @@ async function boot() {
   // Back from another editor: what you made there shows up here.
   addEventListener('focus', async () => { data = await loadData(); rebuild(); renderCats(); renderGrid(); renderSide(); });
   renderCats(); renderGrid(); renderSide();
+  // The code-drawn bosses and enemies get their pictures once the game's art has loaded.
+  loadLivePictures().then(ok => { if (ok) { thumbs.clear(); renderGrid(); renderSide(); } });
   if (selId) select(selId, true);
 }
 boot();

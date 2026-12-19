@@ -101,3 +101,13 @@ test('every game boss and mini boss is a brush in the Bosses group', async () =>
   assert.equal(bossOfBrush('K', GAME_BOSSES), null);
   assert.equal(bossOfBrush('blk:x', GAME_BOSSES), null);
 });
+
+// The palette splits them: Mini bosses and Bosses, together every one of them, each once.
+test('brush palette: the Mini bosses and Bosses groups split the game bosses, the Vesper Regent included', async () => {
+  const { GAME_BOSSES, GAME_BOSS_INFO } = await import('../../editor/shared/game-things.js');
+  const { bossBrushItems } = await import('../../editor/rooms/brush-palette.js');
+  const mini = bossBrushItems(GAME_BOSSES, GAME_BOSS_INFO, true).map(i => i.ch);
+  const big = bossBrushItems(GAME_BOSSES, GAME_BOSS_INFO, false).map(i => i.ch);
+  assert.deepEqual([...mini, ...big].sort(), GAME_BOSSES.map(k => `boss:${k}`).sort());
+  assert.ok(mini.includes('boss:matron') && big.includes('boss:vesper') && big.includes('boss:counterweight'));
+});

@@ -34,6 +34,12 @@ export const GAME_ENEMIES = {
   M: { name: 'Ink Nautilus', sprite: 'wk_moth', base: 'drifter', hp: 5, air: true, own: true, blurb: 'Jets through the air on its siphon and fires quill darts.' },
   B: { name: 'Tithe-Bearer', sprite: 'wk_kiln', base: 'charger', hp: 6, own: true, blurb: 'A hopping penitent that lobs arcing skull-relics at you.' },
   L: { name: 'Spine Lantern', sprite: 'wk_lantern', base: 'sentry', hp: 5, air: true, own: true, blurb: 'A floating catacomb lantern that bursts into a pinwheel of shots.' },
+  // The Foe Lab's enemies (js/works/foes/revenant.js, crucible.js, oculist.js): drawn by code, no
+  // sprite sheet (`sprite` names the enemy kind), so the editors draw their pictures with the game's
+  // own art (js/works/world/showme-art.js showMeThumb).
+  '\u2699': { name: 'Revenant Engine', sprite: 'wk_revenant', base: 'charger', hp: 6, own: true, blurb: 'A black war-machine that blinks behind you and slashes. Five sword moves, a locking beam at range (get off the line), and it overclocks at half health.' },
+  '\u2694': { name: 'Crucible Knight', sprite: 'wk_crucible', base: 'bulwark', hp: 10, own: true, blurb: 'A furnace knight with a shield that blocks shots and sword swings from the front, a three-hit molten greatsword combo, and an uppercut if you jump over it.' },
+  '\u2609': { name: 'Astrolabe Oculist', sprite: 'wk_oculist', base: 'drifter', hp: 6, air: true, own: true, blurb: 'A fast bronze astrolabe that keeps its distance in the air: a leading slag lance, a fan of orbs you can strike back, and a burst if you get too close.' },
 };
 
 // --- the hero -----------------------------------------------------------------------------------
@@ -63,6 +69,10 @@ export const GAME_BOSS_INFO = {
     blurb: 'Optional mini boss of the Bell Chapel (C13). A clockwork prioress whose halo is a sawblade: she throws the saw to roll at you along the floor (jump it, and mind its return), rings out a circle of cogs, and burns the floor under her skirts. Keeps a Vessel.' },
   scrivener: { name: 'The Scrivener', room: 'B15', sprite: 'sc_body', parts: ['sc_body', 'sc_head'], hp: 30, phases: 2, mini: true,
     blurb: 'Optional mini boss of the Scriptorium (B15), past the Tolling Walk\'s traps. A walking ledger on four quill legs: it writes down the path you walk and casts it back as an ink echo of you. Lead the echo between its legs to make it reel, then strike the fallen inkwell. Keeps a Vessel.' },
+  // No card sprite: the Regent is painted by code (js/works/art/actors/vesper.js), so the editors
+  // draw its picture with the game's own art (js/works/world/showme-art.js showMeThumb).
+  vesper: { name: 'The Vesper Regent', room: null, sprite: null, parts: [], hp: 120, phases: 3,
+    blurb: 'A silk-winged regent in a glass mask, fought one on one. Three phases (Silk, Glass, Coronation): fans of shards, rushes, a rain of needles and an eclipse. Only the mask and robe take hits; the wings are harmless. It has no hall in the game yet, so a room of yours can be its arena.' },
 };
 export const bossLabel = id => (GAME_BOSS_INFO[id] && GAME_BOSS_INFO[id].name) || String(id || '');
 export { GAME_BOSSES };
