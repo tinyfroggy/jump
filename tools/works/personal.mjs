@@ -5,8 +5,10 @@
 //   badAddedFile(file)     a committed path the repo must never gain (rule 7): a dist/
 //                          folder anywhere, a media/ZIP file, the shipped-data snapshot,
 //                          or a planning note at any depth. Report media under reports/
-//                          is the one exception: milestone reports there carry pictures
+//                          is one exception: milestone reports there carry pictures
 //                          by design, while review media stays on the pr-pictures branch.
+//                          The game's own sound files (audio/game/<sfx|spot|bed|music>/
+//                          <name>.ogg) are the other: the page plays them.
 //   isPersonalLine(line)   a text line carrying an email address or a home-folder path
 //                          (/home/<name>/, /Users/<name>/, or a drive Users folder with
 //                          either slash, with or without a trailing slash), in any case
@@ -66,12 +68,17 @@ const REL_RE = new RegExp(String.raw`(?<![\p{L}\p{M}\p{N}._~%+\-/\\])(?:home|Use
 
 const OTHER_BAD_RE = /(^|\/)dist\/|custom-data\.shipped\.json$|(^|\/)\.custom-data-renames\.json$|(^|\/)(BIT-TASKS|JUMP-CURRENT-STATE|MASTER-PLAN|M4)\.md$/i;
 const MEDIA_RE = /\.(png|gif|jpe?g|webp|avif|bmp|tiff?|mp3|wav|ogg|oga|opus|flac|m4a|log|mp4|webm|mov|avi|mkv)$/i;
+// The game's rendered sound files (tools/audio/strudel/render.mjs): Ogg/Opus in one of
+// audio/game/{sfx,spot,bed,music}/, nothing else and no deeper folders. They are game content the page loads,
+// not review media; every other audio file anywhere is still refused.
+const GAME_AUDIO_RE = /^audio\/game\/(?:sfx|spot|bed|music)\/[a-z0-9][a-z0-9_.-]*\.ogg$/i;
 const ARCHIVE_RE = /\.(zip|7z|rar|tar|tgz|tbz2|txz|tar\.gz|tar\.bz2|tar\.xz)$/i;
 export function badAddedFile(file) {
   // A trailing space must not defeat the extension anchors (D6-8).
   let f = String(file).replaceAll('\\', '/').replace(/\s+$/, '');
   // A C-quoted name (git quotes non-ASCII paths) must not defeat the anchors.
   if (f.length > 1 && f.startsWith('"') && f.endsWith('"')) f = f.slice(1, -1);
+  if (GAME_AUDIO_RE.test(f)) return false; // the game's own sound files, see header
   if (MEDIA_RE.test(f)) return !f.startsWith('reports/'); // report pictures, see header
   if (ARCHIVE_RE.test(f)) return true;
   return OTHER_BAD_RE.test(f);
@@ -146,9 +153,12 @@ export function personalInCommit(root, sha) {
     // added symlinks to home paths flag here too (D5-6).
     const diff = execFileSync('git', ['-C', root, 'diff', '--no-color', '--text', '-U0', base, sha, '--', '.', ':(exclude)tests'], GIT_OPTS);
     const personal = [];
-    let file = '', inHunk = false;
+    // The game's sound files (GAME_AUDIO_RE, real files, not symlinks) are compressed audio: as
+    // text their bytes now and then look like a path, so their content is not read.
+    let file = '', inHunk = false, link = false;
     for (const line of String(diff).split('\n')) {
-      if (line.startsWith('diff --git ')) { inHunk = false; file = ''; continue; }
+      if (line.startsWith('diff --git ')) { inHunk = false; file = ''; link = false; continue; }
+      if (!inHunk && /^(?:new file |new )?mode 120000/.test(line)) { link = true; continue; }
       if (!inHunk && line.startsWith('+++ ')) {
         const p = line.slice(4);
         file = p.startsWith('b/') ? p.slice(2) : p;
@@ -156,6 +166,7 @@ export function personalInCommit(root, sha) {
       }
       if (line.startsWith('@@')) { inHunk = true; continue; }
       if (!inHunk || !line.startsWith('+')) continue;
+      if (!link && GAME_AUDIO_RE.test(file)) continue;
       const added = line.slice(1);
       if (isPersonalLine(added)) personal.push(file && file !== '/dev/null' ? `${file}: ${added}` : added);
     }

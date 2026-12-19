@@ -433,7 +433,7 @@ function update(world, e, dt) {
       e.vx = -Math.cos(e.aimA) * 108;
       e.vy = -Math.sin(e.aimA) * 82;
       shake(world, 2.5);
-      play('turretFire', { x: o.x, y: o.y });
+      play('turretFire', { x: o.x, y: o.y, source: e });
     }
   } else if (e.state === 'attack') {
     rate = 280;

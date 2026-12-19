@@ -44,7 +44,7 @@ const devAt = args.indexOf('--dev'), dev = devAt >= 0;
 if (dev) args.splice(devAt, 1);
 for (const a of args) if (a.startsWith('-')) usage(`unknown option "${a}"`);
 if (args.length > 1) usage('expected at most one ref');
-const DEV_PATHS = ['index.html', 'js', 'editor', 'tools', 'tests', 'package.json', 'DEVELOPMENT.md', '.gitignore'];
+const DEV_PATHS = ['index.html', 'js', 'audio', 'editor', 'tools', 'tests', 'package.json', 'DEVELOPMENT.md', '.gitignore'];
 const ref = args[0] || 'main';
 const git = (...a) => execFileSync('git', ['-C', ROOT, ...a]);
 let commit;
@@ -66,6 +66,8 @@ function findEsbuild() {
 // path is data, never a command (D4-1). The archive goes through a buffer.
 function archiveInto(dest, paths) {
   mkdirSync(dest, { recursive: true });
+  // A path the packed ref does not have (an older ref without audio/) is left out, not an error.
+  paths = paths.filter(p => execFileSync('git', ['-C', ROOT, 'ls-tree', '--name-only', ref, '--', p]).toString().trim());
   const tarData = execFileSync('git', ['-C', ROOT, 'archive', '--format=tar', ref, ...paths], { maxBuffer: 1 << 28 });
   execFileSync('tar', ['-x', '-C', dest], { input: tarData });
 }
@@ -256,7 +258,7 @@ function packDev(dir) {
 
 const tmp = mkdtempSync(join(tmpdir(), 'jump-pack-'));
 try {
-  archiveInto(tmp, ['index.html', 'js']);
+  archiveInto(tmp, ['index.html', 'js', 'audio/game']);
   const html = readFileSync(join(tmp, 'index.html'), 'utf8');
   const classic = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
   const entry = /<script type="module" src="([^"]+)"><\/script>/.exec(html)[1];
@@ -305,7 +307,14 @@ try {
     .replace(/\s*<div id="file-notice">[\s\S]*?<\/div>\n?/, '\n')
     .replace(/\s*<script>\s*if \(location\.protocol === 'file:'\)[\s\S]*?<\/script>/, '');
   for (const src of classic) out = out.replace(`<script src="${src}"></script>`, () => `<script>${safe(readFileSync(insideTree(tmp, join(tmp, src), `script src "${src}"`), 'utf8'))}</script>`);
-  out = out.replace(`<script type="module" src="${entry}"></script>`, () => `<script>globalThis.JUMP_WORKERS = ${safe(JSON.stringify(workers))};</script>\n<script>${safe(bundle)}</script>`);
+  // The game's sound files (audio/game/*.ogg): a page opened from a file cannot fetch them, so
+  // they go in as base64 and the engine decodes them from there (js/works/audio/engine.js).
+  const audioDir = join(tmp, 'audio/game'), sounds = {};
+  if (existsSync(audioDir)) for (const d of readdirSync(audioDir).sort()) {
+    if (!lstatSync(join(audioDir, d)).isDirectory()) continue;
+    for (const n of readdirSync(join(audioDir, d)).sort()) if (/\.ogg$/i.test(n)) sounds[`${d}/${n}`] = readFileSync(insideTree(tmp, join(audioDir, d, n), `sound "${d}/${n}"`)).toString('base64');
+  }
+  out = out.replace(`<script type="module" src="${entry}"></script>`, () => `<script>globalThis.JUMP_WORKERS = ${safe(JSON.stringify(workers))};</script>\n<script>globalThis.JUMP_AUDIO_INLINE = ${JSON.stringify(sounds)};</script>\n<script>${safe(bundle)}</script>`);
   if (/<script[^>]+src=/.test(out)) throw new Error('a script was not inlined');
   // The one-file copy is shared too: the inlined classic scripts and the bundle get the
   // same scrub as the dev copy (home paths and emails out), never a personal string.

@@ -411,7 +411,7 @@ function update(world, e, dt) {
       e.aimA += Math.max(-K.turn * dt, Math.min(K.turn * dt, d));
     }
     e.beamEnd = beamEnd(world.level, o, e.aimA);
-    if (e.stateT >= T) { to(e, 'beam'); world.effects.addShake(2); play('turretFire', { x: o.x, y: o.y }); }
+    if (e.stateT >= T) { to(e, 'beam'); world.effects.addShake(2); play('turretFire', { x: o.x, y: o.y, source: e }); }
   } else if (e.state === 'beam') {
     const o = eye(e);
     e.beamEnd = beamEnd(world.level, o, e.aimA);

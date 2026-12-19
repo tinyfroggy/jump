@@ -115,6 +115,10 @@ test('tools QA2: personalInCommit flags crafted commits and passes clean ones (D
       ['upper-case MP4', { 'movie.MP4': 'VID\n' }, true],
       ['clean file', { 'notes.txt': 'nothing personal here\n' }, false],
       ['clean report media', { 'reports/media/shot.png': 'PNGDATA\n' }, false],
+      // Game sound files are compressed bytes, not text: a run of them that looks like a path is not one.
+      ['game sound bytes', { 'audio/game/sfx/probe-0.ogg': 'OggS\u0000 /home/alice/x\n' }, false],
+      ['text beside the game sounds', { 'audio/game/sfx/notes.txt': 'see /home/alice/file.txt\n' }, true],
+      ['sound outside audio/game', { 'audio/probe-0.ogg': 'OggS\n' }, true],
     ];
     for (const [label, files, wantBad] of cases) {
       gitIn(dir, 'checkout', '-q', '-f', base);

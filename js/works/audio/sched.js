@@ -30,7 +30,7 @@ export const FAMILY_LIMIT = { step: 3, gun: 6, boom: 4, blip: 3 };
 export const GLOBAL_LIMIT = 28;
 const STEAL_FADE = 0.015;
 // Priority when the global limit is reached: higher survives.
-const prio = (name, bus) => bus === 'ui' ? 3 : /^(cw_|reg_|boss_|death|respawn|hurt|hazard)/.test(name) ? 3 : /_tele$/.test(name) ? 3 : /^step_|_idle$/.test(name) ? 0 : 1;
+const prio = (name, bus) => bus === 'ui' ? 3 : /^(cw_|reg_|clerk_|weigh_|matron_|abbess_|vesper_|scriv_|boss_|death|respawn|hurt|hazard)/.test(name) ? 3 : /_tele$/.test(name) ? 3 : /^step_|_idle$/.test(name) ? 0 : 1;
 
 // Pan and attenuation from a world position and the camera (top-left) of a 480x270 view: inside
 // the view it pans (at most 0.75), outside it fades with distance (gone by ~400 px off screen).
@@ -43,7 +43,7 @@ export function placeOf(x, y, cam) {
   return { pan, att: d <= 0 ? 1 : Math.exp(-d / 140) };
 }
 
-export function createVoices({ info, seed = 0xa11ce, globalLimit = GLOBAL_LIMIT } = {}) {
+export function createVoices({ info, seed = 0xa11ce, globalLimit = GLOBAL_LIMIT, variants = null } = {}) {
   const rng = makeRng(seed);
   let active = [];            // { id, name, fam, bus, end, prio, loop }
   const last = new Map();     // name -> last trigger time
@@ -69,7 +69,7 @@ export function createVoices({ info, seed = 0xa11ce, globalLimit = GLOBAL_LIMIT 
     // Rate limit (per name).
     const gap = spec.gap || 0;
     if (gap && last.has(name) && t - last.get(name) < gap) { stats.gap++; return out; }
-    const n = spec.n || 1;
+    const n = (variants && variants(name)) || spec.n || 1;
     let v = Number.isInteger(ev.variant) ? ev.variant % n : 0;
     if (!Number.isInteger(ev.variant) && n > 1) {
       // Round robin without an immediate repeat.
@@ -150,7 +150,8 @@ export function createTransport({ compile = compileCue } = {}) {
   const cache = new Map();
   const C = name => { if (!cache.has(name)) cache.set(name, compile(name)); return cache.get(name); };
   let segs = [], nextSeg = 1, level = 'calm', pausedAt = -1;
-  let pending = { autos: [], ops: [] };
+  let pending = { autos: [], ops: [] }, resumed = [];
+  const clipNote = (s, e, t, offset) => ({ t, dur: e.dur * s.c.secPerUnit, rel: 0, midi: 0, vel: 1, inst: 'clip', key: e.key, rate: 1, seg: s.id, stem: e.stem, one: true, clip: true, offset });
 
   const mixOf = (c, lv) => c.cue.mix[lv] || c.cue.mix.combat || c.cue.mix.alert || c.cue.mix.calm || {};
   const main = () => segs.filter(s => s.main && s.endAt === Infinity).pop() || null;
@@ -159,7 +160,7 @@ export function createTransport({ compile = compileCue } = {}) {
     const c = C(name);
     const s = { id: nextSeg++, name, c, start, sched: 0, noteUntil: Infinity, endAt: c.once ? start + c.length * c.secPerUnit + 6 : Infinity, main: isMain, sting };
     segs.push(s);
-    pending.ops.push({ op: 'seg', seg: s.id, hall: c.cue.hall, wet: (HALLS[c.cue.hall] || HALLS.hall).wet, stems: c.stems, name, t: start });
+    pending.ops.push({ op: 'seg', seg: s.id, hall: c.cue.hall, wet: c.clip ? 0 : (HALLS[c.cue.hall] || HALLS.hall).wet, stems: c.stems, name, t: start });
     const m = mixOf(c, sting ? 'calm' : level);
     for (const st of c.stems) pending.autos.push({ seg: s.id, stem: st, t: start, g: m[st] === undefined ? 1 : m[st], ramp: 0 });
     return s;
@@ -226,6 +227,7 @@ export function createTransport({ compile = compileCue } = {}) {
       for (const s of segs) {
         const u = (now + PAUSE_FADE - s.start) / s.c.secPerUnit;
         if (s.sched > u) s.sched = Math.max(0, Math.ceil(u));
+        s.pauseU = (now - s.start) / s.c.secPerUnit;
       }
     } else if (!on && pausedAt >= 0) {
       const d = now - pausedAt;
@@ -234,6 +236,19 @@ export function createTransport({ compile = compileCue } = {}) {
         s.start += d;
         if (s.noteUntil !== Infinity) s.noteUntil += d;
         if (s.endAt !== Infinity) s.endAt += d;
+        // A clip (a file-based cue, ./clips.js) is one long source: the realiser stops it at the
+        // pause, so here every clip that was sounding (or already scheduled) comes back from where
+        // it was, and the cue goes on exactly in time.
+        if (s.c.clip && s.pauseU !== undefined) {
+          const spu = s.c.secPerUnit, longest = Math.max(...Object.values(s.c.sections).flatMap(x => x.events.map(e => e.lenU)));
+          for (const e of eventsBetween(s.c, Math.max(0, s.pauseU - longest), s.sched)) {
+            if (!e.clip || e.u + e.lenU <= s.pauseU) continue;
+            const at = s.start + Math.max(e.u, s.pauseU) * spu;
+            if (at >= s.noteUntil || at >= s.endAt) continue;
+            resumed.push(clipNote(s, e, at, Math.max(0, (s.pauseU - e.u) * spu)));
+          }
+        }
+        s.pauseU = undefined;
       }
     }
   }
@@ -241,6 +256,7 @@ export function createTransport({ compile = compileCue } = {}) {
   // Schedule note onsets in [.., until). Returns { notes, autos, ops }.
   function advance(now, until) {
     const notes = [];
+    if (pausedAt < 0 && resumed.length) { notes.push(...resumed); resumed = []; }
     if (pausedAt < 0) {
       for (const s of segs) {
         const spu = s.c.secPerUnit;
@@ -248,6 +264,12 @@ export function createTransport({ compile = compileCue } = {}) {
         const u1 = (stopT - s.start) / spu;
         if (u1 <= s.sched) continue;
         for (const e of eventsBetween(s.c, s.sched, u1)) {
+          if (e.clip) {
+            // A late clip (a stall, or a cue that waited for its files) joins in time, mid-file.
+            const t = s.start + e.u * spu, late = Math.max(0, now - t);
+            if (late < e.lenU * spu) notes.push(clipNote(s, e, t + late, late));
+            continue;
+          }
           // After a stall (the page froze, then caught up): the missed notes are dropped, not
           // played all at once.
           if (s.start + e.u * spu < now - LATE) continue;
@@ -266,7 +288,7 @@ export function createTransport({ compile = compileCue } = {}) {
     return { notes, autos, ops };
   }
 
-  return { cmd, advance, get segs() { return segs; }, get paused() { return pausedAt >= 0; }, zonesFor: name => { const c = C(name); const m = new Map(); for (const sec of Object.values(c.sections)) for (const e of sec.events) { const z = zoneOf(e.inst, e.midi); m.set(zoneKey(e.inst, z.root), [e.inst, z.root]); } return m; } };
+  return { cmd, advance, get segs() { return segs; }, get paused() { return pausedAt >= 0; }, zonesFor: name => { const c = C(name); const m = new Map(); for (const sec of Object.values(c.sections)) for (const e of sec.events) { if (e.clip) continue; const z = zoneOf(e.inst, e.midi); m.set(zoneKey(e.inst, z.root), [e.inst, z.root]); } return m; } };
 }
 
 // --- ambience ----------------------------------------------------------------------------------------

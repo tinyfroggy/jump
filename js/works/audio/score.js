@@ -462,6 +462,19 @@ export function eventsBetween(c, u0, u1) {
   return out;
 }
 
+// Cues of the Strudel overhaul (./pack.js plays their files): every boss its own theme, and a cue
+// for the modes outside the Works (Tutorial, Training). Without a file, each keeps the score of the
+// cue it stood in for before (`from`), so the offline renderer and the tests still have notes.
+export const CUE_ALIAS = {
+  clerk1: 'reg1', clerk2: 'reg2',
+  weigh1: 'cw1', weigh2: 'cw2',
+  matron1: 'cw1', matron2: 'cw2',
+  abbess1: 'cw1', abbess2: 'cw2',
+  vesper1: 'cw1', vesper2: 'cw2', vesper3: 'cw2',
+  scriv1: 'reg1', scriv2: 'reg2',
+  training: 'rest',
+};
+for (const [n, from] of Object.entries(CUE_ALIAS)) CUES[n] = { ...CUES[from], from };
 export const CUE_NAMES = Object.keys(CUES);
 // Instrument + root pairs a cue needs (for the sample bank to pre-render).
 export function cueZones(c, zoneOf) {

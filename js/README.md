@@ -51,7 +51,8 @@ works/
                      drawing-check.js (palette keys and pixels: one rule for every gate)
   playdata/          analytics.js (local logs), observe.js (what the player does, per frame)
   art/               the Astra art: actors, astra (room painter), rooms (art/README.md, art/BIBLE.md)
-  audio/             the Works audio engine, score, instruments, ambience (audio/index.js is the way in)
+  audio/             the Works audio engine, score, instruments, ambience (audio/index.js is the way in);
+                     pack.js + clips.js play the Strudel-rendered files in audio/game/ (DEVELOPMENT.md)
   b3/                the B3 "Lower Jaw" art direction used by view/look.js (b3/README.md)
 ```
 

@@ -544,7 +544,7 @@ function update(world, e, dt) {
         const fx0 = c.x, fy0 = e.y + e.h;
         sparks(world, fx0, fy0 - 2, 18, [MILK, GOLD, FIRE, BRONZE], 155);
         if (world.effects && world.effects.addShake) world.effects.addShake(3);
-        play('turretFire', { x: fx0, y: fy0 });
+        play('turretFire', { x: fx0, y: fy0, source: e });
         // Molten impact crater damage within 42 px
         if (!e.hitDone && playerOverlapsBox(p, world, fx0 - K.plungeRadius, fy0 - 34, K.plungeRadius * 2, 40)) {
           e.hitDone = true;
@@ -608,7 +608,7 @@ function update(world, e, dt) {
       const fx0 = c.x + e.dir * 22, fy0 = e.y + e.h;
       sparks(world, fx0, fy0 - 2, 16, [MILK, GOLD, FIRE, BRONZE], 135);
       if (world.effects && world.effects.addShake) world.effects.addShake(2.5);
-      play('turretFire', { x: fx0, y: fy0 });
+      play('turretFire', { x: fx0, y: fy0, source: e });
       spawnWave(e, fx0, fy0, e.dir);
       if (e.hot) spawnWave(e, c.x - e.dir * 16, fy0, -e.dir);
     }
@@ -628,7 +628,7 @@ function update(world, e, dt) {
     if (e.stateT >= e.windT) {
       to(e, 'crown');
       sparks(world, e.crownX, e.crownY, 24, [GOLD, FIRE, MILK], 145);
-      play('turretFire', { x: e.crownX, y: e.crownY });
+      play('turretFire', { x: e.crownX, y: e.crownY, source: e });
     }
   } else if (e.state === 'crown') {
     for (let i = 0; i < crownHeights.length && !e.hitDone; i++) {
