@@ -137,16 +137,17 @@ function audio() {
 }
 $('vol').oninput = () => { if (master) master.gain.setTargetAtTime(+$('vol').value * D.mix.master, ac.currentTime, 0.03); };
 
-// Sound data arrives as small scripts (data/<new|old>/<asset>.js) that call REVIEW_AUDIO.
 const raw = new Map(), decoded = new Map(), chunks = new Map();
 window.REVIEW_AUDIO = files => { for (const [k, v] of Object.entries(files)) raw.set(k, v); };
+// Sound data is in this page, one inert JSON block per asset: <script id="audio:<new|old>/<asset>">.
 function chunk(dir, slug) {
-  const name = `data/${dir}/${slug}.js`;
-  if (!chunks.has(name)) chunks.set(name, new Promise((res, rej) => {
-    const s = document.createElement('script');
-    s.src = name; s.onload = res; s.onerror = () => rej(new Error(`missing ${name}`));
-    document.head.appendChild(s);
-  }));
+  const name = `${dir}/${slug}`;
+  if (!chunks.has(name)) chunks.set(name, (async () => {
+    const el = document.getElementById(`audio:${name}`);
+    if (!el) throw new Error(`missing sound data ${name}`);
+    REVIEW_AUDIO(JSON.parse(el.textContent));
+    el.remove(); // the base64 now lives in `raw` only
+  })());
   return chunks.get(name);
 }
 // Decoded sound is large (a music cue is tens of MB): keep the most recently used ones within a

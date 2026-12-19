@@ -4,10 +4,12 @@
 //   node tools/audio/review.mjs [--fresh-old]
 //
 // Writes audio-review/ (gitignored, regenerate any time):
-//   index.html              the dashboard; opens from disk (file://), no server, no network
-//   data/new/<asset>.js     the new files of one asset (audio/game/, base64), loaded when played
-//   data/old/<asset>.js     the same sound as the game made it before (the procedural bank in
-//                           js/works/audio/, rendered here with js/works/audio/offline.js)
+//   index.html              the dashboard, one self-contained file: it carries every sound inside
+//                           (base64, decoded only when played), so it opens from disk (file://)
+//                           in any browser, even copied on its own. No server, no network.
+//                           Each asset: the new files (audio/game/) and the same sound as the game
+//                           made it before (the procedural bank in js/works/audio/, rendered here
+//                           with js/works/audio/offline.js)
 //   old/<asset>.ogg         the old renders, cached between runs (--fresh-old renders them again)
 //
 // The page reads the catalog the Strudel render wrote (audio/game/catalog.json: names, where each
@@ -87,14 +89,12 @@ function oldOf(a) {
 }
 
 // --- writing ----------------------------------------------------------------------------------------
-fs.mkdirSync(path.join(OUT, 'data/new'), { recursive: true });
-fs.mkdirSync(path.join(OUT, 'data/old'), { recursive: true });
 fs.mkdirSync(path.join(OUT, 'old'), { recursive: true });
-const want = new Set();
+fs.rmSync(path.join(OUT, 'data'), { recursive: true, force: true }); // the older, multi-file layout
+// Each asset's sound goes into the page as an inert JSON block, parsed only when it is played.
+const blocks = [];
 const chunk = (dir, name, files) => {
-  const f = path.join(OUT, 'data', dir, `${name}.js`);
-  want.add(f);
-  fs.writeFileSync(f, `REVIEW_AUDIO(${JSON.stringify(files)});\n`);
+  blocks.push(`<script type="application/json" id="audio:${dir}/${name}">${JSON.stringify(files)}</script>`);
 };
 
 const assets = [];
@@ -126,7 +126,6 @@ for (const a of catalog.assets) {
   if (++n % 40 === 0) console.log(`  ${n}/${catalog.assets.length} assets (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
 }
 // Chunks of assets that no longer exist go.
-for (const dir of ['new', 'old']) for (const f of fs.readdirSync(path.join(OUT, 'data', dir))) if (!want.has(path.join(OUT, 'data', dir, f))) fs.rmSync(path.join(OUT, 'data', dir, f));
 
 // --- scenarios --------------------------------------------------------------------------------------
 // Timelines of game moments: { t, sfx } effects (variant v, gain g), { t, cue, level } music (switches
@@ -199,7 +198,8 @@ let commit = '';
 try { commit = execFileSync('git', ['-C', ROOT, 'rev-parse', '--short', 'HEAD']).toString().trim(); } catch { /* not a checkout */ }
 const DATA = { mix: MIX, made: new Date().toISOString().slice(0, 10), commit, strudel: catalog.strudel, assets, scenarios: SCENARIOS };
 const page = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'review.html'), 'utf8')
-  .replace('/*DATA*/null', () => JSON.stringify(DATA).replace(/<\/script/gi, '<\\/script'));
+  .replace('/*DATA*/null', () => JSON.stringify(DATA).replace(/<\/script/gi, '<\\/script'))
+  .replace('</body>', () => `${blocks.join('\n')}\n</body>`);
 fs.writeFileSync(path.join(OUT, 'index.html'), page);
 fs.rmSync(TMP, { recursive: true, force: true });
 const size = d => fs.readdirSync(d, { withFileTypes: true }).reduce((s, f) => s + (f.isDirectory() ? size(path.join(d, f.name)) : fs.statSync(path.join(d, f.name)).size), 0);
