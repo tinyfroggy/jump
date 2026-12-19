@@ -496,47 +496,13 @@ pass the challenge-equivalence check before anyone edits `room-maps.js`.
 
 ## 9. Painter interface
 
-The district painters live in `districts/` (`common.js`, `intake.js`, `vertebrae.js`,
-`registry.js`). Each file documents its API at the top; this is the summary.
-
-```js
-import * as D from '../districts/intake.js';     // or vertebrae.js, registry.js
-export default D.room({
-  far(g, P) {},      // optional: distance plane (k ≈ 0.12–0.2). Replaces the district vista.
-  mid(g, P) {},      // optional: middle plane (k ≈ 0.45–0.6).
-  wall(g, P) {},     // optional: back wall at k = 1, world pixels, behind the terrain: the landmark.
-  near(g, P) {},     // optional: cut-paper foreground at k = 1, drawn after actors. Sparse.
-  live: { back(g, f, S) {}, world(g, f, S) {}, front(g, f, S) {} },  // optional per-frame motion
-  tiles: { ... },    // optional per-room overrides of the district terrain (see common.js)
-});
-```
-
-Two more spec keys: `terrain(g, T)` runs after every terrain pass (draw things that must sit *over*
-the terrain, such as B4's fingers on the sill; it is cached with the terrain, so nothing live), and
-`k: { far: [kx, ky], mid: [kx, ky] }` overrides the district's parallax factors. `live.light`
-replaces the district light.
-
-`P` is the plane helper: `P.w, P.h` (canvas size), `P.kx, P.ky` (factors), `P.x(worldX)`,
-`P.y(worldY)` (where a world point appears in this plane when the camera is centred on it),
-`P.margin`, `P.W, P.H` (room size), `P.f` (the frame context), `P.grid`, `P.pal`, `P.open(x, y, w, h)`.
-Primitives come from `common.js`: `box`, `line`, `poly`, `oval`, `ring`, `stamp`, `band`, `dither`,
-`hash`, `mix`, `plate`, plus `at(cam, k, wx, wy)`, `still(f)` and `time(f)` for live motion. `room()`
-returns a complete room module (`bake`, `terrain`, `back`, `light`, `world`, `front`, `sceneArt`)
-honouring `opts.parallax`, `reduceMotion`, `highContrast` and `detail` (`low` skips mid and near).
-
-District helpers (full signatures at the top of each file):
-
-- `intake.js`: `horn` (receiving horn; colours may add a mouth colour), `bundle` (a body sewn in a
-  sheet), `pylons`, `causeway` (`step` spaces the hangers), `ribs`, `sky`, `far`.
-- `vertebrae.js`: `vertebra` (the motif, any scale), `BONE` ramp, `chimneys`, `hoist`, `pulley`,
-  `sky`, `far`. Planks are grates; tops are hollow castings with a recessed flange.
-- `registry.js`: `membrane` (veined skin window lit from behind), `shelf`, `spines` (keep them low in
-  value behind planks: see C5's `SPINE`), `stitches`, `PAGE` ramp, `sky`, `far`.
+Every room is written with `room()` from `astra/world.js` (see `README.md` › *The room painter*).
+The older district painters (`districts/*.js`, the `D.room` / `P` plane-helper interface first
+described here) were replaced by it and removed, because no room used them any more.
 
 Rules learned in the slices: a figure's skin is a local ramp (A2 cold grey, B4 heat-lit from below,
 C5 grey-violet), never the raw `tissue` ramp, which is for wounds, tongues and living material.
-Paint landmarks on `wall`; anything over the terrain goes in `terrain`; anything that must pass
-behind a hall wall in `live.back` needs a clip (see A2). Keep the authored ladder and shutter
+Anything that must pass behind a hall wall needs a clip (see A2). Keep the authored ladder and shutter
 columns clear of detail: the default props draw over them.
 
 ## 10. Accent and value table
