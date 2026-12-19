@@ -22,7 +22,11 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 guardCli('foes-plan', ROOT);
 let MAPS, DOOR_TABLE, RECTS, OLD, ROOM_DEFS;
 try {
-  ({ MAPS, DOOR_TABLE } = await import('../../js/works/room-maps.js'));
+  const built = await import('../../js/works/room-maps.js');
+  // The author stamps this plan before applying editor repaints and carving extra doors.
+  MAPS = { ...built.MAPS, ...built.SHIPPED_MAPS };
+  DOOR_TABLE = Object.fromEntries(Object.entries(built.DOOR_TABLE).map(([id, doors]) =>
+    [id, doors.filter(door => !door.deep)]));
   ({ RECTS } = await import('../../js/works/world/layout.js'));
   ({ ADDED: OLD } = await import('./foes-added.mjs'));
   ({ ROOMS: ROOM_DEFS } = await import('../../js/works/rooms.js'));
