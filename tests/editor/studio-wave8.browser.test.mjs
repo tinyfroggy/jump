@@ -702,6 +702,15 @@ test('V8-CON-1/V9-CON-2/V9-TST-3: every field in Enemies, Bosses, Art, Texts, Pr
     assert.ok(r.total > 0, `${label}: the scan saw form controls (not an empty page)`);
     for (const b of r.bad) bad.push(`${label}: ${b}`);
   };
+  // The Room editor's right side is four tabs (Selected, Room, Doors, Checks) and only the
+  // open one is visible, so a panel state is scanned once per tab, plus the More menu.
+  const tab = async (page, id) => { await page.locator(`#rtabs [data-tab="${id}"]`).click(); await page.waitForTimeout(200); };
+  const checkTabs = async (label, page) => {
+    for (const id of ['sel', 'room', 'doors', 'checks']) { await tab(page, id); await check(`${label}, ${id} tab`, page); }
+    await page.locator('#moreMenu > summary').click();
+    await check(`${label}, More menu`, page);
+    await page.locator('#moreMenu > summary').click();
+  };
 
   // Enemies: a mini-boss selected, so the Reward select exists at all.
   let page = s.page;
@@ -742,14 +751,15 @@ test('V8-CON-1/V9-CON-2/V9-TST-3: every field in Enemies, Bosses, Art, Texts, Pr
   await check('progress', page);
 
   // Rooms: tiles panel, then the art-layers panel and its Room look fields,
-  // then the new-room dialog. #share is static HTML, so wait for boot's word.
-  page = await s.open('rooms', '#share');
+  // then the new-room dialog. #save is static HTML, so wait for boot's word.
+  page = await s.open('rooms', '#save');
   await page.waitForFunction(() => /dev server/.test(document.querySelector('#server')?.textContent || ''), null, { timeout: HTTP_TIMEOUT_MS });
   await page.waitForTimeout(800);
-  await check('rooms (tiles panel)', page);
+  await checkTabs('rooms (tiles panel)', page);
   await page.locator('#mArt').click();
   await page.waitForTimeout(800);
-  await check('rooms (art layers panel)', page);
+  await checkTabs('rooms (art layers panel)', page);
+  await tab(page, 'room');
   // Borrow a wall: its fit select appears beside the wall select.
   await page.locator('#look select').first().selectOption({ index: 1 });
   await page.locator('#look select').nth(1).waitFor();
@@ -765,14 +775,20 @@ test('V8-CON-1/V9-CON-2/V9-TST-3: every field in Enemies, Bosses, Art, Texts, Pr
   // these fields, which is how nine unnamed controls hid here.
   await page.locator('#mTiles').click();
   await page.selectOption('#room', 'A9');
+  await tab(page, 'room');
   await page.locator('#roomBoss').waitFor();
   await page.waitForTimeout(600);
-  for (const [role, name] of [
+  const named = async (pairs) => {
+    for (const [role, name] of pairs) assert.equal(await page.getByRole(role, { name, exact: true }).count(), 1, `custom room A9: one control named “${name}”`);
+  };
+  await named([
     ['textbox', 'Room name'], ['combobox', 'Sounds'], ['combobox', 'Music'], ['combobox', 'Ambience'],
-    ['spinbutton', 'Width in screens'], ['spinbutton', 'Height in screens'],
-    ['combobox', 'Boss fight in this room'], ['spinbutton', 'Door from top'], ['spinbutton', 'Door size'],
-  ]) assert.equal(await page.getByRole(role, { name, exact: true }).count(), 1, `custom room A9: one control named “${name}”`);
-  await check('rooms (custom room A9)', page);
+    ['spinbutton', 'Width in screens'], ['spinbutton', 'Height in screens'], ['combobox', 'Boss fight in this room'],
+  ]);
+  await tab(page, 'doors');
+  await named([['spinbutton', 'Door from top'], ['spinbutton', 'Door size']]);
+  await checkTabs('rooms (custom room A9)', page);
+  await tab(page, 'doors');
 
   // The door selected: press on its wall tile (A9's east door, tile 29,14) and
   // hold — the door row is marked selected while the drag is live.
@@ -799,6 +815,7 @@ test('V8-CON-1/V9-CON-2/V9-TST-3: every field in Enemies, Bosses, Art, Texts, Pr
   // once. Their inspector fields only exist while selected.
   await page.selectOption('#room', 'A9');
   await page.locator('#mArt').click();
+  await tab(page, 'sel');
   await page.locator('#items .brush').first().waitFor();
   const pickItem = async (text, modifiers) => {
     await page.locator('#items .brush', { hasText: text }).locator('span').first().click({ modifiers });

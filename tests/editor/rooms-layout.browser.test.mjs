@@ -16,6 +16,12 @@ const HTTP_TIMEOUT_MS = 180000; // R-ART-10
 const pw = process.env.PLAYWRIGHT_CORE;
 const skip = !pw && 'needs PLAYWRIGHT_CORE pointing at a playwright-core install';
 
+// Every goto races a finite timer, so a stuck dev server fails the test instead of hanging it.
+const go = (page, url) => Promise.race([
+  page.goto(url, { waitUntil: 'load' }),
+  new Promise((_, rej) => globalThis.setTimeout(() => rej(new Error(`page load timed out: ${url}`)), HTTP_TIMEOUT_MS).unref()),
+]);
+
 function seededData() {
   const DOOR_R = [{ side: 'R', wall: 29, a: 12, b: 15, deep: true }];
   return {
@@ -46,7 +52,7 @@ async function start(t) {
 test('World › Rooms: one Play, the Library under World, real look, kind chips, Selected card, tabs', { skip }, async t => {
   const { page, base } = await start(t);
   // The Studio: no Play button in the top bar, and the Library is a World view, not a rail item.
-  await page.goto(`${base}/editor/#rooms/room=A9`, { waitUntil: 'load' });
+  await go(page, `${base}/editor/#rooms/room=A9`);
   await page.locator('.rail-item').first().waitFor();
   assert.equal(await page.locator('#playBtn').count(), 0, 'the Studio top bar has no Play button');
   const rail = await page.locator('.rail-item').allTextContents();
@@ -54,7 +60,7 @@ test('World › Rooms: one Play, the Library under World, real look, kind chips,
   await page.locator('#viewTabs button').first().waitFor();
   assert.ok(/Library/.test(await page.locator('#viewTabs').textContent()), 'World shows a Library view next to Rooms');
 
-  await page.goto(`${base}/editor/rooms/?solo#room=A9`, { waitUntil: 'load' });
+  await go(page, `${base}/editor/rooms/?solo#room=A9`);
   await page.waitForFunction(() => /A9 ·/.test(document.querySelector('#mapSel')?.textContent || ''), null, { timeout: HTTP_TIMEOUT_MS });
   assert.ok(await page.locator('#play').isVisible(), 'the Room editor keeps its own Play');
 
