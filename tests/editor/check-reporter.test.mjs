@@ -75,7 +75,7 @@ function checkTinyRepo(t, testSource) {
   const repo = join(dir, 'repo');
   mkdirSync(join(repo, 'tools/works'), { recursive: true });
   mkdirSync(join(repo, 'tests'), { recursive: true });
-  for (const f of ['tools/check.mjs', 'tools/git-env.mjs', 'tools/worktree-admin.mjs', 'tools/test-reporter.mjs', 'tools/works/personal.mjs']) {
+  for (const f of ['tools/check.mjs', 'tools/git-env.mjs', 'tools/worktree-admin.mjs', 'tools/run-tests.mjs', 'tools/test-reporter.mjs', 'tools/works/personal.mjs']) {
     cpSync(join(ROOT, f), join(repo, f));
   }
   writeFileSync(join(repo, 'tools/works/room-ids.mjs'), '');

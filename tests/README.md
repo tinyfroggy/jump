@@ -3,7 +3,7 @@
 `npm test` runs every `*.test.mjs` under `tests/` with `node --test` (no framework, no install).
 Run one area while you work: `node --test tests/works/foes/`, `npm run test:editor`, or one file: `node --test tests/works/foes/hound.test.mjs`.
 `npm run test:fast` is the inner loop (all tests except the six slow files; not a gate).
-`npm run check` runs all of them on a clean copy of your last commit (see `AGENTS.md` › Workflow) and prints the slowest files with their durations.
+`npm run check` runs all of them on a clean copy of your last commit (see `AGENTS.md` › Workflow) and prints the slowest files with their durations. It starts the slowest files first (`SLOW_FIRST` in `tools/run-tests.mjs`): when a new file shows up near the top of that list, add it there.
 
 ```
 tests/
