@@ -21,6 +21,7 @@ JUMP_URL=http://127.0.0.1:8080/                         # override the default p
 | `serve.mjs` | The dev server: game, editors, `/__dev/*` save/check API (default `PORT=8080`) | `npm start` or `PORT=8080 node tools/serve.mjs` |
 | `check.mjs` | The one gate: runs the whole suite on a clean copy of the commit, door audit, room ids and personal-file guard; prints the slowest test files with durations | `npm run check` |
 | `test-fast.mjs` | Inner-loop fast lane: every test file except the six slow ones; **not** a substitute for `npm run check` | `npm run test:fast` |
+| `run-tests.mjs` | Runs the whole suite for `check.mjs`: the same files as `npm test`, but the slowest (`SLOW_FIRST`) start first so the suite does not wait on them at the end; `--list` prints the order | (used by `check.mjs`) |
 | `test-reporter.mjs` | Small Node test reporter used by `check.mjs` (failure details + per-file durations) | (used by `check.mjs`) |
 | `merge-pr.mjs` | The owner's merge script: updates, checks the exact commit, posts status, merges, rechecks `main` | `node tools/merge-pr.mjs <pr>` |
 | `pack-windows.mjs` | One-file `JUMP.html` share build (+ `--dev` editor copy) | `node tools/pack-windows.mjs [ref] [--dev]` |

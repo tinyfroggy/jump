@@ -16,7 +16,7 @@ import { SWORD } from '../../js/tuning.js';
 // The disk cache is Node's; the Room editor's way-back worker captures in the browser.
 const node = typeof process !== 'undefined' && !!process.versions?.node;
 const { createHash } = node ? await import('node:crypto') : {};
-const { readFileSync, existsSync, mkdirSync, writeFileSync, renameSync, readdirSync, statSync } = node ? await import('node:fs') : {};
+const { readFileSync, existsSync, mkdirSync, writeFileSync, renameSync, readdirSync, statSync, rmSync } = node ? await import('node:fs') : {};
 const { fileURLToPath } = node ? await import('node:url') : {};
 const ROOT = node ? fileURLToPath(new URL('../..', import.meta.url)) : '';
 export const T = 16;
@@ -376,36 +376,57 @@ export function captureOne(f) {
 
 // --- cache ----------------------------------------------------------------------------------
 // The cache key covers every js/ file the capture process can load (the whole
-// tree, sorted) plus the input harness it plays through and this file: a
-// hand-maintained allowlist silently missed js/core/math.js, whose approach()
-// helper the player movement uses everywhere, so a physics change reused
-// stale trajectories (D4-4).
+// tree, sorted) plus the simulation driver it plays through (./headless.mjs), the
+// test harness that re-exports it, and this file: a hand-maintained allowlist
+// silently missed js/core/math.js, whose approach() helper the player movement uses
+// everywhere, so a physics change reused stale trajectories (D4-4).
+//
+// Two files are left out on purpose: the editor's data (js/works/custom-data.js) and the
+// maps built from it (js/works/room-maps.js). The game loads them, but the capture plays
+// in its own empty level and editor work is rooms, drawings, foes and reskins, which never
+// touch movement. Keying on them made every editor save capture again (~1-2 s each, and
+// the test suite saved ~120 times). tests/works/run/reach-cache.test.mjs proves the
+// capture is the same with an empty and a full editor world: if editor data ever does
+// change movement, that test fails and the two files belong back in the key.
+const EDITOR_DATA = new Set(['js/works/custom-data.js', 'js/works/room-maps.js']);
 export function sourceFiles() {
   const out = [];
   const walk = d => {
     for (const n of readdirSync(ROOT + d).sort()) {
       const p = `${d}/${n}`;
       if (statSync(ROOT + p).isDirectory()) walk(p);
-      else if (p.endsWith('.js')) out.push(p);
+      else if (p.endsWith('.js') && !EDITOR_DATA.has(p)) out.push(p);
     }
   };
   walk('js');
-  out.push('tests/support/harness.mjs', 'tools/works/reach-capture.mjs');
+  out.push('tools/works/headless.mjs', 'tests/support/harness.mjs', 'tools/works/reach-capture.mjs');
   return out.filter(f => existsSync(ROOT + f));
 }
 
+// The Node version is in the key too: a cache kept in dist/works must not outlive an
+// engine whose float maths could differ.
 export function sourceHash() {
   const h = createHash('sha1');
+  h.update(process.version);
   for (const f of sourceFiles()) h.update(readFileSync(ROOT + f));
   return h.digest('hex').slice(0, 16);
 }
 
-// swordOnly: just the moves that need no gear (no disk cache; the editor's way-back check).
-export function captureAll({ cacheDir = ROOT + 'dist/works', log = () => {}, swordOnly = false } = {}) {
+// Where captures are kept: dist/works in this copy, or the folder JUMP_REACH_CACHE names.
+// tools/run-tests.mjs points every test process at one temporary folder, so the many
+// scratch copies of the game that the tests make share one capture instead of each
+// capturing again.
+export const defaultCacheDir = () => process.env.JUMP_REACH_CACHE || ROOT + 'dist/works';
+
+// swordOnly: just the moves that need no gear (the editor's way-back and share checks).
+// Both sets are cached on disk in Node, each in its own file; the browser always captures.
+export function captureAll({ cacheDir, log = () => {}, swordOnly = false } = {}) {
   const typed = list => list.map(t => ({ ...t, xs: Float32Array.from(t.xs), ys: Float32Array.from(t.ys) }));
-  if (swordOnly) return typed(capture(FAMILIES.filter(f => !f.items), log));
+  const families = swordOnly ? FAMILIES.filter(f => !f.items) : FAMILIES;
+  if (!node) return typed(capture(families, log));
+  cacheDir ??= defaultCacheDir();
   const hash = sourceHash();
-  const file = `${cacheDir}/reach-trajectories.json`;
+  const file = `${cacheDir}/reach-trajectories${swordOnly ? '-sword' : ''}.json`;
   if (existsSync(file)) {
     try {
       const j = JSON.parse(readFileSync(file, 'utf8'));
@@ -415,12 +436,18 @@ export function captureAll({ cacheDir = ROOT + 'dist/works', log = () => {}, swo
       }
     } catch { /* recapture */ }
   }
-  const stored = capture(FAMILIES, log);
-  mkdirSync(cacheDir, { recursive: true });
-  // Write then rename: test files run in parallel processes, and a reader must never see half a file.
+  const stored = capture(families, log);
+  // Write then rename: test files run in parallel processes, and a reader must never see half a
+  // file. A folder that cannot be written only costs the next run a capture.
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify({ hash, trajs: stored }));
-  renameSync(tmp, file);
+  try {
+    mkdirSync(cacheDir, { recursive: true });
+    writeFileSync(tmp, JSON.stringify({ hash, trajs: stored }));
+    renameSync(tmp, file);
+  } catch (e) {
+    try { rmSync(tmp, { force: true }); } catch { /* nothing to remove */ }
+    log(`trajectories: cache not written (${e.code || e.message})`);
+  }
   return typed(stored);
 }
 
