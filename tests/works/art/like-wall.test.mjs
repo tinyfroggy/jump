@@ -97,8 +97,9 @@ test('BGL-5: an unknown like room falls back to the room own wall; hideWall wins
 });
 
 test('BGL-5: the author gate and share gate name an unknown like room and a bad fit', () => {
-  const oldScenery = CUSTOM.scenery;
+  const oldRooms = CUSTOM.rooms, oldScenery = CUSTOM.scenery;
   try {
+    CUSTOM.rooms = {}; // The synthetic room dimensions belong only to this art fixture.
     const R = { A9: { w: 30, h: 17 }, A1: { w: 30, h: 17 } };
     const gate = sc => { CUSTOM.scenery = { A9: sc }; const e = []; checkArt(R, e); return e; };
     assert.match(gate({ items: [], likeWall: 'Z9' }).join('\n'), /likeWall 'Z9' is not a room/);
@@ -116,7 +117,7 @@ test('BGL-5: the author gate and share gate name an unknown like room and a bad 
     assert.match(validateShareData(base, shareOpts(base)).join('\n'), /likeWall|back wall/i);
     const good = structuredClone(base); good.scenery.A9 = { items: [], likeWall: 'A2', likeWallFit: 'cover' };
     assert.deepEqual(validateShareData(good, shareOpts(good)).filter(m => /like/.test(m)), [], 'share gate accepts a known like room');
-  } finally { CUSTOM.scenery = oldScenery; }
+  } finally { CUSTOM.rooms = oldRooms; CUSTOM.scenery = oldScenery; }
 });
 
 test('BGL-5: the likeWall reference is sorted for rename and survives duplicate and resize', () => {
@@ -183,10 +184,11 @@ test('V2-BG-1: a scenery entry whose only content is a borrowed wall survives me
   const rr = resizeRoom(grown, RECTS, 'A9', 2, 1);
   assert.equal(rr.ok, true, JSON.stringify(rr));
   assert.equal(grown.scenery.A9.likeWall, 'A2', 'resize keeps a likeWall-only entry');
-  const old = CUSTOM.scenery;
+  const oldRooms = CUSTOM.rooms, old = CUSTOM.scenery;
   try {
+    CUSTOM.rooms = data.rooms;
     CUSTOM.scenery = { A9: { likeWall: 'A2' } };
     const e = []; checkArt({ A9: { w: 30, h: 17 }, A2: { w: 60, h: 17 } }, e);
     assert.deepEqual(e.filter(m => /like|scenery/.test(m)), [], 'author gate accepts a likeWall-only entry (no items list)');
-  } finally { CUSTOM.scenery = old; }
+  } finally { CUSTOM.rooms = oldRooms; CUSTOM.scenery = old; }
 });
