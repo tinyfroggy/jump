@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { auditRoom } from '../../tools/works/door-audit.mjs';
 import { badAddedFile, isPersonalLine, scrubPersonal } from '../../tools/works/personal.mjs';
 import { stripPersonal } from '../../editor/shared/share.js';
+import { needsOnWindows } from '../support/platform.mjs';
 import { startServe } from '../support/serve-kit.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -22,7 +23,7 @@ const noStack = s => assert.doesNotMatch(s, /\n\s+at\s+\S+.*:\d+:\d+/, `no stack
 // (no Unicode prefix fragment left behind). Apostrophe surnames and a spaced
 // surname at the end of a path are removed too, while ordinary prose after a
 // bare home dir is still kept (D3-2).
-test('tools QA6: personal shapes catch unicode/quoted/underscore e-mail and apostrophe/spaced surnames (D6-7)', () => {
+test('tools QA6: personal shapes catch unicode/quoted/underscore e-mail and apostrophe/spaced surnames (D6-7)', { skip: needsOnWindows('python3') }, () => {
   const lines = [
     'contact josé@example.com',
     'contact jose\u0301@example.com',
@@ -71,7 +72,7 @@ test('tools QA6: badAddedFile catches webp/avif/bmp/tiff/audio/log and trailing-
 // D6-9: the pre-push hook refuses deleting the shared pr-pictures branch
 // (AGENTS.md: add files only, never delete), while ordinary picture pushes
 // to it still skip the check.
-test('tools QA6: pre-push refuses deleting pr-pictures but allows picture pushes (D6-9)', () => {
+test('tools QA6: pre-push refuses deleting pr-pictures but allows picture pushes (D6-9)', { skip: needsOnWindows('sh') }, () => {
   const hook = refs => spawnSync('sh', [join(ROOT, '.githooks/pre-push')], { cwd: ROOT, input: refs, encoding: 'utf8', timeout: 30000 });
   const zero = '0'.repeat(40), sha = 'a'.repeat(40);
   const del = hook(`refs/heads/topic ${zero} refs/heads/pr-pictures ${sha}\n`);
@@ -114,7 +115,7 @@ test('tools QA6: perf --no-rooms --no-rates is a usage error, not an empty succe
     assert.equal(existsSync(json), false, 'no vacuous JSON written');
     assert.equal(existsSync(md), false, 'no vacuous MD written');
     noStack(s);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
 // --- dev server JUMP_WORK backups (D6-10) -------------------------------------------------------
@@ -157,7 +158,7 @@ test('tools QA6: JUMP_WORK backup claim follows a verified copy and plain prunin
       const empty = names.filter(n => statSync(join(workDir, 'backups', n)).size === 0);
       assert.deepEqual(empty, [], `no 0-byte backup files: ${names.join(', ')}`);
     } finally { s1.srv.kill(); }
-    rmSync(join(workDir, '..'), { recursive: true, force: true });
+    rmSync(join(workDir, '..'), { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 
     // S7 shape: 35 plain + 35 tagged backups, one did-not-fit restart.
     const work2 = join(mkdtempSync(join(tmpdir(), 'jump-qa6-work7-')), 'work');
@@ -181,7 +182,7 @@ test('tools QA6: JUMP_WORK backup claim follows a verified copy and plain prunin
       assert.equal(plain.length, 30, `plain backups pruned to the newest 30: ${plain.length}`);
       assert.equal(tagged.length, 30, `tagged backups pruned to the newest 30: ${tagged.length}`);
     } finally { s2.srv.kill(); }
-    rmSync(join(work2, '..'), { recursive: true, force: true });
+    rmSync(join(work2, '..'), { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 
     // S4 shape: JUMP_WORK points at a regular file.
     const holder = mkdtempSync(join(tmpdir(), 'jump-qa6-workfile-'));
@@ -193,9 +194,9 @@ test('tools QA6: JUMP_WORK backup claim follows a verified copy and plain prunin
       assert.doesNotMatch(s3.log(), /a copy is kept in backups/, `no false backup claim for a file JUMP_WORK:\n${s3.log().slice(0, 600)}`);
     } finally {
       s3.srv.kill();
-      rmSync(holder, { recursive: true, force: true });
+      rmSync(holder, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
     }
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
 // D6-13: a missing depended-on file is one plain named line (no stack, no
@@ -228,5 +229,5 @@ test('tools QA6: missing depended-on files give one plain named line, no stack (
     assert.match(s2, /^merge-editor-data: .*custom-data\.js/m, `merge plain line names the missing file:\n${s2.slice(0, 400)}`);
     assert.doesNotMatch(s2, new RegExp(dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), 'no absolute checkout path');
     noStack(s2);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });

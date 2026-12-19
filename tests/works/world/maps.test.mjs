@@ -28,7 +28,7 @@ function sandbox(data) {
   const author = (...args) => node('tools/works/author-works.mjs', ...args);
   const script = (name, body) => { writeFileSync(join(dir, name), body); return node(name); };
   const maps = () => import(`${pathToFileURL(join(dir, 'js/works/room-maps.js')).href}?t=${Math.random()}`);
-  return { dir, author, script, maps, done: () => rmSync(dir, { recursive: true, force: true }) };
+  return { dir, author, script, maps, done: () => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }) };
 }
 // A one-screen room: rock border and a two-row floor, with the given tiles {c,r,ch}.
 function oneCell(extra = []) {

@@ -30,7 +30,7 @@ function sandbox(data) {
     catch (e) { return { ok: false, out: `${e.stdout}${e.stderr}` }; }
   };
   const maps = () => import(`${pathToFileURL(join(dir, 'js/works/room-maps.js')).href}?t=${Math.random()}`);
-  return { dir, author, maps, done: () => rmSync(dir, { recursive: true, force: true }) };
+  return { dir, author, maps, done: () => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }) };
 }
 // A one-cell room: rock border, a two-row floor, a plank and the given tiles {c,r,ch}.
 function oneCell(extra = []) {

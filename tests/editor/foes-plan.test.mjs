@@ -42,7 +42,7 @@ test('tools QA2: re-running foes-plan without stamping first is refused, not sil
     assert.equal(readFileSync(addedFile, 'utf8'), unstamped, 'foes-added.mjs unchanged after the refused run');
     assert.equal(countOf(readFileSync(addedFile, 'utf8')), countOf(unstamped), 'planned foe count did not collapse');
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });
 
@@ -74,6 +74,6 @@ test('tools QA3: the committed foes plan is reproducible and --check catches dri
       assert.equal(readFileSync(addedFile, 'utf8'), tampered, '--check writes nothing on a drifted plan');
     }
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });

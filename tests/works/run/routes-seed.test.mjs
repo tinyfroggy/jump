@@ -43,7 +43,7 @@ test('captureAll: a cold capture equals the cached copy and leaves Math.random a
     assert.equal(warm.length, cold.length);
     const key = t => JSON.stringify({ ...t, xs: Array.from(t.xs), ys: Array.from(t.ys) });
     for (let i = 0; i < cold.length; i++) assert.equal(key(warm[i]), key(cold[i]), `trajectory ${i} (${cold[i].name || ''})`);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
 // A goal the bot could not get back to (its detour ran out of moves) used to count as done, so

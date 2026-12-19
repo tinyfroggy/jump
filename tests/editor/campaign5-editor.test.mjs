@@ -394,7 +394,7 @@ test('E5-10: a corrupt my-work.json in a shipped-equal copy leaves one -unread b
     assert.equal(kept, '{garbage', 'the unreadable file is still kept in that one backup');
     assert.doesNotThrow(() => JSON.parse(readFileSync(join(work, 'my-work.json'), 'utf8')), 'my-work.json itself is valid again after the first restart');
   } finally {
-    rmSync(dir, { recursive: true, force: true });
-    rmSync(work, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    rmSync(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });

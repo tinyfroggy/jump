@@ -121,7 +121,7 @@ test('E6-1/E6-2: merge CLI accepts work using the recipient foes/world starts an
     // And a real merge of the foe room passes the author gate in the throwaway copy.
     r = runCli([foeRoom]);
     assert.equal(r.status, 0, `real merge passes the author checks: ${r.stdout} ${r.stderr}`);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
 // --- E6-6: door orient --------------------------------------------------------------
@@ -147,7 +147,7 @@ test('E6-6: a door with orient H is carved on the H wall by the author tool, as 
       writeFileSync(join(dir, 'js/works/custom-data.js'), `export default ${JSON.stringify(data)};\n`);
       const r = spawnSync(process.execPath, ['tools/works/author-works.mjs', '--check'], { cwd: dir, encoding: 'utf8' });
       return { status: r.status, out: `${r.stdout}${r.stderr}` };
-    } finally { rmSync(dir, { recursive: true, force: true }); }
+    } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
   };
   // off 13 fits an H screen (30 tiles) but not the V wall (17) these rooms also share.
   const withOrient = author(mkData({ orient: 'H', cell: 0, off: 13, size: 4 }));

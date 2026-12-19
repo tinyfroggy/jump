@@ -35,6 +35,7 @@ const opt = name => { const i = process.argv.indexOf(name); return i > 0 ? proce
 // Local git calls are fast; a finite timeout keeps a wedged repository from hanging forever.
 // The optional origin/main fetch gets a shorter bound (R-DEVX-13): an unreachable origin must
 // not block the check, it warns and continues with the last fetched origin/main.
+const WINDOWS = process.platform === 'win32';
 const GIT_TIMEOUT_MS = 30000;
 // `git worktree add` checks out the whole tree; under heavy parallel load that took ~30 s
 // (R-DEVX-24) and, at load ~90 with several suites copying trees at once, more than the old
@@ -55,17 +56,22 @@ const WORKTREE_TIMEOUT_MS = envBound('JUMP_CHECK_WORKTREE_TIMEOUT_MS', 600000); 
 const WORKTREE_STALL_MS = envBound('JUMP_CHECK_WORKTREE_STALL_MS', 120000); // no-progress bound for the same add
 const WORKTREE_SYNC_TIMEOUT_MS = 180000; // synchronous worktree remove/unlock/prune in cleanup
 const FETCH_TIMEOUT_MS = 15000;
-const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: GIT_TIMEOUT_MS, killSignal: 'SIGKILL' }).trim();
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: GIT_TIMEOUT_MS, killSignal: 'SIGKILL', windowsHide: true }).trim();
 // Worktree add/remove can be slow under load and operate on a directory we may have to remove
 // right after interrupting them; keep them on their own wider bound.
-const gitWorktree = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: WORKTREE_SYNC_TIMEOUT_MS, killSignal: 'SIGKILL' }).trim();
+const gitWorktree = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: WORKTREE_SYNC_TIMEOUT_MS, killSignal: 'SIGKILL', windowsHide: true }).trim();
 // Run `git worktree add` as an interruptible child (its own process group): a signal or a closed
 // output pipe during the checkout can kill git at once instead of waiting for the synchronous
 // checkout to finish, and a timeout can never leave the checkout running. Cleanup removes the
 // locked "initializing" admin dir a killed add leaves behind.
 let activeWorktreeAdd = null;
+// Windows has no process groups: taskkill /T takes a child and everything it started down.
+function winTreeKill(pid) {
+  try { execFileSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); return true; } catch { return false; }
+}
 function killProc(p, sig = 'SIGKILL') {
   if (!p || p.exitCode !== null || p.pid == null) return;
+  if (WINDOWS && winTreeKill(p.pid)) return;
   try { process.kill(-p.pid, sig); } catch { try { p.kill(sig); } catch { /* already gone */ } }
 }
 // How many entries the checkout has so far: the add's observable progress (see below).
@@ -87,7 +93,7 @@ function addWorktree(dir, sha) {
   return new Promise((resolve, reject) => {
     let c;
     try {
-      c = spawn('git', ['worktree', 'add', '-q', '--detach', dir, sha], { detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: process.env });
+      c = spawn('git', ['worktree', 'add', '-q', '--detach', dir, sha], { detached: !WINDOWS, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: process.env });
     } catch (e) { reject(e); return; }
     activeWorktreeAdd = c;
     let err = '', settled = false;
@@ -135,7 +141,7 @@ let activeGh = null;
 function ghPrView(pr) {
   return new Promise(done => {
     let c;
-    try { c = spawn('gh', ['pr', 'view', pr, '--json', 'number'], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] }); }
+    try { c = spawn('gh', ['pr', 'view', pr, '--json', 'number'], { detached: !WINDOWS, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); }
     catch { done({ ok: false, text: '' }); return; }
     activeGh = c;
     let text = '', settled = false;
@@ -160,13 +166,14 @@ function killFetchGroup() {
   const pid = activeFetchGroup;
   activeFetchGroup = null;
   if (pid == null) return;
+  if (WINDOWS && winTreeKill(pid)) return;
   try { process.kill(-pid, 'SIGKILL'); } catch { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } }
 }
 function fetchMain(onAbort = () => {}) {
   return new Promise(resolve => {
     let child;
     try {
-      child = spawn('git', ['fetch', '-q', 'origin', '+refs/heads/main:refs/remotes/origin/main'], { detached: true, stdio: 'ignore', env: CHILD_ENV });
+      child = spawn('git', ['fetch', '-q', 'origin', '+refs/heads/main:refs/remotes/origin/main'], { detached: !WINDOWS, windowsHide: true, stdio: 'ignore', env: CHILD_ENV });
     } catch { resolve({ ok: false, timedOut: false }); return; }
     activeFetchGroup = child.pid ?? null;
     let settled = false;
@@ -345,6 +352,8 @@ async function main() {
   const killChild = () => {
     killProc(activeWorktreeAdd, 'SIGKILL');
     if (!child || child.exitCode !== null || child.pid == null) return;
+    // Windows has no process groups: taskkill /T takes the runner and its test files down.
+    if (WINDOWS && winTreeKill(child.pid)) return;
     try { process.kill(-child.pid, 'SIGTERM'); } catch { try { child.kill('SIGTERM'); } catch { /* already gone */ } }
   };
   cleanupWorktree = cleanup;
@@ -372,8 +381,11 @@ async function main() {
   // whole tree — the test runner's own children included — down with this process.
   // tee: capture the output like quiet, but also forward it live, so a closed output pipe
   // (EPIPE) is noticed at once, exactly as with the inherited stream (D3-12).
+  // Never detached on Windows: there it means "no console", so every test file the runner
+  // starts (one node process each) opened its own console window — a hundred-plus windows
+  // flashing during a check. windowsHide keeps any console the child does get out of sight.
   const run = (args, quiet, cwd = dir, tee = false) => new Promise(done => {
-    const c = spawn(process.execPath, args, { cwd, detached: true, stdio: quiet ? 'pipe' : 'inherit', env: CHILD_ENV });
+    const c = spawn(process.execPath, args, { cwd, detached: !WINDOWS, windowsHide: true, stdio: quiet ? 'pipe' : 'inherit', env: CHILD_ENV });
     child = c;
     let stdout = '', stderr = '';
     if (quiet) {

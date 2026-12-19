@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { auditRoom, auditAll } from '../../tools/works/door-audit.mjs';
 import { startServe } from '../support/serve-kit.mjs';
 import { badAddedFile, isPersonalLine, personalInCommit, scrubPersonal } from '../../tools/works/personal.mjs';
+import { WINDOWS, needsOnWindows, posixOnly } from '../support/platform.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const run = (script, args = [], opts = {}) => spawnSync(process.execPath, [script, ...args],
@@ -84,7 +85,8 @@ test('tools QA4: personalInCommit scans binary, non-ASCII and literal-pathspec f
     const cases = [
       ['binary blob', 'data.bin', Buffer.concat([Buffer.from([0, 1, 0]), Buffer.from(' /home/bob/secret bob@example.com '), Buffer.from([0])]), true],
       ['non-ASCII name', 'café-notes.txt', 'bob@example.com\n', true],
-      ['pathspec-magic name', ':(literal)magic.txt', 'bob@example.com\n', true],
+      // ':' cannot be in a Windows file name: that one case runs on Linux and macOS only.
+      ...(WINDOWS ? [] : [['pathspec-magic name', ':(literal)magic.txt', 'bob@example.com\n', true]]),
       ['uppercase HOME', 'up.txt', 'see /HOME/bob/file\n', true],
       ['double slash', 'ds.txt', 'see /home//bob/file\n', true],
       ['web URL only', 'link.md', 'see https://example.com/home/bob/page and https://example.com/?mail=bob@example.com\n', false],
@@ -98,7 +100,7 @@ test('tools QA4: personalInCommit scans binary, non-ASCII and literal-pathspec f
       const r = personalInCommit(dir, sha);
       assert.equal(r.ok, !wantBad, `${label}: ${JSON.stringify(r).slice(0, 300)}`);
     }
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
 // D4-1: a crafted ref name must never reach a shell in pack-windows.
@@ -118,18 +120,20 @@ test('tools QA4: pack-windows never shell-executes a ref name (D4-1)', () => {
     // The clone holds the committed packer; test this working tree's instead.
     cpSync(join(ROOT, 'tools/pack-windows.mjs'), join(repo, 'tools/pack-windows.mjs'));
     cpSync(join(ROOT, 'tools/works/personal.mjs'), join(repo, 'tools/works/personal.mjs'));
-    const marker = join(dir, 'PACKPWNED');
+    // A Windows path (C:\...) cannot be in a ref name, so there the marker is named
+    // relative to the folder pack-windows runs in.
+    const marker = WINDOWS ? 'PACKPWNED' : join(dir, 'PACKPWNED');
     const tag = `v$(touch\${IFS}${marker})`;
     assert.equal(git('tag', tag, 'HEAD').status, 0, 'crafted tag created');
     const r = spawnSync(process.execPath, ['tools/pack-windows.mjs', tag], { cwd: repo, encoding: 'utf8', timeout: 60000 });
-    assert.equal(existsSync(marker), false, `ref was executed by a shell:\n${out(r).slice(0, 400)}`);
+    assert.equal(existsSync(WINDOWS ? join(repo, marker) : marker), false, `ref was executed by a shell:\n${out(r).slice(0, 400)}`);
     noStack(out(r));
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
 // D4-5: the delivery packer must scrub/check every text tree it ships, and
 // must not follow symlinks out of the tree.
-test('tools QA4: package.py scrubs and checks source trees and skips symlinks (D4-5)', () => {
+test('tools QA4: package.py scrubs and checks source trees and skips symlinks (D4-5)', { skip: needsOnWindows('python3') }, () => {
   const dir = mkdtempSync(join(tmpdir(), 'jump-qa4-package-'));
   try {
     const repo = join(dir, 'repo');
@@ -160,7 +164,7 @@ test('tools QA4: package.py scrubs and checks source trees and skips symlinks (D
     assert.doesNotMatch(shipped, /canaryuser|canary@example\.com/, `canaries scrubbed from shipped text:\n${shipped}`);
     assert.doesNotMatch(shipped, new RegExp((process.env.HOME || '/home/nobody-home').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), 'operator home scrubbed');
     if (linked) assert.doesNotMatch(shipped, /OUTSIDE-CANARY/, `symlinked outside content not shipped:\n${shipped}`);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
 // D4-2: npm run check must run the tested commit's room-ids, not the
@@ -187,7 +191,7 @@ test('tools QA4: check runs room-ids from the tested commit, not the working tre
     assert.match(s, /COMMITTED-ROOMIDS/, `committed room-ids ran:\n${s.slice(0, 800)}`);
     assert.doesNotMatch(s, /WORKING-TREE-ROOMIDS/, 'working-tree room-ids did not run');
     assert.match(s, /FAIL\s+room ids/, `room ids step failed by name:\n${s.slice(0, 800)}`);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
 // D4-11: check.mjs operator errors are named FAIL lines, never stacks, and a
@@ -201,7 +205,7 @@ test('tools QA4: check --at with no value and a bad TMPDIR are named failures (D
   noStack(s1);
 
   const badTmp = spawnSync(process.execPath, ['tools/check.mjs', '--at', 'HEAD'],
-    { cwd: ROOT, encoding: 'utf8', timeout: 120000, env: { ...process.env, TMPDIR: '/nonexistent-xyz-qa4' } });
+    { cwd: ROOT, encoding: 'utf8', timeout: 120000, env: { ...process.env, TMPDIR: '/nonexistent-xyz-qa4', TEMP: '/nonexistent-xyz-qa4', TMP: '/nonexistent-xyz-qa4' } }); // TEMP/TMP: Windows
   const s2 = out(badTmp);
   assert.notEqual(badTmp.status, 0, `bad TMPDIR exits non-zero:\n${s2.slice(0, 300)}`);
   assert.match(s2, /FAIL.*check: FAILED|check: FAILED/, `named FAIL summary:\n${s2.slice(0, 400)}`);
@@ -326,7 +330,7 @@ test('tools QA4: reach report counts rooms against the real room order (D4-8)', 
 });
 
 // D4-9: the remaining CLI tools report operator errors as one plain line.
-test('tools QA4: room-ids, run-routes and the catalog give plain named errors (D4-9)', () => {
+test('tools QA4: room-ids, run-routes and the catalog give plain named errors (D4-9)', { skip: posixOnly('a shell-script stand-in for gh') }, () => {
   const dir = mkdtempSync(join(tmpdir(), 'jump-qa4-cli-'));
   try {
     const fakeBin = join(dir, 'bin'); mkdirSync(fakeBin, { recursive: true });
@@ -352,7 +356,7 @@ test('tools QA4: room-ids, run-routes and the catalog give plain named errors (D
     assert.notEqual(cat.status, 0, 'catalog with unwritable output exits non-zero');
     assert.match(out(cat), /enemy-trap-catalog:/, `catalog plain line:\n${out(cat).slice(0, 400)}`);
     noStack(out(cat));
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
 // D4-12: valued flags in perf/record/gallery are validated up front; a bad
@@ -402,6 +406,6 @@ test('tools QA4: dev server error cleaning strips the temp author-copy path (D4-
     assert.equal((await req('/__dev/ping')).status, 200, 'server survives');
   } finally {
     srv.kill();
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });

@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { auditRoom, auditAll } from '../../tools/works/door-audit.mjs';
 import { badAddedFile, isPersonalLine, personalInCommit, scrubPersonal } from '../../tools/works/personal.mjs';
 import { stripPersonal } from '../../editor/shared/share.js';
+import { needsOnWindows, posixOnly } from '../support/platform.mjs';
 import { startServe } from '../support/serve-kit.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -25,7 +26,7 @@ function personalRepo() {
   const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   const ok = (...a) => { const r = git(...a); assert.equal(r.status, 0, `git ${a.join(' ')}: ${r.stderr}`); return r.stdout.trim(); };
   ok('init', '-q', '-b', 'main'); ok('config', 'user.email', 'qa5@example.invalid'); ok('config', 'user.name', 'QA5');
-  return { dir, git, ok, sha: () => ok('rev-parse', 'HEAD'), cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  return { dir, git, ok, sha: () => ok('rev-parse', 'HEAD'), cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }) };
 }
 function sealMain(repo) {
   repo.ok('add', '-A'); repo.ok('commit', '-qm', 'main');
@@ -79,7 +80,7 @@ test('tools QA5: personalInCommit flags only introduced lines, not pre-existing 
 
 // D5-6: a symlink whose target is an absolute home path is personal data,
 // whether it typechanges over a regular file or is newly added.
-test('tools QA5: personalInCommit flags symlinks to home paths (D5-6)', () => {
+test('tools QA5: personalInCommit flags symlinks to home paths (D5-6)', { skip: posixOnly('symlinks') }, () => {
   const repo = personalRepo();
   try {
     writeFileSync(join(repo.dir, 'linkfile'), 'clean placeholder\n');
@@ -104,7 +105,7 @@ test('tools QA5: personalInCommit flags symlinks to home paths (D5-6)', () => {
 // D5-17: personal shapes catch non-ASCII-first usernames, ~/%/+ first
 // characters, relative forms, and UNC / backslash / drive-relative Windows
 // forms — in the detector and the scrubber (and the share/package siblings).
-test('tools QA5: personal shapes catch unicode, ~/+/-%-first, relative and windows forms (D5-17)', () => {
+test('tools QA5: personal shapes catch unicode, ~/+/-%-first, relative and windows forms (D5-17)', { skip: needsOnWindows('python3') }, () => {
   const lines = [
     '/home/école/secret.txt',
     '/Users/Émile/secret.txt',
@@ -193,18 +194,18 @@ function packFixture() {
   ok('init', '-q', '-b', 'main'); ok('config', 'user.email', 'qa5@example.invalid'); ok('config', 'user.name', 'QA5');
   ok('add', '-A'); ok('commit', '-qm', 'base');
   const stubDir = join(dir, 'stub'); mkdirSync(stubDir, { recursive: true });
-  const stub = join(stubDir, 'esbuild-stub');
-  writeFileSync(stub, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "0.0.0-stub"; exit 0; fi\necho \'console.log("stub-bundle");\'\n');
-  spawnSync('chmod', ['+x', stub]);
+  // A .mjs stand-in: pack-windows runs it through node, so it works on Windows too.
+  const stub = join(stubDir, 'esbuild-stub.mjs');
+  writeFileSync(stub, "if (process.argv[2] === '--version') { console.log('0.0.0-stub'); process.exit(0); }\nconsole.log('console.log(\"stub-bundle\");');\n");
   const pack = (...a) => spawnSync(process.execPath, ['tools/pack-windows.mjs', ...a, '--esbuild', stub],
     { cwd: repo, encoding: 'utf8', timeout: 60000 });
-  return { dir, repo, git, ok, pack, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  return { dir, repo, git, ok, pack, cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }) };
 }
 
 // D5-1: pack --dev must not follow symlinks out of the extracted tree — the
 // scrub walk used statSync + writeFileSync, rewriting external victim files
 // (and dying mangled on broken/loop links). Symlinks are refused by name.
-test('tools QA5: pack --dev refuses symlinks instead of rewriting files outside the tree (D5-1)', () => {
+test('tools QA5: pack --dev refuses symlinks instead of rewriting files outside the tree (D5-1)', { skip: posixOnly('symlinks') }, () => {
   const fx = packFixture();
   try {
     const victim = join(fx.dir, 'victim/sub/victim.txt');
@@ -275,7 +276,7 @@ test('tools QA5: check --at -h is a named failure with summary, no stack (D5-3)'
 // D5-15: --pr is validated before the whole suite runs (bad shapes fast;
 // a syntactically valid but nonexistent PR is caught by an early gh probe
 // when gh can answer), and room-ids rejects Number() coercions like 1e3.
-test('tools QA5: check validates --pr up front and room-ids rejects 1e3 (D5-15)', () => {
+test('tools QA5: check validates --pr up front and room-ids rejects 1e3 (D5-15)', { skip: posixOnly('a shell-script stand-in for gh') }, () => {
   for (const args of [['--pr', 'abc'], ['--pr=abc'], ['--pr', '1e3'], ['--pr', '0']]) {
     const r = run('tools/check.mjs', args, { timeout: 30000 });
     const s = out(r);
@@ -296,7 +297,7 @@ test('tools QA5: check validates --pr up front and room-ids rejects 1e3 (D5-15)'
     assert.match(s, /FAIL\s+check commit/, `nonexistent PR named before the suite:\n${s.slice(0, 400)}`);
     assert.doesNotMatch(s, /ok\s+test suite/, 'suite did not run first');
     noStack(s);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
   for (const args of [['--pr', '1e3'], ['--pr=1e3']]) {
     const r = run('tools/works/room-ids.mjs', args, { timeout: 30000 });
     const s = out(r);
@@ -328,7 +329,7 @@ test('tools QA5: check validates --pr up front and room-ids rejects 1e3 (D5-15)'
     assert.doesNotMatch(s, /--branch needs a value/, `detached HEAD does not pass an empty --branch:\n${s.slice(0, 600)}`);
     assert.match(s, /ROOMIDS-ARGV:--head [0-9a-f]{40}( )?\n|ROOMIDS-ARGV:--head [0-9a-f]{40}$/m, `room-ids got the head and no branch flag:\n${s.slice(0, 600)}`);
     assert.match(s, /ok\s+room ids/, `room ids step passes detached:\n${s.slice(0, 600)}`);
-  } finally { rmSync(dir2, { recursive: true, force: true }); }
+  } finally { rmSync(dir2, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
 // D5-8: the --jobs range check must actually run (it was inside test(...)).
@@ -414,7 +415,7 @@ test('tools QA5: merge-editor-data rejects unknown flags and writes nothing (D5-
       assert.equal(readFileSync(dataFile, 'utf8'), beforeData, `${flag}: custom-data.js untouched`);
       assert.equal(readFileSync(mapsFile, 'utf8'), beforeMaps, `${flag}: room-maps.js untouched`);
     }
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
 // D5-12: a boss gate more than 4 tiles inside its doorway is still its guard
@@ -507,7 +508,7 @@ test('tools QA5: dev API routing accepts absolute-form and percent-encoded paths
     assert.equal(moved.headers.location, '/editor/rooms/');
   } finally {
     srv.kill();
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });
 
@@ -544,7 +545,7 @@ test('tools QA5: dev server error cleaning keeps author errors and WORK paths re
     assert.equal(joined.includes(dir), false, 'the checkout path itself is still redacted');
   } finally {
     srv.kill();
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
   // JUMP_WORK pointed at a regular file: the log must name the backups folder
   // under a token, not a hollowed-out `/backups`.
@@ -560,15 +561,15 @@ test('tools QA5: dev server error cleaning keeps author errors and WORK paths re
     noStack(log);
   } finally {
     s2.srv.kill();
-    rmSync(dir2, { recursive: true, force: true });
-    rmSync(join(workFile, '..'), { recursive: true, force: true });
+    rmSync(dir2, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    rmSync(join(workFile, '..'), { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });
 
 // D5-16: static errors are honest (unreadable is 403, not 404), a symlink to
 // an outside directory is 403 with or without a following file name, a loop
 // is answered, and a FIFO never pins the connection.
-test('tools QA5: static serving answers special files and read errors honestly (D5-16)', async () => {
+test('tools QA5: static serving answers special files and read errors honestly (D5-16)', { skip: posixOnly('mkfifo, chmod and symlinks') }, async () => {
   const dir = serveSandbox();
   const outside = mkdtempSync(join(tmpdir(), 'jump-qa5-outside-'));
   const { srv, port, up } = await spawnServe({}, dir);
@@ -598,7 +599,7 @@ test('tools QA5: static serving answers special files and read errors honestly (
     assert.equal((await httpReq(port, '/__dev/ping')).status, 200, 'server healthy afterwards');
   } finally {
     srv.kill();
-    rmSync(dir, { recursive: true, force: true });
-    rmSync(outside, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    rmSync(outside, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });

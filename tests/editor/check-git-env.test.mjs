@@ -49,7 +49,7 @@ test('a fixture repo made under a hook-style GIT_DIR stays out of the real repos
     const cfg = readFileSync(join(real, '.git', 'config'), 'utf8');
     assert.doesNotMatch(cfg, /bare = true/, 'the real repository is not made bare');
     assert.doesNotMatch(cfg, /Fixture/, 'the fixture identity is not written into the real repository');
-  } finally { rmSync(tmp, { recursive: true, force: true }); }
+  } finally { rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
 test('check.mjs starts its children with childEnv', () => {

@@ -3,12 +3,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync, chmodSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServe } from '../support/serve-kit.mjs';
+import { needsOnWindows } from '../support/platform.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const out = r => `${r.stdout || ''}${r.stderr || ''}`;
@@ -57,13 +58,13 @@ test('tools QA7: same-second tagged JUMP_WORK backups do not overwrite each othe
     assert.ok(contents.some(c => c.includes('"version":2')), 'the unreadable work itself is kept in a backup');
   } finally {
     if (srv) srv.kill();
-    rmSync(dir, { recursive: true, force: true });
-    if (workRoot) rmSync(workRoot, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    if (workRoot) rmSync(workRoot, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });
 
 // --- D7-2: pre-push hook pr-pictures add-only --------------------------------
-test('tools QA7: pre-push refuses rewriting pr-pictures, allows fast-forward and new (D7-2)', () => {
+test('tools QA7: pre-push refuses rewriting pr-pictures, allows fast-forward and new (D7-2)', { skip: needsOnWindows('sh') }, () => {
   const sha = (rev) => {
     const r = spawnSync('git', ['-C', ROOT, 'rev-parse', rev], { encoding: 'utf8' });
     assert.equal(r.status, 0, `git rev-parse ${rev}: ${r.stderr}`);
@@ -131,17 +132,23 @@ function makePackRepo() {
     mkdirSync(join(repo, 'tests'), { recursive: true });
     cpSync(join(ROOT, 'tools/pack-windows.mjs'), join(repo, 'tools/pack-windows.mjs'));
     cpSync(join(ROOT, 'tools/works/personal.mjs'), join(repo, 'tools/works/personal.mjs'));
-  } catch (e) { rmSync(dir, { recursive: true, force: true }); throw e; }
+  } catch (e) { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); throw e; }
   const git = (...a) => spawnSync('git', ['-C', repo, ...a], { encoding: 'utf8' });
   const ok = (...a) => { const r = git(...a); assert.equal(r.status, 0, `git ${a.join(' ')}: ${r.stderr}`); return r.stdout.trim(); };
   return { dir, repo, git, ok, commit: () => { ok('add', '-A'); ok('commit', '-qm', 'fixture'); },
-    cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+    cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }) };
 }
+// Stand-ins are .mjs files: pack-windows runs a .js/.mjs bundler through node, so they
+// work on Windows too, where a shell script cannot be started.
 function shellStub(dir) {
-  const stub = join(dir, 'esbuild-stub');
-  writeFileSync(stub, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "0.0.0-stub"; exit 0; fi\necho \'console.log("stub-bundle");\'\n');
-  chmodSync(stub, 0o755);
+  const stub = join(dir, 'esbuild-stub.mjs');
+  writeFileSync(stub, "if (process.argv[2] === '--version') { console.log('0.0.0-stub'); process.exit(0); }\nconsole.log('console.log(\"stub-bundle\");');\n");
   return stub;
+}
+// Windows refuses symlinks without Developer Mode (EPERM): those cases skip, by name.
+function linkOrSkip(t, target, path) {
+  try { symlinkSync(target, path); return true; }
+  catch (e) { if (process.platform !== 'win32') throw e; t.skip(`symlinks unavailable here (${e.code || e.message})`); return false; }
 }
 // An esbuild stand-in that really follows relative imports (symlinks included),
 // like the real bundler, and reports a metafile when asked for one.
@@ -170,7 +177,6 @@ walk(entry);
 console.log(parts.join('\\n'));
 if (meta) writeFileSync(meta.slice('--metafile='.length), JSON.stringify({ inputs: Object.fromEntries(seen.map(f => [f, {}])) }));
 `);
-  chmodSync(stub, 0o755);
   return stub;
 }
 function packRun(repo, stub, ...a) {
@@ -192,7 +198,7 @@ function shareFiles(repo) {
   return found;
 }
 
-test('tools QA7: pack refuses imports that reach outside the packed tree (D7-4)', () => {
+test('tools QA7: pack refuses imports that reach outside the packed tree (D7-4)', (t) => {
   // Case A: a committed symlink imported by the entry point.
   const a = makePackRepo();
   try {
@@ -200,7 +206,7 @@ test('tools QA7: pack refuses imports that reach outside the packed tree (D7-4)'
     writeFileSync(outside, 'globalThis.SECRET_OUTSIDE_QA7 = "outside-content-do-not-ship";\n');
     writeFileSync(join(a.repo, 'index.html'), '<!doctype html><html><head><title>x</title></head><body><script type="module" src="js/main.js"></script></body></html>\n');
     writeFileSync(join(a.repo, 'js/main.js'), "import './linked.js';\nglobalThis.MAIN_OK = 1;\n");
-    symlinkSync(outside, join(a.repo, 'js/linked.js'));
+    if (linkOrSkip(t, outside, join(a.repo, 'js/linked.js'))) {
     writeFileSync(join(a.repo, 'js/works/custom-data.js'), 'export default {"version":1};\n');
     a.ok('init', '-q', '-b', 'main'); a.ok('config', 'user.email', 'qa7@example.invalid'); a.ok('config', 'user.name', 'QA7');
     a.commit();
@@ -210,6 +216,7 @@ test('tools QA7: pack refuses imports that reach outside the packed tree (D7-4)'
     assert.match(s, /outside|escapes/i, `refusal names the escape:\n${s.slice(0, 400)}`);
     for (const f of shareFiles(a.repo)) {
       assert.doesNotMatch(readFileSync(f, 'utf8'), /SECRET_OUTSIDE_QA7/, `secret not in ${f}`);
+    }
     }
   } finally { a.cleanup(); }
 
@@ -256,7 +263,7 @@ test('tools QA7: pack --dev scrubs personal strings in yaml/xml/csv/toml files t
     fx.commit();
     const r = packRun(fx.repo, shellStub(fx.dir), '--dev');
     assert.equal(r.status, 0, `pack succeeds:\n${out(r).slice(0, 400)}`);
-    const devTools = shareFiles(fx.repo).filter(f => f.includes('/JUMP-dev/tools/'));
+    const devTools = shareFiles(fx.repo).filter(f => f.replaceAll('\\', '/').includes('/JUMP-dev/tools/'));
     assert.ok(devTools.length >= 5, `dev tools packed: ${devTools.map(f => dirname(f)).join(', ')}`);
     for (const f of devTools) {
       assert.doesNotMatch(readFileSync(f, 'utf8'), /victimname/, `${f} scrubbed of the home path and email`);
@@ -264,14 +271,14 @@ test('tools QA7: pack --dev scrubs personal strings in yaml/xml/csv/toml files t
   } finally { fx.cleanup(); }
 });
 
-test('tools QA7: pack --dev refuses a symlinked custom-data.js without leaving its contents behind (D7-6)', () => {
+test('tools QA7: pack --dev refuses a symlinked custom-data.js without leaving its contents behind (D7-6)', (t) => {
   const fx = makePackRepo();
   try {
     const outside = join(fx.dir, 'outside-data.json');
     writeFileSync(outside, '{"note":"OUTSIDE_SECRET_TOKEN_QA7","version":1}');
     writeFileSync(join(fx.repo, 'index.html'), '<!doctype html><html><head><title>x</title></head><body><script type="module" src="js/main.js"></script></body></html>\n');
     writeFileSync(join(fx.repo, 'js/main.js'), 'globalThis.MAIN_OK = 1;\n');
-    symlinkSync(outside, join(fx.repo, 'js/works/custom-data.js'));
+    if (!linkOrSkip(t, outside, join(fx.repo, 'js/works/custom-data.js'))) return;
     writeFileSync(join(fx.repo, 'package.json'), '{"name":"x"}\n');
     writeFileSync(join(fx.repo, 'DEVELOPMENT.md'), '# d\n');
     writeFileSync(join(fx.repo, '.gitignore'), '\n');
@@ -316,7 +323,7 @@ test('tools QA7: sprite checkers report failures as one plain line, no stack or 
     assert.match(s2, /^sprite-check-works: /m, `plain line for an assert failure:\n${s2.slice(0, 400)}`);
     assert.doesNotMatch(s2, new RegExp(dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), 'no absolute checkout path');
     noStack(s2);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 
   // sprite-sheet with chapter.js missing, then present.
   const dir2 = mkdtempSync(join(tmpdir(), 'jump-qa7-sheet-'));
@@ -338,5 +345,5 @@ test('tools QA7: sprite checkers report failures as one plain line, no stack or 
     cpSync(join(ROOT, 'js/sprites/chapter.js'), join(dir2, 'js/sprites/chapter.js'));
     const good = runSheet();
     assert.equal(good.status, 0, `sheet still builds with both files:\n${out(good).slice(0, 400)}`);
-  } finally { rmSync(dir2, { recursive: true, force: true }); }
+  } finally { rmSync(dir2, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });

@@ -126,7 +126,7 @@ export function scrubPersonal(text) {
 
 // Bounded git output (D5-4): the default 1 MB maxBuffer makes spawnSync hang
 // once grep/diff output passes it, with no timeout to ever fail the step.
-const GIT_OPTS = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 128 << 20, timeout: 60000 };
+const GIT_OPTS = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 128 << 20, timeout: 60000, windowsHide: true };
 
 export function personalInCommit(root, sha) {
   const git = (...args) => execFileSync('git', ['-C', root, ...args], GIT_OPTS).trim();

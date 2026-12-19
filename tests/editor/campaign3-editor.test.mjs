@@ -105,7 +105,7 @@ test('E3-10: history pruning keeps the boundary day across a DST fall-back', () 
     const got = JSON.parse(out.trim().split('\n').pop());
     assert.equal(got.oct17, true, '29 calendar days before is inside the 30-day window');
     assert.equal(got.oct16, false, '30 calendar days before is outside');
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
 // --- E3-2 / E3-3 / E3-4 / E3-12 (share validation) ----------------relevant---
@@ -196,7 +196,7 @@ test('E3-11: the merge CLI refuses empty plain work instead of reporting success
       assert.notEqual(r.status, 0, `${label} refused (exit ${r.status}): ${r.stdout} ${r.stderr}`);
       assert.match(`${r.stdout}${r.stderr}`, /no editor work|no rooms|empty|nothing/i, label);
     }
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
 // --- runtime guards (drawSky, frameAt via drawItem, pickFrame, canvas helpers) -
@@ -281,7 +281,7 @@ function authorSandbox(data) {
     try { return { ok: true, out: execFileSync(process.execPath, ['tools/works/author-works.mjs', ...args], { cwd: dir, encoding: 'utf8', stdio: 'pipe' }) }; }
     catch (e) { return { ok: false, out: `${e.stdout || ''}${e.stderr || ''}` }; }
   };
-  return { dir, author, done: () => rmSync(dir, { recursive: true, force: true }) };
+  return { dir, author, done: () => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }) };
 }
 
 test('E3-2/E3-3/E3-4/E3-12: the author tool refuses bad sky, zero-width frames, string fps and silent-misbehave types', () => {
@@ -344,7 +344,7 @@ test('E3-5: the dev server accepts constructor/prototype drawing names but still
     assert.match(proto.body, /__proto__/);
   } finally {
     srv.kill();
-    rmSync(sandboxDir, { recursive: true, force: true });
+    rmSync(sandboxDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });
 
@@ -362,7 +362,7 @@ test('E3-6: a __proto__ sprite in my-work.json falls back to shipped data with a
     assert.ok(backups.some(n => n.endsWith('-did-not-fit.json')), `did-not-fit backup kept: ${backups}`);
   } finally {
     srv.kill();
-    rmSync(work, { recursive: true, force: true });
-    rmSync(sandboxDir, { recursive: true, force: true });
+    rmSync(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    rmSync(sandboxDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });

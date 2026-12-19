@@ -18,7 +18,7 @@ function sandbox() {
   cpSync(join(ROOT, 'js/sprites/works.js'), join(dir, 'js/sprites/works.js'));
   cpSync(join(ROOT, 'tools/works/sprite-check-works.mjs'), join(dir, 'tools/works/sprite-check-works.mjs'));
   const run = () => spawnSync(process.execPath, ['tools/works/sprite-check-works.mjs'], { cwd: dir, encoding: 'utf8' });
-  return { dir, run, done: () => rmSync(dir, { recursive: true, force: true }) };
+  return { dir, run, done: () => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }) };
 }
 
 test('tools QA2: sprite-check-works validates every sprite present, including new ones (D2-14)', () => {

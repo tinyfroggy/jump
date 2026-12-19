@@ -146,7 +146,7 @@ test('tools QA2: personalInCommit flags crafted commits and passes clean ones (D
     assert.equal(r.ok, false, 'missing origin/main fails the step');
     assert.match(r.error || '', /origin\/main/, `names the missing ref: ${JSON.stringify(r)}`);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });
 
@@ -194,13 +194,13 @@ test('tools QA2: pack-windows ships no personal strings in JUMP.html or JUMP-dev
     gitIn(dir, 'add', '-f', 'js/works/.custom-data-renames.json');
     gitIn(dir, 'commit', '-qm', 'probe: personal strings for pack test');
     const stubDir = mkdtempSync(join(tmpdir(), 'jump-esbuild-stub-'));
-    const stub = join(stubDir, 'esbuild-stub');
-    writeFileSync(stub, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "0.0.0-stub"; exit 0; fi\necho \'const s = "/home/alice/bundle-secret.txt"; const m = "alice@example.com";\'\n');
-    execFileSync('chmod', ['+x', stub]);
+    // A .mjs stand-in: pack-windows runs it through node, so it works on Windows too.
+    const stub = join(stubDir, 'esbuild-stub.mjs');
+    writeFileSync(stub, "if (process.argv[2] === '--version') { console.log('0.0.0-stub'); process.exit(0); }\nconsole.log('const s = \"/home/alice/bundle-secret.txt\"; const m = \"alice@example.com\";');\n");
     try {
       execFileSync(process.execPath, ['tools/pack-windows.mjs', 'probe-pack', '--dev', '--esbuild', stub], { cwd: dir, encoding: 'utf8', stdio: 'pipe' });
     } finally {
-      rmSync(stubDir, { recursive: true, force: true });
+      rmSync(stubDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
     }
     const share = join(dir, 'dist/share');
     const built = readdirSync(share).find(n => n.startsWith('JUMP-probe-pack-') && !n.endsWith('.zip'));
@@ -220,6 +220,6 @@ test('tools QA2: pack-windows ships no personal strings in JUMP.html or JUMP-dev
     assert.equal(existsSync(join(share, built, 'JUMP-dev/js/works/.custom-data-renames.json')), false,
       'the local rename log never ships in the JUMP-dev pack');
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });

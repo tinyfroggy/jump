@@ -367,7 +367,7 @@ test('E2-3/D2-5: the merge tool rejects non-editor JSON and unwraps a shared map
     assert.equal(wrapped.status, 0, `wrapper accepted: ${wrapped.stdout} ${wrapped.stderr}`);
     assert.match(wrapped.stdout, new RegExp(`drawing ${clashName.replace(/[.*+?^${'{}'}()|[\]\\]/g, '\\$&')} \\(theirs\\) is now `));
     assert.equal(readFileSync(dataFile, 'utf8'), before, 'dry runs never write');
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
 test('their removed list never deletes anything of yours', () => {

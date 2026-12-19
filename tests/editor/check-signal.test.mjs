@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { listOwnWorktrees, removeOwnWorktrees, removeWorktree } from '../support/check-worktrees.mjs';
+import { posixOnly } from '../support/platform.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 // Finite, load-tolerant bound for every nested-check wait below (V8-FLAKE-1): 180 s matches
@@ -49,7 +50,7 @@ async function stopChild(child) {
   await exited;
 }
 
-test('tools QA2: SIGTERM stops check, kills its suite and removes the temp worktree (D2-10)', async t => {
+test('tools QA2: SIGTERM stops check, kills its suite and removes the temp worktree (D2-10)', { skip: posixOnly('POSIX signals') }, async t => {
   const { child, dirs, out } = nestedCheck(t);
   let tempDir = null;
   try {
@@ -76,7 +77,7 @@ test('tools QA2: SIGTERM stops check, kills its suite and removes the temp workt
   }
 });
 
-test('tools QA3: closing stdout (EPIPE) stops check and removes the temp worktree (D3-12)', async t => {
+test('tools QA3: closing stdout (EPIPE) stops check and removes the temp worktree (D3-12)', { skip: posixOnly('POSIX pipes and process groups') }, async t => {
   const { child, dirs, out } = nestedCheck(t);
   child.stdout.on('error', () => {});
   child.stderr.on('error', () => {});
@@ -146,7 +147,7 @@ test('R-DEVX-28: worktree lookup ignores a foreign registration removed mid-scan
       for (const name of names) {
         try {
           const gd = readFileSync(join(admin, name, 'gitdir'), 'utf8').trim();
-          if (dirname(gd) !== own) rmSync(join(admin, name), { recursive: true, force: true });
+          if (dirname(gd) !== own) rmSync(join(admin, name), { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
         } catch { /* already gone */ }
       }
       return names;
@@ -165,7 +166,7 @@ test('R-DEVX-28: worktree lookup ignores a foreign registration removed mid-scan
     writeFileSync(join(leftover, 'x'), 'x');
     removeOwnWorktrees(leftover, repo, { list: () => { throw new Error('git worktree list failed'); } });
     assert.equal(existsSync(leftover), false, 'cleanup removed its temp dir after a listing failure');
-  } finally { rmSync(base, { recursive: true, force: true }); }
+  } finally { rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
 test('R-DEVX-28: QA2 worktree polling tolerates a failing git worktree list (concurrent worktree removal)', { timeout: 120000 }, () => {
@@ -205,7 +206,7 @@ exec "$REAL_GIT" "$@"
     assert.equal(r.status, 0, `QA2 passes when git worktree list fails:\n${r.stdout}${r.stderr}`);
     assert.match(r.stdout, /^# pass 1$/m, 'the QA2 test ran and passed');
     assert.deepEqual(readdirSync(childTmp).filter(n => n.startsWith('jump-signal-')), [], 'QA2 removed its private TMPDIR');
-  } finally { rmSync(base, { recursive: true, force: true }); }
+  } finally { rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
 // R-ART-26: a check killed while `git worktree add` is initializing leaves a locked admin entry
@@ -245,7 +246,7 @@ test('R-ART-26: cleanup removes a locked initializing worktree entry, and git wo
     assert.equal(existsSync(admin), false, 'the locked entry is gone');
     const list = git('worktree', 'list');
     assert.equal(list.status, 0, `git worktree list works again: ${list.stderr}`);
-  } finally { rmSync(base, { recursive: true, force: true }); }
+  } finally { rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
 test('R-ART-26: a check killed during git worktree add leaves the repository usable, and repairs an earlier leftover', { timeout: 180000 }, async () => {
@@ -296,7 +297,7 @@ exec "$REAL_GIT" "$@"
     assert.equal(list.status, 0, `git worktree list works after the check: ${list.stderr}`);
     assert.equal(existsSync(stale), false, 'no leftover entry');
     assert.deepEqual(readdirSync(tmp).filter(n => n.startsWith('jump-check-')), [], 'no temp checkout is left');
-  } finally { rmSync(base, { recursive: true, force: true }); }
+  } finally { rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
 // A tiny committed repo whose check run can go all the way green: the real check.mjs on
@@ -374,7 +375,7 @@ exec "$REAL_GIT" "$@"`;
     assert.match(out(), /ok\s+test suite/, 'the suite step ran in the copied worktree');
     assert.ok(existsSync(marker), 'the real add ran after the slow phase');
     assert.deepEqual(readdirSync(tmp).filter(n => n.startsWith('jump-check-')), [], 'no temp checkout is left');
-  } finally { rmSync(base, { recursive: true, force: true }); }
+  } finally { rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
 // V8-FLAKE-1: a checkout that stops making progress is wedged, not slow: after the stall
@@ -405,7 +406,7 @@ exec "$REAL_GIT" "$@"`;
     const launches = readFileSync(marker, 'utf8').trim().split('\n').length;
     assert.equal(launches, 2, 'the stalled add was retried exactly once');
     assert.deepEqual(readdirSync(tmp).filter(n => n.startsWith('jump-check-')), [], 'no temp checkout is left');
-  } finally { rmSync(base, { recursive: true, force: true }); }
+  } finally { rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
 test('R-DEVX-33: worktree lookup compares Windows paths the Windows way (slashes and case)', () => {

@@ -9,6 +9,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { needsOnWindows, posixOnly } from '../support/platform.mjs';
 import { freePort, gameSandbox, startServe } from '../support/serve-kit.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -19,7 +20,7 @@ const noStack = s => assert.doesNotMatch(s, /\n\s+at\s+\S+.*:\d+:\d+/, `no stack
 
 // D3-1: a tool invoked through a symlink (or a path needing URL encoding) must
 // run its main block, not import silently and exit 0.
-test('tools QA3: tools run when invoked via a symlink or an encoded path (D3-1)', () => {
+test('tools QA3: tools run when invoked via a symlink or an encoded path (D3-1)', { skip: posixOnly('symlinks') }, () => {
   const dir = mkdtempSync(join(tmpdir(), 'jump-main-'));
   try {
     const spaced = join(dir, 'space dir #1');
@@ -50,7 +51,7 @@ test('tools QA3: tools run when invoked via a symlink or an encoded path (D3-1)'
     assert.notEqual(spoiler.status, 0, 'spoiler-map via symlink attempts its main block');
     assert.match(out(spoiler), /playwright-core not found/, `spoiler-map attempted chromium:\n${out(spoiler).slice(0, 400)}`);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });
 
@@ -178,8 +179,8 @@ test('tools QA3: JUMP_WORK reload refuses version != 1 and analytics rotation ne
     for (const marker of ['AAA111', 'BBB222', 'CCC333']) assert.match(all, new RegExp(marker), `${marker} preserved after rotation`);
   } finally {
     srv.kill();
-    rmSync(work, { recursive: true, force: true });
-    rmSync(sandboxDir, { recursive: true, force: true });
+    rmSync(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    rmSync(sandboxDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });
 
@@ -196,11 +197,11 @@ test('tools QA3: the map author refuses custom data with version != 1 (D3-3 sibl
     assert.match(s, /version/, `message names the version:\n${s}`);
     noStack(s);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });
 
-test('tools QA3: pre-push runs the pushed commit\'s checker, and refuses loudly when it has none (D3-10)', () => {
+test('tools QA3: pre-push runs the pushed commit\'s checker, and refuses loudly when it has none (D3-10)', { skip: needsOnWindows('sh') }, () => {
   const dir = mkdtempSync(join(tmpdir(), 'jump-qa3-hook-'));
   const repo = join(dir, 'repo');
   mkdirSync(join(repo, 'tools'), { recursive: true });
@@ -249,7 +250,7 @@ test('tools QA3: pre-push runs the pushed commit\'s checker, and refuses loudly 
     assert.equal(r.status, 1, 'main target blocked');
     assert.match(`${r.stdout}${r.stderr}`, /not allowed/, 'main refusal is named');
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });
 
