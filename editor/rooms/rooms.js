@@ -1419,7 +1419,7 @@ function renderBrushCard() {
   const box = $('#brushCard');
   if (!box || !cur) return;
   const e = brushEntry(), key = brushBoss || brushBlock ? '' : advertisedBrushKey(brush, { ownFoes: Object.keys(data.foes) });
-  const how = brushBoss ? 'Click where it should fight, in a room of your own: one boss per room. Right-click removes it.'
+  const how = brushBoss ? 'Click where it should fight, in a room of your own: one boss per room. To take it out, set Boss to none in the Room tab.'
     : `Click or drag on the room to paint. Right-click erases.${key ? ` Key ${key} picks it.` : ''}`;
   box.replaceChildren(h('div', { class: 'card-now hint' }, 'Painting with'),
     renderInspector(e, { picture: cardPicture, skip: ['place'],
