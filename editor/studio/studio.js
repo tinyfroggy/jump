@@ -246,10 +246,10 @@ $('#finder').addEventListener('click', e => { if (e.target === $('#finder')) $('
 // --- keys and play ----------------------------------------------------------------------------------
 const KEYS = [
   ['Ctrl+K', 'Find anything: a room, a drawing, an enemy, an action'],
-  ['Alt+1 … Alt+7', 'Home, Library, World, Art, Characters, Writing, Play data'],
+  [`Alt+1 … Alt+${WORKSPACES.length}`, WORKSPACES.map(w => w.label).join(', ')],
   ['Ctrl+S', 'Save now (the editors also save by themselves a few seconds after a change)'],
   ['P', 'Play this room here in the Room editor (over the canvas); Shift+P plays it in a new tab'],
-  ['Play button', 'Choose where to play (beside the editors or a new tab), which room, and start with Everything or Sword only'],
+  ['Ctrl+K › Play the game', 'Choose where to play (beside the editors or a new tab), which room, and start with Everything or Sword only'],
   ['Ctrl+Z / Ctrl+Y', 'Undo / redo, in the Room and Art editors'],
   ['?', 'This list'],
 ];
@@ -272,7 +272,7 @@ async function dockRooms() {
   const mine = Object.entries(data.rooms || {}).filter(([id]) => !(id in shipped)).map(([id, r]) => [id, (r && r.name) || 'yours']);
   return [...Object.entries(shipped), ...mine];
 }
-// One Play concept (BEG-16): the Play button opens a small popover — Where (beside the
+// One Play concept (BEG-16): Ctrl+K › Play the game opens (the topbar button is gone: the Room editor has its own Play) a small popover — Where (beside the
 // editors / in a new tab) · Which room · Start with (Everything / Sword only) — instead of
 // three different Play buttons meaning three different things. The Room editor's P key still
 // plays the room being painted over its canvas; the popover says so.
@@ -316,7 +316,7 @@ async function playFromDialog() {
 addEventListener('keydown', e => {
   const k = String(e.key || '').toLowerCase();
   if ((e.ctrlKey || e.metaKey) && !e.altKey && k === 'k') { e.preventDefault(); openFinder(); return; }
-  if (e.altKey && !e.ctrlKey && !e.metaKey && /^[1-7]$/.test(e.key)) { e.preventDefault(); goWorkspace(+e.key); return; }
+  if (e.altKey && !e.ctrlKey && !e.metaKey && /^[1-9]$/.test(e.key) && +e.key <= WORKSPACES.length) { e.preventDefault(); goWorkspace(+e.key); return; }
   if (e.key === '?' && !e.target.closest('input, textarea, dialog')) { e.preventDefault(); openKeys(); }
 });
 addEventListener('beforeunload', e => { if ([...frames.values()].some(f => f.dirty)) { e.preventDefault(); e.returnValue = ''; } });
@@ -336,7 +336,6 @@ async function boot() {
   $('#findBox').onclick = () => openFinder();
   $('#railFind').onclick = () => openFinder();
   $('#railKeys').onclick = openKeys;
-  $('#playBtn').onclick = play;
   const { view, inner } = parseStudioHash(location.hash);
   showView(view, inner, { push: false });
   serverOn = await serverUp();

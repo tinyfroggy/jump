@@ -141,6 +141,7 @@ test('Room editor: the Make a level guide closes, comes back, and is remembered'
   await page.reload({ waitUntil: 'load' });
   await page.waitForFunction(() => /A9 ·/.test(document.querySelector('#mapSel')?.textContent || ''));
   await page.waitForTimeout(300);
+  await page.locator('#rtabs [data-tab="checks"]').click(); // the guide lives in the Checks tab
   assert.equal(await page.locator('#levelGuideBox').isVisible(), false, 'still closed after a reload');
   await page.locator('#levelGuideShow').click();
   await page.waitForTimeout(150);

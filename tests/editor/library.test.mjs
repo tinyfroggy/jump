@@ -229,8 +229,9 @@ test('library: your things are in it, and redrawn game art says so', () => {
   assert.deepEqual(roomsWithParam({ A9: { params: { g: ['rpg'] } }, B1: { params: {} } }, 'g', 'rpg'), ['A9']);
 });
 
-test('studio: the Library has its place, Search and Home point to it', () => {
-  assert.equal(WORKSPACES[1].id, 'library');
+test('studio: the Library is part of World, Search and Home point to it', () => {
+  assert.ok(WORKSPACES.find(w => w.id === 'world').views.some(v => v.id === 'library'), 'the Library is a World view, next to Rooms');
+  assert.ok(!WORKSPACES.some(w => w.id === 'library'), 'no separate Library workspace in the rail');
   assert.ok(ACTIONS.some(a => a.view === 'library'));
   assert.ok(ACTIONS.some(a => a.id === 'make-level' && a.view === 'rooms' && a.click === '#new'));
 });
