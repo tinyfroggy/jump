@@ -22,7 +22,7 @@ test('view ids are unique, and every workspace has at least one view', () => {
   const ids = VIEWS.map(v => v.id);
   assert.equal(new Set(ids).size, ids.length);
   for (const w of WORKSPACES) assert.ok(w.views.length, w.id);
-  assert.equal(WORKSPACES.length, 7, 'Alt+1 … Alt+7 reach every workspace');
+  assert.ok(WORKSPACES.length <= 9, 'Alt+1 … Alt+9 reach every workspace');
 });
 
 test('one page is never loaded twice: the Hero view is a place inside the Art editor', () => {

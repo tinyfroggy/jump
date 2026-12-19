@@ -13,11 +13,12 @@
 export const WORKSPACES = [
   { id: 'home', label: 'Home', icon: 'home', blurb: 'Start here: what to make, your recent work, sharing.',
     views: [{ id: 'home', label: 'Home', page: 'home' }] },
-  { id: 'library', label: 'Library', icon: 'grid', blurb: 'Everything in the game and everything you made: place it, copy it or redraw it.',
-    views: [{ id: 'library', label: 'Library', page: 'library', icon: 'grid' }] },
-  { id: 'world', label: 'World', icon: 'tiles', blurb: 'Rooms, doors, enemies and items, and whether the game can be finished.',
+  // The Library is part of World (the Room editor's left panel is the same library, for what a
+  // room takes): one place to find a thing and put it in a room.
+  { id: 'world', label: 'World', icon: 'tiles', blurb: 'Rooms, doors, enemies and items, everything you can reuse from the game, and whether the game can be finished.',
     views: [
       { id: 'rooms', label: 'Rooms', page: 'rooms', icon: 'tiles' },
+      { id: 'library', label: 'Library', page: 'library', icon: 'grid' },
       { id: 'progress', label: 'Can it be finished?', page: 'progress', icon: 'target' },
     ] },
   { id: 'art', label: 'Art', icon: 'image', blurb: 'Pixel art: characters, enemies, blocks, backgrounds and their animations.',

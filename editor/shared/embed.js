@@ -88,7 +88,7 @@ if (studio) {
   addEventListener('keydown', e => {
     const k = String(e.key || '').toLowerCase();
     if ((e.ctrlKey || e.metaKey) && !e.altKey && k === 'k') { e.preventDefault(); e.stopPropagation(); post({ type: 'studio:find' }); return; }
-    if (e.altKey && !e.ctrlKey && !e.metaKey && /^[1-7]$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); post({ type: 'studio:workspace', n: +e.key }); }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && /^[1-9]$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); post({ type: 'studio:workspace', n: +e.key }); }
     // V2-coverage-3: ? opens the Studio keys list from inside a frame too (the Studio's own
     // handler only ever saw it when its chrome had focus). Never while typing a ? into a field.
     const typing = e.target && e.target.closest && e.target.closest('input, textarea, select, [contenteditable]');

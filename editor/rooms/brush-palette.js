@@ -105,3 +105,34 @@ export function bossOfBrush(ch, ids) {
   const k = typeof ch === 'string' && ch.startsWith(BOSS_BRUSH) ? ch.slice(BOSS_BRUSH.length) : null;
   return k && ids.includes(k) ? k : null;
 }
+
+// The kind chips over the brush panel (the Library's kinds, for what a room takes). `groups` are
+// the brush group ids each chip shows; 'all' shows every group, 'pieces' the saved pieces.
+export const BRUSH_CATS = [
+  { id: 'all', label: 'All', groups: null },
+  { id: 'terrain', label: 'Terrain', groups: ['terrain'] },
+  { id: 'hazard', label: 'Hazards', groups: ['hazard'] },
+  { id: 'foe', label: 'Enemies', groups: ['foe'] },
+  { id: 'mini', label: 'Mini bosses', groups: ['mini'] },
+  { id: 'boss', label: 'Bosses', groups: ['boss'] },
+  { id: 'item', label: 'Items', groups: ['item'] },
+  { id: 'special', label: 'Game pieces', groups: ['special'] },
+  { id: 'yours', label: 'Yours', groups: ['blocks', 'custom'] },
+  { id: 'pieces', label: 'Pieces', groups: [] },
+];
+export const BRUSH_CAT_KEY = 'jump-editor:brush-cat';
+export const brushCatOk = id => BRUSH_CATS.some(c => c.id === id);
+// The groups a chip shows (all of them for 'all').
+export function groupsInCat(groups, cat) {
+  const c = BRUSH_CATS.find(x => x.id === cat);
+  return !c || !c.groups ? groups : groups.filter(g => c.groups.includes(g.id));
+}
+// The chip a brush group belongs to ('all' for none).
+export const catOfGroup = grp => (BRUSH_CATS.find(c => c.groups && c.groups.includes(grp)) || { id: 'all' }).id;
+// How many brushes each chip holds: { all, terrain, … } (pieces are counted by the caller).
+export function countByCat(groups) {
+  const n = { all: 0 };
+  for (const c of BRUSH_CATS) if (c.groups) n[c.id] = groupsInCat(groups, c.id).reduce((s, g) => s + g.items.length, 0);
+  n.all = groups.reduce((s, g) => s + g.items.length, 0);
+  return n;
+}

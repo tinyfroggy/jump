@@ -55,7 +55,6 @@ body.studio { display: grid; grid-template-columns: 76px 1fr; grid-template-rows
 .savepill.off .dot { background: var(--red); }
 @keyframes pulse { 50% { opacity: .35; } }
 .savepill .txt { overflow: hidden; text-overflow: ellipsis; }
-.playbtn { height: 34px; padding: 0 16px; border-radius: 10px; }
 
 .frames { position: relative; min-height: 0; background: var(--bg); }
 .frames iframe.page { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: none; background: var(--bg); }
