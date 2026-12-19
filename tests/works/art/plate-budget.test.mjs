@@ -71,7 +71,7 @@ test('R6-2: canvasBytes counts canvases in Maps/Sets and beside a .canvas, once 
   shared.self = shared;
   assert.equal(canvasBytes(shared), 40000, 'a shared canvas is counted once and cycles terminate');
 
-  // Plane-helper shape (districts/common.js): counted once through .canvas; its frame/context
+  // Plane-helper shape (canvas plus frame `f` and context `g`): counted once through .canvas; its frame/context
   // refs point at the whole world and must never be walked into.
   const plane = { canvas: big, g: { canvas: big }, f: { level: { canvas: small } }, w: 100, h: 100 };
   assert.equal(canvasBytes(plane), 40000, 'plane helper counts its canvas once, without walking f/g into the world');
