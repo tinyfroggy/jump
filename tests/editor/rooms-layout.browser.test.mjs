@@ -41,7 +41,7 @@ async function start(t) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome-stable', args: ['--no-sandbox'] });
   t.after(() => browser.close());
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 860 } });
-  await ctx.addInitScript(() => { localStorage.setItem('jump-editor-autosave', 'off'); });
+  await ctx.addInitScript(() => { localStorage.setItem('jump-editor-autosave', 'off'); localStorage.setItem('jump-editor:tour', 'done'); }); // the first-visit tour would take the first Esc
   const page = await ctx.newPage();
   page.setDefaultTimeout(HTTP_TIMEOUT_MS);
   page.setDefaultNavigationTimeout(HTTP_TIMEOUT_MS);
@@ -116,4 +116,51 @@ test('World › Rooms: one Play, the Library under World, real look, kind chips,
   assert.equal(await page.locator('#map').isVisible(), false);
   await page.locator('#mapToggle').click();
   assert.ok(await page.locator('#map').isVisible());
+});
+
+test('World › Rooms: the search box does anything — "new map" makes a map, a room id opens it, a switch flips, in either mode', { skip }, async t => {
+  const { page, base } = await start(t);
+  await go(page, `${base}/editor/rooms/?solo#room=A9`);
+  await page.waitForFunction(() => /A9 ·/.test(document.querySelector('#mapSel')?.textContent || ''), null, { timeout: HTTP_TIMEOUT_MS });
+  const search = page.locator('#brushSearch');
+
+  // "new map": the top thing to do, and Enter opens the New map dialog.
+  await search.fill('new map');
+  assert.equal(await page.locator('#found .found-row').first().getAttribute('data-id'), 'new-map');
+  assert.equal(await page.locator('#found .found-row.enter').getAttribute('data-id'), 'new-map', 'Enter is marked on New map');
+  await search.press('Enter');
+  await page.locator('dialog[open] h3', { hasText: 'New map' }).waitFor();
+  assert.equal(await search.inputValue(), '', 'doing it clears the search');
+  await page.locator('dialog[open] button', { hasText: 'Cancel' }).click();
+  await page.waitForFunction(() => !document.querySelector('dialog[open]'), null, { timeout: HTTP_TIMEOUT_MS });
+
+  // A room id opens that room; Enter over a brush name paints with the brush.
+  await search.fill('c4');
+  await search.press('Enter');
+  await page.waitForFunction(() => /C4 ·/.test(document.querySelector('#mapSel')?.textContent || ''), null, { timeout: HTTP_TIMEOUT_MS });
+  await search.fill('rock');
+  assert.ok(await page.locator('#brushes [data-ch="#"].enter').isVisible(), 'Rock is the best match, marked for Enter');
+  assert.equal(await page.locator('#found').isVisible(), true, 'the things to do still show above');
+
+  // Art mode: Ctrl+F reaches the search, and a switch flips from it.
+  await page.locator('#mArt').click();
+  await search.fill('');
+  await page.locator('#view').click({ position: { x: 5, y: 5 } }).catch(() => {});
+  await page.keyboard.press('Control+f');
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'brushSearch', 'Ctrl+F focuses the search');
+  const grid = await page.locator('#grid').isChecked();
+  await page.keyboard.type('grid');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator('#grid').isChecked(), !grid, 'the grid switched');
+
+  // The arrows walk the list; Esc clears it.
+  await search.fill('door');
+  await search.press('ArrowDown');
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.id), 'tab-doors');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator('#rtabs [data-tab="doors"]').getAttribute('aria-selected'), 'true', 'Doors opened');
+  await search.fill('zzzz-nothing');
+  await search.press('Escape');
+  assert.equal(await search.inputValue(), '');
+  assert.equal(await page.locator('#found').isVisible(), false);
 });

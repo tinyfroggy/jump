@@ -55,8 +55,9 @@
   </header>
   <main class="rooms-main">
     <aside class="left">
+      <div class="brush-search"><input id="brushSearch" type="search" placeholder="Search or do anything: new map, save, a room, a boss…" aria-label="Search or do anything" title="Find anything: what to do (new map, new room, save, play, share…), a room or map to open, a brush to paint with, a drawing or enemy. Enter does the top result, the arrows walk the list, Esc clears (Ctrl+F)"></div>
+      <div id="found" role="listbox" aria-label="Things to do or open" hidden></div>
       <div id="tileSide" data-mode="tiles">
-        <div class="brush-search"><input id="brushSearch" type="search" placeholder="Search everything you can place…" aria-label="Search brushes" title="Filter the brushes below by name (Esc clears)"></div>
         <div class="brush-cats" id="brushCats" role="tablist" aria-label="Kinds of brushes"></div>
         <div id="brushes"></div>
         <div id="piecesBox"><h2 data-icon="copy">Pieces</h2><div id="pieces"></div></div>
