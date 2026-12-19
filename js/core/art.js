@@ -1,4 +1,4 @@
-import { loopFrame, clampIndex } from './frames.js';
+import { loopFrame, clampIndex, loopTimedFrame } from './frames.js';
 import { ART_DEFAULTS } from './sprite-defaults.js';
 
 export const ART = {};
@@ -68,7 +68,9 @@ function placeholder(key, w, h, color) {
 }
 
 // M4.1: the hero set overrides the M4 player sprites; ?hero=m4 shows the M4 hero (comparison only).
-function heroSource(source) {
+// Exported so the editors load the same hero the game plays (ART-5): editor/shared/common.js
+// loadGameSprites merges SPRITES_HERO through here, dash pose included.
+export function heroSource(source) {
   if (typeof window === 'undefined') return source;
   if (window.SPRITES_HERO_TITLE) source = { ...source, ...window.SPRITES_HERO_TITLE }; // title-screen portrait (M4.1)
   if (!window.SPRITES_HERO) return source;
@@ -95,6 +97,14 @@ export function bakeArt(source = window.SPRITES || {}) {
       missing.push(key);
       frames = Array.from({ length: count }, () => placeholder(key, w, h, color));
     }
+    // A sprite that names its own speed or frame times (an editor drawing; shipped sprites
+    // name neither) carries them beside its frames, so frameOf honours the drawing's timing
+    // instead of the caller's hardcoded fps (ART-3). The timing rides on the frames array
+    // itself, so the Works look's ART swap (js/works/view/look.js) carries and restores it
+    // with the frames it swaps.
+    if (def && frames.length && (def.fps != null || Array.isArray(def.durations))) {
+      frames.timing = { fps: def.fps, durations: Array.isArray(def.durations) ? def.durations.slice() : undefined };
+    }
     ART[key] = frames;
   }
   if (missing.length) console.info('Using placeholders for:', missing.join(', '));
@@ -109,6 +119,26 @@ export function bakeArt(source = window.SPRITES || {}) {
 export function frameOf(key, t, fps) {
   const frames = ART[key];
   if (!frames?.length) return undefined;
+  // The sprite's own timing, when it carries one (ART-3): its fps, or its per-frame times,
+  // win over the caller's hardcoded speed. Shipped sprites carry neither and are unchanged.
+  const timing = frames.timing;
+  if (timing) {
+    // Only a timing the artist actually named wins (V1-ARTANIM-2): a valid fps replaces the
+    // caller's; without one, the caller's own speed (the hero run's speed-derived pace, the
+    // idle's tuned 2.5) still paces frames that have no frame time of their own.
+    const f = Number(timing.fps);
+    const ownFps = Number.isFinite(f) && f > 0 ? Math.max(1, Math.min(30, f)) : null;
+    if (Array.isArray(timing.durations) && timing.durations.some(d => Number.isFinite(d) && d > 0)) {
+      const fallbackFps = ownFps || (Number.isFinite(Number(fps)) && Number(fps) > 0 ? Number(fps) : 6);
+      const times = frames.map((_, i) => {
+        const d = timing.durations[i];
+        return Number.isFinite(d) && d > 0 ? Math.max(20, Math.min(5000, d)) / 1000 : 1 / fallbackFps;
+      });
+      return frames[loopTimedFrame(times, t, frames.length)];
+    }
+    if (ownFps) return frames[loopFrame(t, ownFps, frames.length)];
+    // Timing object with neither a valid fps nor a valid duration: the caller's speed rules.
+  }
   return frames[loopFrame(t, fps, frames.length)];
 }
 

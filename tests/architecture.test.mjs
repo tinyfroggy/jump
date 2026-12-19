@@ -57,9 +57,10 @@ test('every sprite script in js/sprites/ is loaded by index.html', () => {
   assert.deepEqual(notLoaded, [], 'add a <script> tag for it in index.html, in dependency order');
 });
 
-// tests/support/harness.mjs is the Node simulation's copy of the classic sprite script list.
-// index.html scripts it does not load must be named here with a reason, so adding a sprite script
-// to one list (or removing one) fails until the other list is updated on purpose.
+// tools/works/headless.mjs (re-exported by tests/support/harness.mjs) is the Node
+// simulation's copy of the classic sprite script list. index.html scripts it does
+// not load must be named here with a reason, so adding a sprite script to one list
+// (or removing one) fails until the other list is updated on purpose.
 const HARNESS_SKIPPED_SPRITES = new Map([
   ['env-terrain.js', 'environment room art: the Node simulation does not draw rooms or environments'],
   ['env-layers.js', 'environment room art: the Node simulation does not draw rooms or environments'],
@@ -71,21 +72,21 @@ const HARNESS_SKIPPED_SPRITES = new Map([
 test('harness sprite list matches index.html beyond the documented allow-list', () => {
   const html = read('index.html');
   const indexScripts = [...html.matchAll(/<script[^>]*\bsrc="js\/sprites\/([\w-]+\.js)"/g)].map(m => m[1]);
-  const harness = read('tests/support/harness.mjs');
+  const harness = read('tools/works/headless.mjs');
   const harnessScripts = [...harness.matchAll(/js\/sprites\/([\w-]+\.js)/g)].map(m => m[1]);
   const index = new Set(indexScripts), loaded = new Set(harnessScripts);
   const problems = [];
   for (const [file, reason] of HARNESS_SKIPPED_SPRITES) {
     if (!index.has(file)) problems.push(`allow-list names js/sprites/${file} (${reason}), but index.html does not load it`);
-    if (loaded.has(file)) problems.push(`tests/support/harness.mjs now loads js/sprites/${file}; remove it from HARNESS_SKIPPED_SPRITES`);
+    if (loaded.has(file)) problems.push(`tools/works/headless.mjs now loads js/sprites/${file}; remove it from HARNESS_SKIPPED_SPRITES`);
   }
   for (const file of indexScripts) {
     if (!loaded.has(file) && !HARNESS_SKIPPED_SPRITES.has(file)) {
-      problems.push(`index.html loads js/sprites/${file} but tests/support/harness.mjs does not: load it there (in order) or add it to HARNESS_SKIPPED_SPRITES with a reason`);
+      problems.push(`index.html loads js/sprites/${file} but tools/works/headless.mjs does not: load it there (in order) or add it to HARNESS_SKIPPED_SPRITES with a reason`);
     }
   }
   for (const file of harnessScripts) {
-    if (!index.has(file)) problems.push(`tests/support/harness.mjs loads js/sprites/${file}, but index.html does not: add the <script> tag to index.html in dependency order`);
+    if (!index.has(file)) problems.push(`tools/works/headless.mjs loads js/sprites/${file}, but index.html does not: add the <script> tag to index.html in dependency order`);
   }
   assert.deepEqual(problems, []);
 });
@@ -101,8 +102,24 @@ test('js/ holds only the folders listed in js/README.md', () => {
   assert.deepEqual(entries('js'), [...JS_TOP].sort(), 'a new top-level js/ folder needs a line in js/README.md and here');
 });
 
+// Generated sidecars the dev server writes beside js/works/custom-data.js at runtime
+// (tools/serve.mjs): never committed (both names are in .gitignore, asserted below), and
+// allowed to exist here so a folder where a browser has saved does not fail the suite.
+// Anything else new in js/works/ still fails.
+const WORKS_SIDECARS = new Map([
+  ['.custom-data-renames.json', 'the dev server rename history for stale editor saves (tools/serve.mjs)'],
+  ['.custom-data-deletions.json', 'deletions recorded while the outside work copy was unwritable (tools/serve.mjs)'],
+]);
+
 test('js/works/ holds only its folders and the files the editors and tools depend on', () => {
-  assert.deepEqual(entries('js/works'), [...WORKS_TOP].sort(),
+  const problems = [];
+  for (const name of WORKS_SIDECARS.keys()) {
+    if (WORKS_TOP.includes(name)) problems.push(`sidecar ${name} is listed as a committed Works file; it is generated at runtime and must stay gitignored`);
+    if (!read('.gitignore').split('\n').includes(`js/works/${name}`)) problems.push(`sidecar ${name} is missing from .gitignore; a browser save in this folder must never be committable`);
+  }
+  const actual = entries('js/works').filter(f => !WORKS_SIDECARS.has(f));
+  assert.deepEqual(problems, []);
+  assert.deepEqual(actual, [...WORKS_TOP].sort(),
     'put a new Works file in the folder for its job (bosses, foes, abilities, world, view, custom, playdata)');
 });
 

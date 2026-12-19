@@ -22,6 +22,7 @@ import { spriteCanvas, CUSTOM } from '../../js/works/custom/custom.js';
 import { rowsCanvas } from '../../editor/shared/common.js';
 import { buildIndex } from '../../editor/studio/search.js';
 import { startServe } from '../support/serve-kit.mjs';
+import { RECTS } from '../../js/works/world/layout.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const empty = () => ({ version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} });
@@ -167,9 +168,13 @@ test('E3-11: share validation refuses semantically broken rooms and doors', () =
   shareBad('door opts negative cell/off', d => { d.doors = [['A9', 'A3', { cell: -1, off: -5 }]]; });
   shareBad('door opts fractional', d => { d.doors = [['A9', 'A3', { size: 2.5 }]]; });
   // With the shipped rooms known, endpoints and overrides are checked against them.
-  const unknownDoor = { ...empty(), doors: [['A9', 'A7', {}]] };
+  // The fictional end is an id no copy holds (RECTS carries a copy's own rooms too, so a
+  // hard-coded A9 could be a real room here with real rects that share no wall with A7).
+  const freeId = ['A', 'B', 'C'].flatMap(L => Array.from({ length: 91 }, (_, i) => `${L}${i + 9}`)).find(id => !RECTS[id]);
+  assert.ok(freeId, 'a free room id exists for the fictional door end');
+  const unknownDoor = { ...empty(), doors: [[freeId, 'A7', {}]] };
   assert.ok(validateShareData(unknownDoor, { shippedRooms: ['A1', 'A2', 'A3'] }).length, 'door to a room that is neither shipped nor in the file refused');
-  assert.deepEqual(validateShareData(unknownDoor, { shippedRooms: ['A1', 'A2', 'A3', 'A7', 'A9'] }), [], 'door to a shipped room passes');
+  assert.deepEqual(validateShareData(unknownDoor, { shippedRooms: ['A1', 'A2', 'A3', 'A7', freeId] }), [], 'door to a shipped room passes');
   // With the local drawings known, references to drawings that exist nowhere are refused too.
   const dangling = { ...empty(), foes: { 1: { name: 'X', base: 'crawler', sprite: 'nope' } }, reskins: { wk_eye: 'nope' } };
   assert.ok(validateShareData(dangling, { knownSprites: ['mine'] }).length, 'foe/reskin drawing references checked when local drawings are known');
@@ -304,8 +309,8 @@ test('E3-2/E3-3/E3-4/E3-12: the author tool refuses bad sky, zero-width frames, 
 // --- dev server (E3-5, E3-6) ---------------------------------------------------
 
 // R-ART-10: a starved child tools/serve.mjs can take well over the old ~8 s to start under the
-// full suite. Keep finite, load-tolerant limits: 400 readiness polls and a 30 s request timeout.
-const HTTP_TIMEOUT_MS = 30000;
+// full suite. Keep finite, load-tolerant limits: 3000 readiness polls and a 180 s request timeout.
+const HTTP_TIMEOUT_MS = 180000;
 const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
   const q = httpRequest({ host: '127.0.0.1', port, path, method, headers }, r => {
     let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, body: t }));

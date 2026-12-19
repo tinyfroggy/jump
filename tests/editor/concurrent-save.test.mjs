@@ -3,7 +3,7 @@
 // queue; this runs a real server in a throwaway copy of js/ + tools/ and fires overlapping saves.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest, createServer as createHttpServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,14 +14,14 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const clone = o => JSON.parse(JSON.stringify(o));
 const parseData = text => JSON.parse(text.slice(text.indexOf('{', text.indexOf('export default')), text.lastIndexOf('}') + 1));
 
-// R-ART-10: finite, load-tolerant dev-server waits (30 s requests, 400 readiness polls).
+// R-ART-10: finite, load-tolerant dev-server waits (180 s requests, 3000 readiness polls).
 // R-ART-obs6 / R-DEVX-24: the server serializes saves in one queue, so a request can wait for
 // every save ahead of it. A fixed per-request wall-clock timer charged that queue wait to the
 // waiting request and timed out under host load even though the server was still answering the
 // earlier saves. The timeout now means "no response from the server for timeoutMs": any
 // completed response is progress for every waiting request. When the event loop itself was
 // starved, the verdict is deferred one poll turn so an already-arrived response wins.
-const HTTP_TIMEOUT_MS = 30000;
+const HTTP_TIMEOUT_MS = 180000;
 let lastActivity = Date.now();
 const noteActivity = () => { lastActivity = Date.now(); };
 const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
@@ -75,6 +75,21 @@ function serveSandbox() {
   cpSync(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true });
   mkdirSync(join(dir, 'editor/shared'), { recursive: true });
   cpSync(join(ROOT, 'editor/shared/save-merge.js'), join(dir, 'editor/shared/save-merge.js'));
+  // Start from the shipped drawing and enemy only: this copy may already hold
+  // editor-made foes in glyph slots 2-5, which are the slots the race below fills.
+  // The shipped pair is a fixture, not live content (V9-BEG-1 sweep): a beginner may have
+  // renamed/deleted the shipped drawing or enemy in their copy, so guarantee bell_flayed +
+  // foe 1 (drawing foe 1 with it) instead of assuming the live keys still exist.
+  const shipped = parseData(readFileSync(join(ROOT, 'js/works/custom-data.js'), 'utf8'));
+  const bellFlayed = shipped.sprites?.bell_flayed ? clone(shipped.sprites.bell_flayed) : { palette: { '.': null, a: '#445566' }, frames: [['aa']], fps: 6 };
+  const foe1 = shipped.foes?.['1'] ? { ...clone(shipped.foes['1']), sprite: 'bell_flayed' } : { name: 'The Bell-Flayed', base: 'bulwark', hp: 12, sprite: 'bell_flayed', air: false, size: 1 };
+  const base = {
+    version: 1, rooms: {}, overrides: {}, doors: [],
+    foes: { 1: foe1 },
+    sprites: { bell_flayed: bellFlayed },
+    scenery: {}, blocks: {}, reskins: {},
+  };
+  writeFileSync(join(dir, 'js/works/custom-data.js'), `export default ${JSON.stringify(base)};\n`);
   return dir;
 }
 

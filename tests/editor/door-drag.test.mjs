@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   MIN_SIZE, MAX_SIZE, DEFAULT_SIZE, TUNNEL_DEPTH,
-  normalizeDoor, checkDoor, alongToCell, doorWorldSpan, tunnelDepth,
+  normalizeDoor, checkDoor, alongToCell, doorWorldSpan, tunnelDepth, doorSpotText, doorRefusalText,
   doorFrameRect, doorHandleRect, doorXRect, doorLabelPos,
 } from '../../editor/rooms/door-drag.js';
 import { RECTS, CW, CH } from '../../js/works/world/layout.js';
@@ -117,6 +117,58 @@ test('door-drag: checkDoor refuses the edges, overlaps and uncarvable rock', () 
   assert.deepEqual(tunnelDepth(rock(3), 0), { depth: 3, edge: false });
 });
 
+test('door-drag: every refusal names the spot and the fix (V3-coverage-3)', () => {
+  const w = { orient: 'V', cells: [11, 12] }; // two screens along the wall
+  const air = () => '.';
+  const rock = depth => (step) => (step <= depth ? '#' : '.');
+  const spot = doorSpotText({ room: 'C4', side: 'R', to: 'A9', a: 12, b: 15 });
+  assert.equal(spot, 'the right edge of C4, rows 12–15 (door to A9)');
+  assert.equal(doorSpotText({ room: 'C4', side: 'T', a: 13, b: 13 }), 'the top edge of C4, column 13');
+  const say = (res, s = spot) => doorRefusalText(res, s);
+  // size: says how wide it is and what range is allowed
+  let r = checkDoor({ cell: 0, off: 5, size: 9 }, w, { inward: [air] });
+  assert.equal(r.code, 'size');
+  assert.match(say(r), /C4.*rows 12–15.*9 tiles.*2 to 8/);
+  // cell: says which screen was asked for and how many the wall has
+  r = checkDoor({ cell: 5, off: 5, size: 4 }, w, { inward: [air] });
+  assert.equal(r.code, 'cell');
+  assert.match(say(r), /Screen 6 has no shared wall for a door \(the rooms touch along 2 screens\)/, 'the cell refusal names the screen asked for and how many the wall has');
+  // off (too close to the near edge / past the far edge): names the edge, screen and move needed
+  r = checkDoor({ cell: 1, off: 0, size: 4 }, w, { inward: [air] });
+  assert.equal(r.code, 'off');
+  assert.match(say(r), /top edge of screen 2.*move it down/);
+  r = checkDoor({ cell: 0, off: CH - 4, size: 4 }, w, { inward: [air] });
+  assert.equal(r.code, 'off');
+  assert.match(say(r), /bottom edge of screen 1.*move it up/);
+  // overlap: says another door is there and how to free the spot
+  r = checkDoor({ cell: 0, off: 5, size: 4 }, w, { others: [{ cell: 0, off: 8, size: 4 }], inward: [air] });
+  assert.equal(r.code, 'overlap');
+  assert.match(say(r), /Another door is already there, overlapping this spot — drag that door aside/, 'the overlap refusal names the spot and the fix');
+  // edge: no room behind the opening, and the remedy
+  r = checkDoor({ cell: 0, off: 5, size: 3 }, w, { inward: [() => undefined] });
+  assert.equal(r.code, 'edge');
+  assert.match(say(r), /no room behind.*pick a spot with room behind/);
+  // rock: says how thick, at what height, and the clear-or-pick-another remedy
+  r = checkDoor({ cell: 0, off: 5, size: 3 }, w, { inward: [rock(9)] });
+  assert.equal(r.code, 'rock');
+  assert.equal(r.depth, 9);
+  assert.match(say(r), /right edge of C4, rows 12–15.*Rock behind the wall is too thick.*9 tiles.*Clear.*rock.*or pick a thinner/);
+  // Thickness past the old 64-step cap is stated truly, not capped (V4-ROOMS-2).
+  for (const d of [65, 140]) {
+    const deep = checkDoor({ cell: 0, off: 5, size: 3 }, w, { inward: [rock(d)] });
+    assert.equal(deep.code, 'rock');
+    assert.equal(deep.depth, d, `depth ${d} counted in full`);
+    assert.match(deep.reason, new RegExp(`${d} tiles at this height`), `reason states ${d} tiles`);
+  }
+  // horizontal wall: rock wording says "at this column"
+  const wh = { orient: 'H', cells: [5] };
+  r = checkDoor({ cell: 0, off: 13, size: 4 }, wh, { inward: [rock(8)] });
+  assert.equal(r.code, 'rock');
+  assert.match(say(r, doorSpotText({ room: 'C4', side: 'B', to: 'A9', a: 13, b: 16 })), /bottom edge of C4, columns 13–16.*8 tiles at this column/);
+  // ok results have no refusal text
+  assert.equal(doorRefusalText({ ok: true }, spot), '');
+});
+
 test('door-drag: frame, handles, x and label sit where the pointer expects them', () => {
   const right = { side: 'R', wall: 29, a: 5, b: 8 };
   assert.deepEqual(doorFrameRect(right), { vert: true, x0: 28, y0: 5, x1: 30, y1: 9 }, 'frame is the wall tile plus one inside');
@@ -183,7 +235,9 @@ test('door-drag: doors the canvas accepts are carved by the build where it predi
       const span = doorWorldSpan(cand, w);
       assert.equal(entry.a, span.start - 11 * CH, 'top row matches the canvas prediction');
       assert.equal(entry.b, span.end - 11 * CH);
-      for (let k = entry.a; k <= entry.b; k++) assert.equal(MAPS.A9[k][entry.wall], '.', 'opening is open');
+      // The bottom row of a door that stands on the floor (rows 15-16) stays floor (V5-beginner-1);
+      // the door with a wall as thick at its bottom row as above is tunnelled whole.
+      for (let k = entry.a; k <= entry.b; k++) assert.equal(MAPS.A9[k][entry.wall], k >= CH - 2 ? '#' : '.', `opening row ${k}`);
     }
     for (let r2 = 1; r2 <= 3; r2++) assert.equal(MAPS.A9[r2][28], '.', 'the build tunnelled the rock behind the door');
   } finally { s.done(); }

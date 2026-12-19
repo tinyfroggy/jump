@@ -2,18 +2,65 @@
 // sprite format (js/sprites*.js), saved into js/works/custom-data.js. Any drawing can become a new
 // enemy or boss (a digit glyph 1-9 placed with the room editor), a block painted in rooms, a picture
 // on a room's art layers (placed with the room editor), or the new look of a game sprite or enemy.
-import { $, h, toast, download, downloadUrl, pickFile, loadData, serverUp, loadGameSprites, frameCanvas, rowsCanvas, BEHAVIOURS, EMPTY, KINDS, BLOCK_BASES, FOE_KINDS, keepInView, autoSaver, isPlayKey, openPlay, lastRoom } from '../shared/common.js';
-import { artSaver, saveArtEditor } from '../shared/save-paths.js';
+import { $, h, toast, download, downloadUrl, pickFile, loadData, serverUp, loadGameSprites, frameCanvas, rowsCanvas, BEHAVIOURS, EMPTY, KINDS, BLOCK_BASES, FOE_KINDS, keepInView, autoSaver, isPlayKey, openPlay, lastRoom, saveQueue, toastSaveText } from '../shared/common.js';
+import { artSaver, saveArtEditor, saveFoeEraseFromRooms, adoptSavedFoeSections } from '../shared/save-paths.js';
+import { createDraftStore } from '../shared/draft.js'; // reload draft (V2-coverage-1)
 import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { filterNames, filterGroups, KIND_EXAMPLES } from './art-search.js';
 import { rememberRecent } from '../shared/recent.js';
 import { openHistory } from '../shared/history.js';
 import * as L from './art-logic.js';
-import { parseShareFile, stripPersonal } from '../shared/share.js';
-import { ANIM_STATES, ANIM_LABEL, pickFrame, tagFrames, stateFrames, frameIn, frameTime, fpsOf, MIN_MS, MAX_MS } from '../../js/works/custom/art-anim.js';
+import { parseShareFile, stripPersonal, unfinishedNote } from '../shared/share.js';
+import { ANIM_STATES, ANIM_LABEL, ANIM_TAG_COLORS, frameIn, fpsOf, MIN_MS, MAX_MS, previewFrame, thumbFrameIndex, foeAnimWords } from '../../js/works/custom/art-anim.js';
+// Tag colours generated from the one ANIM_TAG_COLORS list (ART-13), not hand-listed in index.html.
+document.head.append(h('style', { id: 'animTagColors' }, Object.entries(ANIM_TAG_COLORS).map(([s, c]) => `.t-${s} { --tag: ${c}; }`).join('\n')));
+// Dialogs instead of the browser's native ask boxes (ART-11 complete): every question this
+// editor asks -- a name, or a yes/no with its reasons spelled out -- is one of these two, built
+// on the shared #dlg. Both resolve only once; closing the dialog by Esc counts as Cancel.
+function confirmDialog(title, text, okLabel = 'OK') {
+  return new Promise(done => {
+    const dlg = $('#dlg');
+    let settled = false;
+    const finish = v => { if (settled) return; settled = true; dlg.close(); done(v); };
+    dlg.replaceChildren(h('h3', {}, title),
+      h('p', { style: 'white-space:pre-line;max-width:480px' }, text),
+      h('div', { class: 'row', style: 'margin-top:10px' },
+        h('button', { class: 'primary', onclick: () => finish(true) }, okLabel),
+        h('button', { onclick: () => finish(false) }, 'Cancel')));
+    dlg.onclose = () => { dlg.onclose = null; if (!settled) { settled = true; done(false); } };
+    dlg.showModal();
+  });
+}
+function askTextDialog({ title, label, value = '', validate = null }) {
+  return new Promise(done => {
+    const dlg = $('#dlg');
+    let settled = false;
+    const finish = v => { if (settled) return; settled = true; dlg.close(); done(v); };
+    const input = h('input', { value, style: 'width:260px' });
+    const warn = h('div', { class: 'hint', style: 'color:var(--gold)' });
+    const tryOk = () => {
+      const why = validate ? validate(input.value) : '';
+      if (why) { warn.textContent = why; input.focus(); return; }
+      finish(input.value);
+    };
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); tryOk(); } });
+    dlg.replaceChildren(h('h3', {}, title),
+      h('div', { class: 'row' }, h('label', {}, label), input, infoTip('lower case letters, digits, _')),
+      warn,
+      h('div', { class: 'row', style: 'margin-top:10px' },
+        h('button', { class: 'primary', onclick: tryOk }, 'OK'),
+        h('button', { onclick: () => finish(null) }, 'Cancel')));
+    dlg.onclose = () => { dlg.onclose = null; if (!settled) { settled = true; done(null); } };
+    dlg.showModal();
+    input.focus(); input.select();
+  });
+}
 import { createHistory } from './art-history.js';
 import { MAPS } from '../../js/works/room-maps.js';
+import { markBooted } from '../shared/embed.js'; // Studio presses (#new) wait for boot (BEG-1)
+import { humanSpriteName } from '../shared/words.js'; // plain drawing names first (V2-coverage-7)
+import { FOE_GLYPH_POOL, foeTier, foeHpCap, foePlacement, deleteFoeWithErase, duplicateFoe, foeNameClash } from '../shared/foe-core.js';
 
 const CHARS = L.CHARS;
 const MAXPX = 512;
@@ -122,10 +169,32 @@ function newDialog() {
   dlg.showModal();
 }
 let auto = null, edits = 0;
+const queueSave = saveQueue(); // manual + auto saves never overlap (V7-persistence-4)
+// Reload draft (shared/draft.js, the Rooms rules): unsaved drawings (and the newest undo
+// steps per drawing) kept in this browser only while dirty, adopted only if the saved
+// sections are still exactly what the draft was taken against, cleared by any saved save.
+const DRAFT_SECTIONS = ['sprites', 'foes', 'blocks', 'reskins', 'scenery'];
+let draftStore = null; // owns the saved marker (draft.js): advanced only to what a save SENT (V3-PER-1)
+function draftPayload() {
+  const stacks = {};
+  for (const [k, st] of Object.entries(hist.stacks)) {
+    if (st && Array.isArray(st.undo) && Array.isArray(st.redo)) stacks[k] = { undo: st.undo.slice(-50), redo: st.redo.slice(-50) };
+  }
+  // The saved marker is the store's (V3-PER-1: advanced only to what a save SENT), and
+  // deleteTrash rides along (wave 5, V3-content-3/6): the delete step itself is in the
+  // stacks (its records carry __seq stamps, so adoption rebuilds the global order), and
+  // its block/redraw links must survive the same reload or the Ctrl+Z promise breaks.
+  // What was deleted or renamed here rides along too, or after a reload the save would not
+  // know it: a deleted or renamed drawing would come back from the newest saved data.
+  return { savedSnapshot: draftStore.savedSnapshot, sections: { sprites: data.sprites, foes: data.foes, blocks: data.blocks, reskins: data.reskins, scenery: data.scenery }, extra: { name, stacks, renamed, renamedBlocks, gone: [...gone], deleteTrash } };
+}
+function scheduleDraft() { if (draftStore) draftStore.schedule(draftPayload); }
+function flushDraft() { if (draftStore) draftStore.flush(draftPayload); } // creation is durable NOW (V2-beginner-5)
 function setDirty(v) {
   dirty = v; if (v) edits++;
   $('#state').innerHTML = v ? '<span style="color:var(--gold)">● unsaved changes</span>' : '<span style="color:var(--green)">saved</span>';
   if (v && auto) auto.poke();
+  if (v) scheduleDraft();
 }
 // Before an edit: remember how this drawing (and `others` it also changes) looks now. The undo
 // step is kept by changed() only if the edit really changed something (ART-3).
@@ -133,23 +202,41 @@ function snapshot(others = []) { hist.begin(name, others); }
 function render() { renderFrames(); renderPalette(); renderList(); renderAnim(); draw(); }
 // After an edit. Unsaved only when the drawing really changed; with nothing begun (an edit
 // that keeps no undo step) it counts as a change, as before.
+// What a delete removed beyond the drawing itself (its same-name block and redraw links), kept
+// until the next real edit so an immediate Ctrl+Z can put those links back with the drawing
+// (V2-coverage-5). The drawing itself comes back through its own undo step (below).
+let deleteTrash = null;
 function changed() {
   const begun = hist.pending, did = hist.commit();
+  if (did) deleteTrash = null; // a new edit ends the immediate-restore window for collateral links
   if (did || !begun) setDirty(true);
   render();
   return did || !begun;
 }
 function undoRedo(redo) {
-  if (!name) return;
-  dropSel(); // a lifted selection is put down first: it is part of the step to undo
-  // Own entries only: a drawing may be called "constructor".
-  if (!Object.hasOwn(hist.stacks, name)) return;
-  const back = hist.step(name, redo);
-  if (!back) return;
-  if (!hasSprite(name)) return select(Object.keys(data.sprites).sort()[0] || null);
-  frame = Math.min(frame, spr().frames.length - 1);
-  sel = null; frameSel = null;
-  setDirty(true); render(); renderSize();
+  if (name && sel) dropSel(); // a lifted selection is put down first: it is part of the step to undo
+  // The newest step across all drawings (art-history stepLatest): after a delete switches the
+  // open drawing, Ctrl+Z must undo the DELETE -- restoring that drawing -- not an older edit
+  // of whichever drawing is open now (V2-coverage-5).
+  const back = hist.stepLatest(redo);
+  if (!back) { toast(redo ? 'Nothing to redo.' : 'Nothing to undo.'); return; }
+  if (!redo && deleteTrash && back.includes(deleteTrash.name) && hasSprite(deleteTrash.name)) {
+    for (const [k, v] of Object.entries(deleteTrash.blocks)) if (!Object.hasOwn(data.blocks, k)) data.blocks[k] = v;
+    for (const [k, v] of Object.entries(deleteTrash.reskins)) if (!Object.hasOwn(data.reskins, k)) data.reskins[k] = v;
+    // Opening the restored drawing makes the recovery visible at once (it was deleted, which
+    // is why another drawing is open now).
+    select(deleteTrash.name);
+    setDirty(true);
+    return;
+  }
+  if (name && hasSprite(name)) {
+    frame = Math.min(frame, spr().frames.length - 1);
+    sel = null; frameSel = null;
+    setDirty(true); render(); renderSize();
+  } else {
+    select(back.find(n => hasSprite(n)) || Object.keys(data.sprites).sort()[0] || null);
+    setDirty(true);
+  }
   if (back.length > 1) toast(`${redo ? 'Redone' : 'Undone'} in ${back.length} drawings: ${back.join(', ')}.`, 3000);
 }
 
@@ -421,7 +508,7 @@ function shift(dx, dy) {
   changed();
 }
 // An outline in the ink colour (#171931, added to the palette if missing) round the drawing.
-function addOutline(round) {
+async function addOutline(round) {
   if (!name) return;
   dropSel();
   const pal = spr().palette;
@@ -432,7 +519,7 @@ function addOutline(round) {
   // (every frame, so they stay one size) in the same undo step (ART-18).
   const touch = L.edgesTouched(targetFrames().map(i => spr().frames[i]));
   const sides = Object.keys(touch).filter(k => touch[k]);
-  const grow = sides.length > 0 && confirm(`The drawing touches the ${sides.join(', ')} edge${sides.length > 1 ? 's' : ''}, where there is no room for an outline.\n\nOK: make the canvas 1 pixel bigger on ${sides.length > 1 ? 'those sides' : 'that side'} first, so the outline goes all round.\nCancel: outline without growing (no outline on ${sides.length > 1 ? 'those edges' : 'that edge'}).`);
+  const grow = sides.length > 0 && await confirmDialog('Outline at the edge', `The drawing touches the ${sides.join(', ')} edge${sides.length > 1 ? 's' : ''}, where there is no room for an outline.\n\nYes: make the canvas 1 pixel bigger on ${sides.length > 1 ? 'those sides' : 'that side'} first, so the outline goes all round.\nNo: outline without growing (no outline on ${sides.length > 1 ? 'those edges' : 'that edge'}).`, 'Grow the canvas');
   snapshot();
   if (grow) spr().frames = spr().frames.map(f => L.padRows(f, touch));
   pal[ink] = pal[ink] || L.INK;
@@ -497,16 +584,17 @@ function renderList() {
   list.replaceChildren(...names.map(n => {
     const s = data.sprites[n], c = thumb(s, 48);
     const badges = uses(n).map(u => h('span', { class: 'badge' }, u));
-    return h('div', { class: 'item ae-drawing' + (n === name ? ' on' : ''), onclick: () => select(n), title: s.frames && s.frames[0] ? `${s.frames[0][0].length} x ${s.frames[0].length}` : 'This drawing has no pictures' },
+    return h('div', { class: 'item ae-drawing' + (n === name ? ' on' : ''), onclick: () => select(n), title: s.frames && s.frames[0] ? `${n} — ${s.frames[0][0].length} x ${s.frames[0].length}` : 'This drawing has no pictures' },
       h('span', { class: 'ae-drawing-thumb' }, c),
-      h('span', { class: 'ae-drawing-meta' }, h('span', { class: 'ae-drawing-name' }, n), badges.length ? h('span', { class: 'ae-drawing-badges' }, ...badges) : ''));
+      h('span', { class: 'ae-drawing-meta' }, h('span', { class: 'ae-drawing-name' }, humanSpriteName(n)), badges.length ? h('span', { class: 'ae-drawing-badges' }, ...badges) : ''));
   }));
 }
 // Whole pixels for small drawings, shrunk to fit for big ones.
 const thumbScale = (c, px) => { const m = Math.max(c.width, c.height); return m <= px ? Math.max(1, Math.floor(px / m)) : px / m; };
-// One frame of a sprite as a crisp thumbnail whose longest side is about px pixels.
+// One frame of a sprite as a crisp thumbnail whose longest side is about px pixels: the idle
+// run's first frame (or the first drawn frame), never a blank frame 1 (ART-14).
 function thumb(sprite, px = 48) {
-  const c = frameCanvas(sprite, 0), k = thumbScale(c, px);
+  const c = frameCanvas(sprite, thumbFrameIndex(sprite)), k = thumbScale(c, px);
   c.style.width = `${c.width * k}px`; c.style.height = `${c.height * k}px`;
   return c;
 }
@@ -521,11 +609,15 @@ function uses(n) {
   return out;
 }
 function renderPalette() {
-  if (!name) { $('#pal').replaceChildren(); return; }
+  if (!name) { $('#pal').replaceChildren(); const el0 = $('#colourNameSel'); if (el0) el0.textContent = '-'; return; }
   const pal = spr().palette;
-  const sw = Object.entries(pal).map(([ch, col]) => h('div', { class: `sw${col ? '' : ' clear'}${ch === colour ? ' on' : ''}`, style: col ? `background:${col}` : '', title: col ? `${ch} ${col}` : 'transparent', onclick: () => { setColour(ch); if (col) $('#col').value = col; } }, ch === '.' ? '' : ch));
+  const sw = Object.entries(pal).map(([ch, col]) => h('div', { class: `sw${col ? '' : ' clear'}${ch === colour ? ' on' : ''}`, style: col ? `background:${col}` : '', title: col ? `${L.colourName(col)} (${ch}: ${col})` : 'transparent (erase)', 'aria-label': col ? `${L.colourName(col)}, key ${ch}` : 'transparent', onclick: () => { setColour(ch); if (col) $('#col').value = col; } }, ch === '.' ? '' : ch));
   $('#pal').replaceChildren(...sw);
   if (pal[colour]) $('#col').value = pal[colour];
+  // The selected colour in words (V1-ARTANIM-6): names on hover alone left sighted beginners
+  // reading bare palette letters, so the current colour is named beside the colour box too.
+  const selEl = $('#colourNameSel');
+  if (selEl) selEl.textContent = pal[colour] ? `${L.colourName(pal[colour])} · ${colour}` : 'transparent · .';
 }
 function renderFrames() {
   if (!name) { $('#frames').replaceChildren(); return; }
@@ -555,18 +647,20 @@ function renderUse() {
   const sec = (icon, title, tip, ...kids) => out.push(h('div', { class: 'item use' }, h('b', { 'data-icon': icon }, title, tip ? infoTip(tip) : ''), ...kids));
   // Enemy or boss
   const mine = Object.entries(data.foes).filter(([, f]) => f.sprite === name);
-  const free = [...'123456789'].filter(gl => !data.foes[gl]);
-  sec('skull', 'Enemy or boss', 'Placed in rooms with its number (Room editor › Your enemies). It moves and attacks like one of the game\'s enemies; you pick its name, health and size. Tick Boss for a health bar and up to 999 health.',
-    ...mine.map(([gl, f]) => h('div', { class: 'row' }, h('span', {}, `${gl} · ${f.name}`), h('span', { class: 'hint' }, `${f.base}, ${f.hp} hp${f.size > 1 ? `, ${f.size}x big` : ''}${f.boss ? ', boss' : ''}`), h('span', { class: 'grow' }),
+  const free = [...FOE_GLYPH_POOL].filter(gl => !data.foes[gl]);
+  sec('skull', 'Enemy or boss', 'Placed in rooms with its paint key (Room editor › Your enemies). It moves and attacks like one of the game\'s enemies; you pick its name, health and size. Kind: Enemy (no bar), Mini-boss (bar), Boss (bar + fight plan).',
+    ...mine.map(([gl, f]) => h('div', { class: 'row' }, h('span', {}, `${gl} · ${f.name}`), h('span', { class: 'hint' }, `${f.base}, ${f.hp} hp${f.size > 1 ? `, ${f.size}x big` : ''}${foeTier(f) === 'boss' ? ', boss' : foeTier(f) === 'mini' ? ', mini-boss' : ''}`), h('span', { class: 'grow' }),
       h('button', { onclick: () => editFoe(gl) }, 'Edit'),
-      h('button', { class: 'danger', onclick: () => { if (confirm(`Remove enemy ${gl} (${f.name})? Rooms that still place it will fail the checks until you erase it there.`)) { delete data.foes[gl]; setDirty(true); renderUse(); renderList(); } } }, 'Remove'))),
-    mine.length ? '' : free.length ? h('button', { class: 'primary', onclick: () => editFoe(free[0], true) }, 'Make it an enemy or boss') : h('div', { class: 'hint' }, 'All nine enemy slots (1-9) are in use.'));
+      h('button', { onclick: () => { const r = duplicateFoe(data.foes, gl); if (!r) return toast('All enemy paint keys are in use.'); data.foes[r.glyph] = r.foe; setDirty(true); flushDraft(); renderUse(); renderList(); toast(`Copied with paint key ${r.glyph}.`); } }, 'Duplicate'),
+      h('button', { class: 'danger', onclick: () => removeFoe(gl, f) }, 'Remove'))),
+    mine.length ? '' : free.length ? h('button', { class: 'primary', onclick: () => editFoe(free[0], true) }, 'Make it an enemy or boss') : h('div', { class: 'hint' }, `All ${FOE_GLYPH_POOL.length} enemy paint keys are in use.`));
   // Block
   const blk = data.blocks[name];
   const baseSel = h('select', { onchange: e => { data.blocks[name].base = e.target.value; setDirty(true); } }, Object.entries(BLOCK_BASES).map(([b, label]) => h('option', { value: b, selected: blk && blk.base === b }, label)));
   sec('tiles', 'Block', 'A block is painted in rooms with the Room editor (Your blocks). It looks like your drawing and behaves like the tile you pick here.',
     blk ? h('div', { class: 'row' }, h('label', {}, 'Acts like'), baseSel) : h('button', { onclick: () => { data.blocks[name] = { art: name, base: '#' }; setDirty(true); renderUse(); renderList(); } }, 'Make it a block'),
-    blk ? h('div', { class: 'row' }, h('span', { class: 'grow' }), h('button', { class: 'danger', onclick: () => { if (blockUsed(name) && !confirm('Rooms use this block: they go back to plain tiles. Remove?')) return; delete data.blocks[name]; setDirty(true); renderUse(); renderList(); } }, 'Not a block')) : '',
+    blk ? h('div', { class: 'row' }, h('span', { class: 'grow' }), h('button', { class: 'danger', onclick: async () => { if (blockUsed(name) && !await confirmDialog('Not a block?', 'Rooms use this block: they go back to plain tiles. Remove?', 'Remove')) return; delete data.blocks[name]; setDirty(true); renderUse(); renderList(); } }, 'Not a block')) : '',
+    blk ? h('div', { class: 'hint' }, 'In the game this block animates with your frames and times: each tile starts at a different point of the loop, so a wall of blocks does not pulse in lockstep.') : '',
     W() !== 16 || H() !== 16 ? h('div', { class: 'hint', style: 'color:var(--gold)' }, 'A block is 16 x 16: this drawing will be squeezed to fit.') : '');
   // Redraw a game sprite or enemy
   const targets = Object.entries(data.reskins).filter(([, v]) => v === name);
@@ -583,21 +677,66 @@ function renderUse() {
   };
   sec('swap', 'Replace game art', 'Your drawing shows in the game in place of the original: the hero, a weapon, a shot, an enemy, anything. Redraw every player_ pose for a whole new hero.',
     ...targets.map(([k]) => h('div', { class: 'row' }, h('span', {}, `replaces ${FOE_KINDS[k] || k}`), h('span', { class: 'grow' }), h('button', { class: 'danger', title: 'Stop replacing it: the game shows the original again', onclick: () => { delete data.reskins[k]; setDirty(true); renderUse(); renderList(); } }, 'Undo'))),
-    h('div', { class: 'row' }, pick, h('button', { onclick: () => {
+    h('div', { class: 'row' }, pick, h('button', { onclick: async () => {
       const k = pick.value; if (!k) return toast('Pick what to replace first.');
-      if (data.reskins[k] && data.reskins[k] !== name && !confirm(`${k} is already replaced by "${data.reskins[k]}". Use "${name}" instead?`)) return;
+      if (data.reskins[k] && data.reskins[k] !== name && !await confirmDialog('Replace it?', `${k} is already replaced by "${data.reskins[k]}". Use "${name}" instead?`, 'Use mine')) return;
       data.reskins[k] = name; setDirty(true); renderUse(); renderList();
       toast(`Saved, the game shows "${name}" in place of ${k} (in the Works).`, 4000);
-    } }, 'Replace')), info);
-  sec('building', 'Room art', 'Buildings, moons, machines, signs, anything: place it on a room\'s sky, back or front layer with the Room editor › Art layers. No setting needed here.', h('a', { href: '../rooms/#mode=art', 'data-icon': 'layers' }, 'Room editor › Art layers'));
+    } }, 'Replace')), info,
+    h('div', { class: 'hint' }, `${L.timingNote(spr())} For an enemy redraw, the run is picked from what the foe is doing (idle, move, wind-up, attack, hurt, death…).`));
+  const artRooms = Object.entries(data.scenery || {}).filter(([, sc]) => (sc.items || []).some(it => it && it.art === name)).map(([id]) => id).sort();
+  sec('building', 'Room art', 'Buildings, moons, machines, signs, anything: place it on a room\'s sky, back or front layer with the Room editor › Art layers. No setting needed here.',
+    h('a', { href: '../rooms/#mode=art', 'data-icon': 'layers' }, 'Room editor › Art layers'),
+    h('div', { class: 'hint' }, artRooms.length ? `Used in your rooms: ${artRooms.join(', ')}.` : 'Not placed in any of your rooms yet.'));
   box.replaceChildren(...out);
 }
 const blockUsed = n => Object.values(data.scenery || {}).some(sc => Object.values(sc.tiles || {}).includes(n));
 let GAME_GROUPS = {};
 const sizeOf = k => { const s = GAME[k]; return s ? `${s.frames[0][0].length}x${s.frames[0].length}` : '?'; };
+// Removing a foe from here obeys the same guard as every foe editor (ENT-3): a placed glyph
+// must be erased from its rooms in the same step, never deleted alone.
+async function removeFoe(gl, f) {
+  const where = foePlacement(data, gl, MAPS);
+  if (!where.length) {
+    if (!await confirmDialog('Remove enemy?', `Remove enemy ${gl} (${f.name})?`, 'Remove')) return;
+    delete data.foes[gl]; setDirty(true); renderUse(); renderList(); return;
+  }
+  const dlg = $('#dlg');
+  dlg.replaceChildren(h('h3', {}, `Remove “${f.name || 'Enemy'}”?`),
+    h('p', {}, `Enemy ${gl} is placed in: ${where.join(', ')}. Removing it alone would break those rooms (every save would fail).`),
+    h('div', { class: 'row' },
+      h('button', { class: 'danger', onclick: async () => {
+        dlg.close();
+        // V1-entities-1: erased rooms ride in the SAME save as the deletion (artSaver owns no
+        // rooms section), over the newest saved data — both land or neither does.
+        const fresh = await loadData().catch(() => null);
+        deleteFoeWithErase(data, gl, MAPS);
+        const sentSnapshot = draftStore ? draftStore.beginSave(data) : null;
+        const sentFoes = JSON.parse(JSON.stringify(data.foes));
+        const mark = edits;
+        const res = fresh && saver ? await saveFoeEraseFromRooms(saver, fresh, gl, MAPS, sentFoes) : null;
+        const r = res && res.r;
+        if (r && r.ok) {
+          adoptSavedFoeSections(data, r, res.sent);
+          if (draftStore) draftStore.markSavedTo({ ...saver.base, scenery: data.scenery }, sentSnapshot);
+          if (edits === mark) { if (draftStore) draftStore.clear(); setDirty(false); }
+          else setDirty(true);
+          renderUse(); renderList();
+          const deletedText = edits === mark ? `Removed, and erased from ${where.join(', ')}. Saved.` : `Removed, and erased from ${where.join(', ')}. Saved — but changes made while saving are not in yet; they save next.`;
+          // V8-persistence-1: fresh server warnings (and any erased-placement conflict) ride in this toast.
+          toastSaveText(r, [deletedText, r.conflictText].filter(Boolean).join('\n'), r.conflictText ? 9000 : 7000);
+        }
+        else {
+          if (fresh) { data.foes = fresh.foes; data.rooms = fresh.rooms; data.overrides = fresh.overrides; }
+          renderUse(); renderList();
+          toast(`Erase-and-remove did not save (${(r && r.errors && r.errors[0]) || 'no server'}): nothing was changed.`, 6000);
+        }
+      } }, `Erase from ${where.join(', ')} and remove`),
+      h('button', { onclick: () => dlg.close() }, 'Keep it')));
+  dlg.showModal();
+}
 function editFoe(gl, fresh) {
-  const f = fresh ? { name: name[0].toUpperCase() + name.slice(1).replace(/_/g, ' '), base: 'crawler', hp: 3, sprite: name, size: 1, boss: spr().kind === 'boss' } : { size: 1, ...data.foes[gl] };
-  if (fresh && f.boss) f.hp = 60;
+  const f = fresh ? { name: name[0].toUpperCase() + name.slice(1).replace(/_/g, ' '), base: 'crawler', hp: spr().kind === 'boss' ? 60 : 3, sprite: name, size: 1, tier: spr().kind === 'boss' ? 'boss' : 'enemy' } : { size: 1, ...data.foes[gl] };
   const dlg = $('#dlg');
   const nm = h('input', { value: f.name, style: 'width:220px' });
   const base = h('select', {}, Object.keys(BEHAVIOURS).map(b => h('option', { value: b, selected: b === f.base }, b)));
@@ -605,17 +744,18 @@ function editFoe(gl, fresh) {
   base.onchange = () => { desc.textContent = BEHAVIOURS[base.value]; air.checked = AIR.has(base.value); };
   const hp = h('input', { type: 'number', min: 1, max: 999, value: f.hp });
   const air = h('input', { type: 'checkbox' }); air.checked = f.air ?? AIR.has(f.base);
-  const boss = h('input', { type: 'checkbox' }); boss.checked = !!f.boss;
+  const tierSel = h('select', {}, [['enemy', 'Enemy (no health bar)'], ['mini', 'Mini-boss (health bar, optional reward)'], ['boss', 'Boss (health bar + fight plan)']].map(([v, l]) => h('option', { value: v, selected: v === foeTier(f) }, l)));
+  const boss = tierSel; // the tier select carries the old boss checkbox's place
   const size = h('select', {}, [1, 2, 3, 4].map(n => h('option', { value: n, selected: n === (f.size || 1) }, n === 1 ? '1x (as drawn)' : `${n}x bigger`)));
   const look = h('select', {}, Object.keys(data.sprites).sort().map(n => h('option', { value: n, selected: n === f.sprite }, n)));
-  const slot = h('select', {}, [...'123456789'].filter(x => x === gl || !data.foes[x]).map(x => h('option', { value: x, selected: x === gl }, x)));
+  const slot = h('select', {}, [...FOE_GLYPH_POOL].filter(x => x === gl || !data.foes[x]).map(x => h('option', { value: x, selected: x === gl }, x)));
   dlg.replaceChildren(h('h3', {}, fresh ? 'New enemy' : `Enemy ${gl}`),
     h('div', { class: 'row' }, h('label', {}, 'Name'), nm, infoTip('a boss shows it on its health bar')),
     h('div', { class: 'row' }, h('label', {}, 'Number'), slot, infoTip('the key used to place it in rooms')),
     h('div', { class: 'row' }, h('label', {}, 'Behaves'), base), desc,
     h('div', { class: 'row' }, h('label', {}, 'Health'), hp, infoTip('a sword hit does 1; the Salvager has 2, the Piston 5, the Choir 7; a boss 40-150')),
     h('div', { class: 'row' }, h('label', {}, 'Size'), size, infoTip('scales the drawing and its body; leave room around it')),
-    h('div', { class: 'row' }, h('label', {}, 'Boss'), boss, infoTip('a health bar with its name while it is on screen; up to 999 health')),
+    h('div', { class: 'row' }, h('label', {}, 'Kind'), tierSel, infoTip('Enemy: no bar, up to 99 health. Mini-boss: health bar. Boss: health bar and a fight plan (Boss editor). Switching kind never loses a fight plan.')),
     h('div', { class: 'row' }, h('label', {}, 'Floats'), air, infoTip('drawn centred in its tile, not standing on the floor')),
     h('div', { class: 'row' }, h('label', {}, 'Looks'), look),
     h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => {
@@ -627,10 +767,13 @@ function editFoe(gl, fresh) {
       }
       const keep = fresh ? {} : data.foes[gl] || {};
       if (!fresh && slot.value !== gl) delete data.foes[gl];
-      const top = boss.checked ? 999 : 99;
-      // Over the old foe, so its fight plan (a boss's) and speed/damage survive the edit (E4-1).
-      data.foes[slot.value] = L.buildArtFoe(keep, { name: nm.value.trim() || 'Enemy', base: base.value, hp: Math.max(1, Math.min(top, Math.round(+hp.value) || 3)), sprite: look.value, air: air.checked, size: +size.value, boss: boss.checked });
-      if (+hp.value > top) toast(`Health capped at ${top} (tick Boss for up to 999).`, 4000);
+      const top = foeHpCap({ tier: tierSel.value });
+      // Over the old foe, so its fight plan and speed/damage survive the edit; a fight plan on a
+      // non-boss is kept dormant (ENT-2), never silently destroyed by this dialog.
+      data.foes[slot.value] = L.buildArtFoe(keep, { name: nm.value.trim() || 'Enemy', base: base.value, hp: Math.max(1, Math.min(top, Math.round(+hp.value) || 3)), sprite: look.value, air: air.checked, size: +size.value, tier: tierSel.value, boss: tierSel.value !== 'enemy' });
+      if (+hp.value > top) toast(`Health capped at ${top} (make it a Mini-boss or Boss for up to 999).`, 4000);
+      const clash = foeNameClash(data.foes, nm.value, slot.value);
+      if (clash) toast(`Another of your enemies is already called “${nm.value.trim()}” (glyph ${clash}) — both will show that name in brushes. Rename one of them.`, 6000);
       setDirty(true); dlg.close(); renderUse(); renderList();
       toast(`Enemy ${slot.value} ready: Save, then place it in the Room editor.`);
     } }, 'OK'), h('button', { onclick: () => dlg.close() }, 'Cancel')));
@@ -644,21 +787,18 @@ const an = $('#anim'), ag = an.getContext('2d');
 let animStart = performance.now(), animState = 'all', animBg = 'night', animHero = true, animBody = true;
 const BGS = { night: ['#14121b', '#2c2840', '#6d6488'], sky: ['#3d5a8a', '#2b2d52', '#8a8cb8'], works: ['#1d1a16', '#3a2f22', '#d99528'], light: ['#d8d2c0', '#a39f7d', '#fffbd5'] };
 const heroSprite = () => { const r = data.reskins.player_idle; return (r && hasSprite(r) && data.sprites[r]) || GAME.player_idle || null; };
-const foeOf = n => Object.values(data.foes).find(f => f.sprite === n) || null;
-// The frame the preview shows t seconds in, timed exactly as the game times it: fpsOf, frame
-// times and runs all come from js/works/custom/art-anim.js (ART-7), never a copy here.
-//   { i, hide }  hide: an odd blink of a hit when the drawing has no hurt frames (as in the game).
+// Every foe use of a drawing (ART-6 complete): editor-made foes and game foe kinds it redraws
+// (reskins), from art-logic drawingFoeUses. The same drawing can be a crawler in one slot and a
+// sentry boss in another, with different bodies and different behaviour→run words. The preview
+// shows the chosen use (Preview as, below the preview); it defaults to the first, as it always has.
+let animFoeKey = null;
+const foeUsesOf = n => L.drawingFoeUses(data, n);
+const foeUseOf = n => { const uses = foeUsesOf(n); return uses.find(u => u.key === animFoeKey) || uses[0] || null; };
+// The frame the preview shows t seconds in: previewFrame from js/works/custom/art-anim.js, the
+// game's own hold/blink semantics (ART-2) -- one-shot runs hold their last frame here exactly as
+// they do in the game, and ↻ Replay run restarts the clock to watch one again.
 const allOf = s => s.frames.map((_, i) => i);
-function animFrame(s, t) {
-  if (animState === 'all') return { i: frameIn(s, allOf(s), t), hide: false };
-  // The frames that state really plays (its run, or the shared fallback run) time the loop.
-  const run = tagFrames(s, animState) || stateFrames(s, animState) || [];
-  const len = run.reduce((a, i) => a + frameTime(s, i), 0);
-  // Idle and move loop; the others play once, rest a moment, again.
-  const loop = animState === 'idle' || animState === 'move' ? Infinity : len + 0.6;
-  const tt = loop === Infinity ? t : t % loop, r = pickFrame(s, animState, tt);
-  return { i: r.i, hide: r.blink && Math.floor(tt * 30) % 2 === 1 };
-}
+function animFrame(s, t) { return previewFrame(s, animState, t); }
 function animLoop(t) {
   requestAnimationFrame(animLoop);
   const [bg, floor, edge] = BGS[animBg] || BGS.night;
@@ -667,7 +807,7 @@ function animLoop(t) {
   ag.fillStyle = edge; ag.fillRect(0, an.height - 16, an.width, 2);
   if (!name) return;
   const s = spr(), secs = (t - animStart) / 1000, { i, hide } = animFrame(s, secs);
-  const foe = foeOf(name), size = foe ? foe.size || 1 : 1, air = foe ? foe.air ?? AIR.has(foe.base) : false;
+  const foe = foeUseOf(name), size = foe ? foe.size || 1 : 1, air = foe ? foe.air : false;
   const img = frameCanvas(s, i), hero = animHero ? heroSprite() : null;
   const heroImg = hero && hero.frames && hero.frames[0] ? frameCanvas(hero, frameIn(hero, allOf(hero), secs)) : null;
   // One scale for both, whole pixels: the sizes compare as in the game.
@@ -707,13 +847,43 @@ function renderAnim() {
         h('span', { class: 'tag-run', title: 'Watch this run in the preview', onclick: () => { if (run) { animState = st; $('#animState').value = st; renderAnim(); } } }, run ? (run[0] === run[1] ? `${run[0] + 1}` : `${run[0] + 1}–${run[1] + 1}`) : '—'),
         run ? h('button', { class: 'ic tag-x', 'data-icon': 'x', title: `Forget the "${st}" run`, onclick: () => setTag(st, null) }, 'Forget') : '');
     }));
+  const notes = [];
+  if (n === 1) notes.push('One frame: add frames to animate it.');
+  else if (animState !== 'all' && !(s.tags && s.tags[animState])) notes.push(`No "${animState}" run yet: the game shows ${animState === 'hurt' ? 'a blink' : animState === 'death' ? 'nothing (it vanishes when it dies)' : 'a near one'}.`);
+  // Overlapping runs stay legal, but say so (ART-10): frame N is in idle + move.
+  const overlaps = L.overlappingTags(s.tags);
+  if (overlaps.length) notes.push(overlaps.slice(0, 3).map(o => `Frame ${o.frame + 1} is also in ${o.states.join(' + ')}`).join('; ') + (overlaps.length > 3 ? `; and ${overlaps.length - 3} more frame${overlaps.length > 4 ? 's' : ''}` : '') + '.');
+  // What this drawing's foe calls its warning and its attack (ART-6, "watch it fight" words),
+  // for the chosen use -- an editor foe or a redrawn game foe kind alike.
+  const uses = foeUsesOf(name), use = foeUseOf(name);
+  if (use) {
+    const words = foeAnimWords(use.kind || `wk_custom${use.glyph}`, use.base);
+    const label = use.kind ? (FOE_KINDS[use.kind] || use.kind) : (use.name || 'your enemy');
+    if (words) notes.push(`As ${label} (${use.base}): ${words}.`);
+    notes.push(L.timingNote(s));
+  }
+  // Preview as (ART-6 complete): selector whenever this drawing is more than one foe (editor
+  // foes and redrawn game kinds alike); size, body, air and words follow the choice.
+  const foeWrap = $('#animFoeWrap');
+  if (foeWrap) {
+    if (uses.length > 1) {
+      const selEl = h('select', { id: 'animFoe', 'aria-label': 'Preview as', title: 'Preview this drawing as this foe: its size, body, air and behaviour words change', onchange: e => { animFoeKey = e.target.value; animStart = performance.now(); renderAnim(); } },
+        uses.map(u => h('option', { value: u.key, selected: u.key === (animFoeKey || uses[0].key) },
+          u.kind ? `Preview as: ${FOE_KINDS[u.kind] || u.kind} redraw · ${u.base}`
+            : `Preview as: enemy ${u.glyph} · ${u.name || 'enemy'} · ${u.base}${foeTier(u.foe) === 'mini' ? ' · mini-boss' : foeTier(u.foe) === 'boss' ? ' · boss' : ''}`)));
+      foeWrap.replaceChildren(selEl);
+    } else foeWrap.replaceChildren();
+  }
+  // The picked run's frame times over the whole run (V1-ARTANIM-4): one common value, or
+  // "mixed" said out loud including interior frames (ART-9).
+  const pickedVals = L.runDurationValues(s, a, b);
+  const mixed = frameSel && L.isMixedRun(s, a, b);
   const ms = s.durations && s.durations[frame];
-  $('#dur').value = ms || '';
-  $('#dur').placeholder = `${Math.round(1000 / fpsOf(s))}`;
+  $('#dur').value = mixed ? '' : (ms || '');
+  $('#dur').placeholder = mixed ? 'mixed times' : `${Math.round(1000 / fpsOf(s))}`;
+  if (mixed) notes.push(`Picked frames have mixed times (${pickedVals.join(', ')} ms): type a time to set them all.`);
   $('#animState').value = animState;
-  const stHas = animState === 'all' || (s.tags && s.tags[animState]);
-  $('#animNote').textContent = stHas ? '' : `No "${animState}" run yet: the game shows ${animState === 'hurt' ? 'a blink' : 'a near one'}.`;
-  if (n === 1) $('#animNote').textContent = 'One frame: add frames to animate it.';
+  $('#animNote').textContent = notes.join(' ');
 }
 function setTag(st, range) {
   const s = spr();
@@ -726,21 +896,26 @@ function setTag(st, range) {
 }
 function setDuration(v) {
   const s = spr(), ms = Math.round(+v);
+  const cleared = v === '' || !Number.isFinite(ms) || ms <= 0;
+  const clamped = !cleared && (ms < MIN_MS || ms > MAX_MS) ? Math.max(MIN_MS, Math.min(MAX_MS, ms)) : null;
   snapshot();
   const d = (s.durations || []).slice();
   while (d.length < s.frames.length) d.push(null);
-  d[frame] = v === '' || !Number.isFinite(ms) || ms <= 0 ? null : Math.max(MIN_MS, Math.min(MAX_MS, ms));
+  d[frame] = cleared ? null : Math.max(MIN_MS, Math.min(MAX_MS, ms));
   // Same time for the whole picked run.
   if (frameSel) for (let i = frameSel[0]; i <= frameSel[1]; i++) d[i] = d[frame];
   while (d.length && d[d.length - 1] == null) d.pop();
   if (d.length) s.durations = d; else delete s.durations;
   changed(); // an undo step and unsaved only when the run or time really changed (ART-3)
+  if (clamped) toast(`Frame time clamped to ${clamped} ms (${MIN_MS} to ${MAX_MS}).`, 3500);
+  else if (cleared && v !== '') toast('That was not a number of milliseconds: the frame uses fps again.', 3500);
+  else if (cleared) toast('Frame time cleared: the frame uses fps again.', 2500);
 }
 
 // --- sprites: new, copy, rename, delete, resize ------------------------------------------------
 function select(n) {
   if (sel) dropSel();
-  name = n; frame = 0; frameSel = null; sel = null;
+  name = n; frame = 0; frameSel = null; sel = null; animFoeKey = null;
   if (n) rememberRecent({ type: 'drawing', id: n });
   const keys = n ? Object.keys(spr().palette).filter(c => c !== '.') : [];
   colour = keys[0] || '.';
@@ -749,19 +924,21 @@ function select(n) {
 }
 // Why a name cannot be a new drawing's, or '' when it can.
 const nameProblem = n => !NAME_RE.test(n) ? 'Use lower case letters, digits and _, starting with a letter.' : hasSprite(n) ? `"${n}" already exists.` : '';
-function askName(def) {
-  const n = (prompt('Name (lower case letters, digits, _):', def) || '').trim().toLowerCase();
-  if (!n) return null;
-  const why = nameProblem(n);
-  if (why) { toast(why); return null; }
-  return n;
+async function askName(def) {
+  const typed = await askTextDialog({
+    title: 'Name',
+    label: 'Name (lower case letters, digits, _):',
+    value: def,
+    validate: v => { const n = v.trim().toLowerCase(); return n ? nameProblem(n) : 'Type a name, or Cancel.'; },
+  });
+  return typed === null ? null : typed.trim().toLowerCase();
 }
 function uniqueName(base) {
   // Own-property based (art-logic): "constructor" is a free name until a drawing actually
   // has it, and suffixes stay inside the 32-char limit (NAME_RE).
   return L.uniqueSpriteName(data.sprites, base);
 }
-function addSprite(n, s) { data.sprites[n] = s; setDirty(true); select(n); }
+function addSprite(n, s) { data.sprites[n] = s; setDirty(true); select(n); flushDraft(); }
 function resizeSprite() {
   const w = Math.max(1, Math.min(MAXPX, +$('#w').value | 0)), hh = Math.max(1, Math.min(MAXPX, +$('#h').value | 0));
   if (w === W() && hh === H()) return;
@@ -773,14 +950,14 @@ function resizeSprite() {
 }
 // Frame operations. Animation runs (tags) and frame times follow the frames they belong to.
 // The work is art-logic.js applyFrameOp; here: the checks before, the undo step, what to say.
-function frameOp(op) {
+async function frameOp(op) {
   dropSel();
   const n = spr().frames.length;
   if (op === 'del' && n < 2) return toast('A drawing needs at least one frame.');
   // At the end of the strip there is nothing to move: no undo step, redo kept (ART-3).
   if ((op === 'left' && frame === 0) || (op === 'right' && frame === n - 1)) return toast(op === 'left' ? 'This is the first frame already.' : 'This is the last frame already.');
   // "Clear" with every frame ticked clears the whole animation: ask first (ART-16).
-  if (op === 'clear' && allFrames && n > 1 && !confirm(`"All frames" is ticked: clear all ${n} frames? (Ctrl+Z undoes it.)`)) return;
+  if (op === 'clear' && allFrames && n > 1 && !await confirmDialog('Clear every frame?', `"All frames" is ticked: clear all ${n} frames? (Ctrl+Z undoes it.)`, 'Clear all')) return;
   const r = L.applyFrameOp(spr(), frame, op, targetFrames());
   if (r.noop) return;
   snapshot();
@@ -855,6 +1032,7 @@ function openHeroKit() {
         h('figure', {}, pic(game), h('figcaption', {}, 'the game\'s')),
         h('span', { class: 'hk-arrow', 'data-icon': 'right' }),
         h('figure', { class: mine ? '' : 'empty' }, mine ? pic(data.sprites[mine]) : h('span', { class: 'hk-none' }, 'not yet'), h('figcaption', {}, mine ? mine : 'yours'))),
+      h('div', { class: 'hint' }, mine ? L.timingNote(data.sprites[mine]) : 'Draw it copies the pose with no timing of its own, so it plays at the game\'s speeds.'),
       h('div', { class: 'row' },
         mine ? h('button', { class: 'primary', 'data-icon': 'pencil', onclick: () => { closeKit(); select(mine); } }, 'Open')
           : h('button', { class: 'primary', 'data-icon': 'plus', title: 'Copy the game\'s picture into a new drawing that replaces it, and open it', disabled: !game, onclick: () => drawPose(k) }, 'Draw it'),
@@ -877,7 +1055,13 @@ function drawPose(k) {
   const g = GAME[k];
   if (!g) return;
   const n = uniqueName(k.replace(/^player_/, 'hero_'));
-  const copy = JSON.parse(JSON.stringify({ palette: g.palette, frames: g.frames, fps: g.fps || 6, kind: 'hero' }));
+  // Every field the game reads (ART-13), then the hero kind label.
+  const picked = {};
+  for (const f of L.SPRITE_FIELDS) if (g[f] !== undefined) picked[f] = g[f];
+  // No fps is stamped on (V1-ARTANIM-2): the game poses name none, so the copy plays at the
+  // game's speeds -- idle 2.5 fps, run growing with speed -- until the artist sets a timing
+  // in the fps box / frame ms, which the hero kit card and timingNote then name out loud.
+  const copy = JSON.parse(JSON.stringify({ ...picked, kind: 'hero' }));
   // The first pose redrawn gives its colours to the next ones, so the hero stays one hero.
   const first = heroPoseDrawings()[0];
   // When the two together have more than 62 colours, the copy keeps its own palette rather than
@@ -900,11 +1084,11 @@ function drawPose(k) {
 // Every redrawn pose gets the same palette (the union, one key per colour).
 // One undo step puts every pose back (ART-1). More than 62 colours together: some would become
 // their nearest colour, so ask first; Cancel (the default) changes nothing (ART-6).
-function sharePalette() {
+async function sharePalette() {
   const names = heroPoseDrawings();
   if (!names.length) return;
   const r = L.sharedPalette(Object.fromEntries(names.map(n => [n, data.sprites[n]])));
-  if (r.lost.length && !confirm(`The poses use more than 62 colours together, so ${r.lost.length} colour${r.lost.length > 1 ? 's' : ''} (${r.lost.slice(0, 6).join(', ')}${r.lost.length > 6 ? ', …' : ''}) would become the nearest colour there is, and those pixels would change.\n\nOK: share anyway.\nCancel: change nothing (Tidy the palettes first).`)) {
+  if (r.lost.length && !await confirmDialog('Share one palette?', `The poses use more than 62 colours together, so ${r.lost.length} colour${r.lost.length > 1 ? 's' : ''} (${r.lost.slice(0, 6).join(', ')}${r.lost.length > 6 ? ', …' : ''}) would become the nearest colour there is, and those pixels would change.\n\nShare anyway, or Cancel and change nothing (Tidy the palettes first).`, 'Share anyway')) {
     toast('Nothing changed: the poses have too many colours together. Tidy their palettes first.', 5000);
     return;
   }
@@ -968,7 +1152,7 @@ async function importJson(spriteFile = false) {
   // broken or unrelated file is refused with a plain message and imports nothing. A single
   // drawing file (one palette + frames) still imports as before.
   let d;
-  const parsed = parseShareFile(text, { knownSprites: Object.keys(data.sprites || {}), knownBlocks: Object.keys(data.blocks || {}), knownFoes: Object.keys(data.foes || {}), knownWorldStarts: Object.values(data.rooms || {}).filter(r => r && r.start === true && typeof r.world === 'string' && r.world !== 'main').map(r => r.world) });
+  const parsed = parseShareFile(text, { importing: true, knownSprites: Object.keys(data.sprites || {}), knownBlocks: Object.keys(data.blocks || {}), knownFoes: Object.keys(data.foes || {}), knownWorldStarts: Object.values(data.rooms || {}).filter(r => r && r.start === true && typeof r.world === 'string' && r.world !== 'main').map(r => r.world) });
   if (fromJs) d = { sprites: fromJs };
   else if (parsed.ok) d = parsed.data;
   else {
@@ -990,27 +1174,67 @@ async function importJson(spriteFile = false) {
   if (!r.imported && !addedSections.length) return toast(['No drawings found in that file.', ...r.notes].join('\n'), 6000);
   data.sprites = r.sprites; data.foes = r.foes; data.blocks = r.blocks; data.reskins = r.reskins;
   setDirty(true); select(Object.keys(data.sprites).sort().pop());
-  toast([r.imported ? `Imported ${r.imported} drawing${r.imported > 1 ? 's' : ''}.` : 'Imported enemies and blocks.', ...r.notes].join('\n'), r.notes.length ? 8000 : 3000);
+  // Art import takes drawings, enemies and blocks, so only unfinished enemies are its business.
+  const notes = [...r.notes, unfinishedNote((parsed.ok && !fromJs ? parsed.warnings : []).filter(w => w.startsWith('Enemy ')))].filter(Boolean);
+  toast([r.imported ? `Imported ${r.imported} drawing${r.imported > 1 ? 's' : ''}.` : 'Imported enemies and blocks.', ...notes].join('\n'), notes.length ? 8000 : 3000);
+}
+// Asking about a PNG import in a dialog, not a native prompt box (ART-11): the frame count (with
+// pngFramePlan's plain words live as it is typed, cut columns and all) and the drawing's name in
+// one place. Resolves { nf, name } or null (Cancel imports nothing).
+function askPngPlan(w, hh, guess, animated) {
+  return new Promise(done => {
+    const dlg = $('#dlg');
+    let settled = false;
+    const finish = v => { if (settled) return; settled = true; dlg.close(); done(v); };
+    const count = h('input', { type: 'number', min: 1, max: 16, value: guess, style: 'width:70px' });
+    const nm = h('input', { value: uniqueName('imported'), style: 'width:220px' });
+    const plan = h('div', { class: 'hint' });
+    const warn = h('div', { class: 'hint' });
+    const show = () => {
+      const p = L.pngFramePlan(w, hh, count.value, MAXPX);
+      if (p.error) { plan.textContent = p.error; return null; }
+      const fits = L.frameCountsFor(w).filter(n => n > 1);
+      plan.textContent = `${p.nf} frame${p.nf > 1 ? 's' : ''}, each ${p.fw} pixels wide.`
+        + (p.cut ? ` The last ${p.cut} column${p.cut > 1 ? 's' : ''} on the right will be left out${fits.length ? ` (counts that split it exactly: ${fits.join(', ')})` : ''}.` : ' It splits exactly.')
+        + (w * hh > 300000 ? ' This is a big image: the editor stores every pixel.' : '');
+      return p;
+    };
+    count.addEventListener('input', show);
+    dlg.replaceChildren(h('h3', {}, 'Import a picture'),
+      h('div', { class: 'hint' }, `${w} x ${hh} pixels, frames side by side.`),
+      animated ? h('div', { class: 'hint', style: 'color:var(--gold)' }, 'This is an animated GIF/WebP: only its first picture will be imported. The later pictures are not kept.') : '',
+      h('div', { class: 'row' }, h('label', {}, 'Frames side by side'), count),
+      plan,
+      h('div', { class: 'row' }, h('label', {}, 'Name'), nm, infoTip('lower case letters, digits, _')),
+      warn,
+      h('div', { class: 'row', style: 'margin-top:10px' },
+        h('button', { class: 'primary', onclick: () => {
+          const p = show();
+          if (!p) return;
+          const n = nm.value.trim().toLowerCase() || uniqueName('imported'), why = nameProblem(n);
+          if (why) { warn.textContent = why; nm.focus(); return; }
+          finish({ nf: p.nf, fw: p.fw, name: n });
+        } }, 'Import'),
+        h('button', { onclick: () => finish(null) }, 'Cancel')));
+    dlg.onclose = () => { dlg.onclose = null; if (!settled) { settled = true; done(null); } };
+    show();
+    dlg.showModal();
+    count.focus(); count.select();
+  });
 }
 async function importPng() {
   const url = await pickFile('image/png,image/gif,image/webp', 'url');
   if (!url) return;
+  const animated = /^data:image\/(gif|webp)/.test(url);
   const img = new Image();
   const ok = await new Promise(r => { img.onload = () => r(true); img.onerror = () => r(false); img.src = url; });
   if (!ok || !img.width || !img.height) return toast('That file could not be read as an image.');
   if (img.width > MAXPX * 16 || img.height > MAXPX) return toast(`Too big: at most ${MAXPX} pixels high (use a 1x image, not an upscaled one).`);
-  if (img.width * img.height > 300000 && !confirm(`${img.width} x ${img.height} is a big image: the editor stores every pixel. Go on?`)) return;
   const guess = img.width % img.height === 0 && img.width / img.height <= 16 ? img.width / img.height : 1;
-  // Cancel imports nothing; a count that does not split the width says which columns would be
-  // left out and which counts would not, and asks (ART-8).
-  const plan = L.pngFramePlan(img.width, img.height, prompt(`How many frames side by side? (${img.width} x ${img.height} pixels)`, String(guess)), MAXPX);
-  if (plan.cancel) return;
-  if (plan.error) return toast(plan.error, 5000);
-  const { nf, fw, cut } = plan;
-  if (cut) {
-    const fits = L.frameCountsFor(img.width).filter(n => n > 1);
-    if (!confirm(`${img.width} pixels do not split into ${nf} equal frames: each frame would be ${fw} wide and the last ${cut} column${cut > 1 ? 's' : ''} on the right would be left out.${fits.length ? `\n(Counts that split it exactly: ${fits.join(', ')}.)` : ''}\n\nOK: import without ${cut > 1 ? 'them' : 'it'}.\nCancel: import nothing.`)) return;
-  }
+  // One dialog for the frame count and the name (ART-11); Cancel imports nothing.
+  const got = await askPngPlan(img.width, img.height, guess, animated);
+  if (!got) return;
+  const { nf, fw } = got;
   const c = h('canvas', { width: img.width, height: img.height }), cg = c.getContext('2d');
   cg.drawImage(img, 0, 0);
   const px = cg.getImageData(0, 0, img.width, img.height).data;
@@ -1030,15 +1254,7 @@ async function importPng() {
     }
     frames.push(fr);
   }
-  // Cancel at the name imports nothing; an empty answer takes a free name.
-  let nm = null, ask = 'Name (lower case letters, digits, _):';
-  while (!nm) {
-    const typed = prompt(ask, uniqueName('imported'));
-    if (typed === null) return;
-    const n = typed.trim().toLowerCase() || uniqueName('imported'), why = nameProblem(n);
-    if (why) ask = `${why}\nName (lower case letters, digits, _):`; else nm = n;
-  }
-  addSprite(nm, { palette, frames, fps: 6 });
+  addSprite(got.name, { palette, frames, fps: 6 });
   etrack('import_png', { w: img.width, h: img.height, frames: nf, colours: Object.keys(palette).length - 1, merged });
   if (merged) toast(`${Object.keys(palette).length - 1} colours: ${merged} near-identical or rare ones were merged into the nearest.`, 5000);
 }
@@ -1047,7 +1263,8 @@ async function importPng() {
 function showResult(r, okText) {
   $('#msg').replaceChildren(...(r.ok ? [h('span', { class: 'ok' }, okText)] : (r.errors || ['failed']).slice(0, 30).map(e => h('div', { class: 'err' }, e))));
 }
-async function save(isAuto) {
+async function saveNow(isAuto) {
+  if (isAuto && !dirty) return true; // queued behind a save that just landed everything (V7-persistence-4)
   const mark = edits;
   $('#msg').textContent = isAuto ? 'Auto-saving…' : 'Saving…';
   const latest = await loadData(), got = adoptNew(latest);
@@ -1056,14 +1273,26 @@ async function save(isAuto) {
   // Renamed drawings' room art layers follow from the newest saved data (E4-9, R-ROOMDATA-5).
   // Names deleted or renamed away here and drawn again since the last save (R-ROOMDATA-14).
   const recreated = [...gone].filter(k => Object.hasOwn(data.sprites, k));
+  const sentSnapshot = draftStore ? draftStore.beginSave(data) : null; // what this save sends; edits during the flight stay unsaved (V3-PER-1)
   const { r, extra } = await saveArtEditor(saver, latest, renamed, renamedBlocks, recreated);
   etrack('save', { auto: !!isAuto, ok: !!r.ok, errors: (r.errors || []).length, first: r.ok ? undefined : String((r.errors || [])[0] || '').slice(0, 120) });
   showResult(r, isAuto ? `Auto-saved into the game at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. In the Room editor, ↻ Newest gets new drawings.` : 'Saved into the game. Reload the Room editor to use new enemies, blocks and drawings there.');
   if (got) renderList();
-  if (r.ok) { setDirty(edits !== mark); gone.clear(); for (const k of Object.keys(renamed)) delete renamed[k]; for (const k of Object.keys(renamedBlocks)) delete renamedBlocks[k]; data.scenery = (r.sections && r.sections.scenery) || extra.scenery || data.scenery; renderList(); renderUse(); if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto) toast('Saved.'); }
+  if (r.ok) {
+    setDirty(edits !== mark); gone.clear(); for (const k of Object.keys(renamed)) delete renamed[k]; for (const k of Object.keys(renamedBlocks)) delete renamedBlocks[k]; data.scenery = (r.sections && r.sections.scenery) || extra.scenery || data.scenery;
+    if (draftStore) draftStore.markSavedTo({ ...saver.base, scenery: data.scenery }, sentSnapshot);
+    if (edits === mark && draftStore) draftStore.clear();
+    renderList(); renderUse();
+    if (edits === mark && auto) auto.absorb(); // V7-content-4: a clean landing absorbs the pending auto-save
+    // Fresh server warnings ride in the same toast, marked shown only when it shows (V7-persistence-2).
+    const main = r.conflictText || (!isAuto ? 'Saved.' : '');
+    if (main || r.freshWarnings) toastSaveText(r, main, r.conflictText ? 9000 : 7000);
+  }
   else $('#state').innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>';
   return r.ok;
 }
+// Manual and auto saves share one queue (V7-persistence-4): never two flights at once.
+function save(isAuto) { return queueSave(() => saveNow(isAuto)); }
 function help() {
   const rows = [['Left drag', 'paint'], ['Right drag', 'erase (transparent)'], ['Alt + click', 'pick a colour'], ['Wheel', 'zoom'], ['Space + drag, middle drag', 'pan'],
     ['B E F L O R C V I', 'pencil, eraser, bucket, line, box, filled rect, circle, filled circle, pick'], ['S', 'select: drag an area, drag it to move it'], ['Ctrl+C / Ctrl+X / Ctrl+V', 'copy, cut, paste: also into another frame or drawing'], ['Ctrl+A', 'select all'], ['Delete, Enter, Esc', 'clear the selection, put it down'],
@@ -1116,10 +1345,10 @@ function spritePickerDialog() {
   const search = h('input', { type: 'search', class: 'ae-picker-search', placeholder: 'Search game sprites…', 'aria-label': 'Search game sprites', title: 'Filter the game sprites by name', autocomplete: 'off', spellcheck: 'false' });
   const count = h('span', { class: 'hint' });
   const results = h('div', { class: 'ae-picker-results' });
-  const card = k => h('button', { class: 'ae-sprite-card', type: 'button', title: `${k} · ${sizeOf(k)}`, 'aria-label': `Copy ${k}`, onclick: () => { dlg.close(); copyGameSprite(k); } },
+  const card = k => h('button', { class: 'ae-sprite-card', type: 'button', title: `${humanSpriteName(k)} (${k}) · ${sizeOf(k)}`, 'aria-label': `Copy ${humanSpriteName(k)} (${k})`, onclick: () => { dlg.close(); copyGameSprite(k); } },
     h('span', { class: 'ae-sprite-thumb' }, thumb(GAME[k], 48)),
-    h('span', { class: 'ae-sprite-name' }, k),
-    h('span', { class: 'ae-sprite-size' }, sizeOf(k)));
+    h('span', { class: 'ae-sprite-name' }, humanSpriteName(k)),
+    h('span', { class: 'ae-sprite-size' }, `${k} · ${sizeOf(k)}`));
   function renderResults() {
     const groups = filterGroups(Object.entries(GAME_GROUPS), search.value);
     const total = groups.reduce((n, [, keys]) => n + keys.length, 0);
@@ -1147,7 +1376,26 @@ async function boot() {
   [data, GAME] = await Promise.all([loadData(), loadGameSprites()]);
   GAME = { ...GAME };
   saver = artSaver(() => data);
-  $('#tools').replaceChildren(...TOOLS.map(([t, nm, key]) => h('button', { class: 'tool ic', 'data-t': t, 'data-icon': TOOL_ICON[t], title: `${nm} (${key})`, onclick: () => setTool(t) }, nm)));
+  draftStore = createDraftStore('jump-editor:draft:art', { sections: DRAFT_SECTIONS, onFail: () => toast('Unsaved work could not be kept in this browser (storage full or blocked): with auto-save off, a reload would lose it.', 7000) });
+  draftStore.init(data);
+  draftStore.guardUnload(() => dirty, draftPayload);
+  // Simple first (BEG-9): pencil, eraser and bucket open the editor; the rest wait behind More tools.
+  $('#tools').replaceChildren(...TOOLS.map(([t, nm, key]) => h('button', { class: `tool ic${['pencil', 'erase', 'fill'].includes(t) ? '' : ' adv'}`, 'data-t': t, 'data-icon': TOOL_ICON[t], title: `${nm} (${key})`, onclick: () => setTool(t) }, nm)));
+  // The preview state list is generated from ANIM_STATES (ART-13), one source with the game.
+  $('#animState').replaceChildren(h('option', { value: 'all' }, 'All frames'),
+    ...ANIM_STATES.map(s => h('option', { value: s }, ANIM_LABEL[s].split(':')[0])));
+  const moreBtn = $('#moreToggle');
+  const setMore = on => {
+    document.body.classList.toggle('art-more', on);
+    if (moreBtn) { moreBtn.textContent = on ? 'Fewer tools' : 'More tools'; moreBtn.setAttribute('aria-pressed', String(on)); }
+    try { localStorage.setItem('jump-art-more', on ? 'on' : 'off'); } catch { /* private mode */ }
+  };
+  let moreOn = false;
+  try { moreOn = localStorage.getItem('jump-art-more') === 'on'; } catch { /* private mode */ }
+  setMore(moreOn);
+  if (moreBtn) moreBtn.onclick = () => setMore(!document.body.classList.contains('art-more'));
+  const replayBtn = $('#animReplay');
+  if (replayBtn) replayBtn.onclick = () => { animStart = performance.now(); };
   setTool('pencil');
   const groups = { 'Works foes and people': k => k.startsWith('wk_'), 'Hero': k => k.startsWith('player_') || k.startsWith('hero_'), 'Weapons and shots': k => /^(weapon_|proj_|icon_)/.test(k), 'Chapter': k => k.startsWith('en_') || k.startsWith('ch_') || k.startsWith('boss_'), 'Others': () => true };
   const seen = new Set();
@@ -1182,10 +1430,10 @@ async function boot() {
   $('#dur').onchange = e => name && setDuration(e.target.value);
   $('#drawsearch').addEventListener('input', e => { drawSearch = e.target.value; renderList(); });
   $('#new').onclick = newDialog;
-  $('#dup').onclick = () => { if (!name) return; const n = askName(uniqueName(name)); if (n) addSprite(n, JSON.parse(JSON.stringify(spr()))); };
+  $('#dup').onclick = async () => { if (!name) return; const n = await askName(uniqueName(name)); if (n) addSprite(n, JSON.parse(JSON.stringify(spr()))); };
   $('#rename').onclick = async () => {
     if (!name) return;
-    const n = askName(name); if (!n) return;
+    const n = await askName(name); if (!n) return;
     // A block already has that name (E7-2): renaming onto it would land the drawing's
     // same-name block on another block, so choose a different name instead.
     if (data.blocks && Object.hasOwn(data.blocks, n)) return toast(`A block called "${n}" already exists. Choose another name for the drawing.`, 4000);
@@ -1204,19 +1452,41 @@ async function boot() {
     hist.rename(name, n);
     setDirty(true); select(n);
   };
-  $('#del').onclick = () => {
+  $('#del').onclick = async () => {
     if (!name) return;
     const used = Object.entries(data.foes).filter(([, f]) => f.sprite === name);
-    if (used.length) return toast(`Enemy ${used.map(u => u[0]).join(', ')} uses it: remove the enemy first.`);
+    if (used.length) return toast(`${used.length > 1 ? 'Enemies' : 'Enemy'} ${L.foeNamesText(data, used.map(u => u[0]))} use${used.length > 1 ? '' : 's'} it: remove the enem${used.length > 1 ? 'ies' : 'y'} first.`);
     const where = uses(name).filter(u => u.startsWith('in '));
     if (where.length) return toast(`Rooms show it (${where.join(', ')}): remove it there with the Room editor › Art layers first.`, 5000);
     const otherBlocks = L.blocksUsingArt(data, name).filter(b => b !== name);
     if (otherBlocks.length) return toast(`Block${otherBlocks.length > 1 ? 's' : ''} ${otherBlocks.join(', ')} use${otherBlocks.length > 1 ? '' : 's'} this drawing as ${otherBlocks.length > 1 ? 'their' : 'its'} art: remove the block${otherBlocks.length > 1 ? 's' : ''} first, or the game would have a block with no drawing.`, 5000);
     if (blockUsed(name)) return toast('Rooms are painted with this block: paint them over first, or untick "block" to keep the rooms plain.', 5000);
-    if (!confirm(`Delete "${name}"?`)) return;
-    delete data.blocks[name];
-    for (const k of Object.keys(data.reskins)) if (data.reskins[k] === name) delete data.reskins[k];
-    gone.add(name); hist.forget(name); delete data.sprites[name]; setDirty(true); select(Object.keys(data.sprites).sort()[0] || null);
+    // Say what else goes with it (ART-12): the same-name block, and every redraw it carries.
+    const collateral = L.drawingDeleteCollateral(data, name);
+    const bits = [];
+    if (collateral.sameNameBlock) bits.push(`its block "${name}"`);
+    if (collateral.blocks.length) bits.push(`block${collateral.blocks.length > 1 ? 's' : ''} ${collateral.blocks.join(', ')} (they use this drawing)`);
+    if (collateral.reskins.length) bits.push(`redraw${collateral.reskins.length > 1 ? 's' : ''} of ${collateral.reskins.join(', ')} (the game shows its own art there again)`);
+    const recovery = bits.length
+      ? ` This also removes ${bits.join(' and ')}. Press Ctrl+Z straight away to bring it and those links back.`
+      : ' Nothing else uses it. Press Ctrl+Z to bring it back.';
+    if (!await confirmDialog('Delete drawing?', `Delete "${name}"?${recovery}`, 'Delete')) return;
+    // The delete is one undo step (V2-coverage-5): snapshot before, commit after, so Ctrl+Z
+    // restores this drawing (stepLatest finds it even though another drawing opens next).
+    // Its block/redraw links are stashed for an immediate restore (deleteTrash above).
+    const goneName = name;
+    deleteTrash = {
+      name: goneName,
+      blocks: data.blocks[goneName] && data.blocks[goneName].art === goneName ? { [goneName]: JSON.parse(JSON.stringify(data.blocks[goneName])) } : {},
+      reskins: Object.fromEntries(Object.entries(data.reskins).filter(([, v]) => v === goneName)),
+    };
+    snapshot();
+    if (data.blocks[goneName] && data.blocks[goneName].art === goneName) delete data.blocks[goneName];
+    for (const k of Object.keys(data.reskins)) if (data.reskins[k] === goneName) delete data.reskins[k];
+    gone.add(goneName); delete data.sprites[goneName];
+    hist.commit();
+    setDirty(true); select(Object.keys(data.sprites).sort()[0] || null);
+    toast(`Deleted "${goneName}". Ctrl+Z brings it back.`, 5000);
   };
   $('#undo').onclick = () => undoRedo(false);
   $('#redo').onclick = () => undoRedo(true);
@@ -1238,8 +1508,15 @@ async function boot() {
   $('#prune').onclick = () => name && prune();
   for (const [id, op] of [['fadd', 'add'], ['fdup', 'dup'], ['fdel', 'del'], ['fleft', 'left'], ['fright', 'right'], ['flipH', 'flipH'], ['flipV', 'flipV'], ['clear', 'clear']])
     $(`#${id}`).onclick = () => name && frameOp(op);
-  // Speed and facing are part of the drawing: undoable like any edit (ART-10).
-  $('#fps').onchange = e => { if (!name) return; snapshot(); spr().fps = Math.max(1, Math.min(30, +e.target.value | 0)); changed(); };
+  // Speed and facing are part of the drawing: undoable like any edit (ART-10). Clearing the fps
+  // box keeps the current speed and says so; a wild number clamps out loud (ART-9), never a silent 1.
+  $('#fps').onchange = e => {
+    if (!name) return;
+    const prev = fpsOf(spr()), { fps, note } = L.fpsFromInput(e.target.value, prev);
+    if (note === 'kept') { e.target.value = prev; toast(`fps kept at ${prev}: type a whole number from 1 to 30.`, 3500); return; }
+    if (note === 'clamped') toast(`fps clamped to ${fps} (1 to 30 frames a second).`, 3500);
+    snapshot(); spr().fps = fps; changed();
+  };
   $('#faces').onchange = e => { if (!name) return; snapshot(); if (e.target.checked) spr().facesLeft = true; else delete spr().facesLeft; changed(); };
   const up = await serverUp();
   $('#server').innerHTML = up ? '<span style="color:var(--green)">dev server: saving on</span>' : '<span style="color:var(--red)">dev server not found: Export only</span>';
@@ -1256,9 +1533,30 @@ async function boot() {
   resize();
   $('#brush').onchange = e => { brush = Math.max(1, Math.min(16, +e.target.value | 0)); draw(); };
   const first = location.hash, want = hashSprite(first);
-  select(want && hasSprite(want) ? want : Object.keys(data.sprites).sort()[0] || null);
+  const adoptedDraft = draftStore.adopt();
+  if (adoptedDraft) {
+    for (const s of DRAFT_SECTIONS) if (adoptedDraft.sections[s]) data[s] = adoptedDraft.sections[s];
+    const x = adoptedDraft.extra || {};
+    for (const k of Array.isArray(x.gone) ? x.gone : []) gone.add(k);
+    Object.assign(renamed, x.renamed); Object.assign(renamedBlocks, x.renamedBlocks);
+    const dst = adoptedDraft.extra && adoptedDraft.extra.stacks;
+    // adoptStacks rebuilds the global step order from the records' __seq stamps, so the
+    // restored history is fully undoable/redoable through stepLatest (V3-content-3) --
+    // assigning stacks directly would leave stepLatest with an empty order and Ctrl+Z
+    // answering "Nothing to undo" while the toast below promises otherwise.
+    if (dst && typeof dst === 'object' && !Array.isArray(dst) && typeof hist.adoptStacks === 'function') hist.adoptStacks(dst);
+    const dtrash = adoptedDraft.extra && adoptedDraft.extra.deleteTrash;
+    if (dtrash && typeof dtrash.name === 'string' && dtrash.blocks && typeof dtrash.blocks === 'object' && dtrash.reskins && typeof dtrash.reskins === 'object') {
+      deleteTrash = { name: dtrash.name, blocks: JSON.parse(JSON.stringify(dtrash.blocks)), reskins: JSON.parse(JSON.stringify(dtrash.reskins)) };
+    }
+    setDirty(true);
+    toast('Restored your unsaved drawing work from before the reload (it was kept only in this browser). Save to keep it in the game; Ctrl+Z still undoes your last steps.', 8000);
+  }
+  const draftName = adoptedDraft && adoptedDraft.extra && adoptedDraft.extra.name;
+  select(want && hasSprite(want) ? want : (draftName && hasSprite(draftName) ? draftName : Object.keys(data.sprites).sort()[0] || null));
   if (/herokit/.test(first)) openHeroKit();
   askedFor(first);
+  markBooted(); // #new is bound above: a queued Studio press may land now (BEG-1)
   // The Studio (or a link) asks for another drawing (#sprite=x) or the hero kit (#herokit).
   addEventListener('hashchange', () => {
     if (askedFor(location.hash)) return;

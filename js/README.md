@@ -39,7 +39,8 @@ works/
 
   bosses/            registry.js (registerBoss), one file per boss (abbess, counterweight, matron,
                      registrar, scrivener, weighmaster), fight.js and moves.js (the runner for editor-made bosses)
-  foes/              roles.js (the six enemy roles), extra.js (the thin registry that imports the
+  foes/              roles.js (the six enemy roles), glyphs.js (map glyph per enemy, also read by the map
+                     builder, so it imports no generated data), extra.js (the thin registry that imports the
                      extra foes one per file: hanged, flayer, crier, cantor, veil, hound, mimic,
                      censer, spindle, reaver, moth, kiln, lantern), extra-tuning.js, smart*.js
   abilities/         hook.js (the Hook), modules.js (equipable modules)
@@ -75,7 +76,7 @@ works/
   Node simulation does not load.
 - **New enemy wiring:** register a foe in every place `.agents/skills/jump-enemy-art/references/wiring.md`
   lists. `tests/works/foes/wiring.test.mjs` checks all of them (`FOES` actor hook + `actors/index.js`
-  import, `registerEnemyKind` + `EXTRA` tuning, `FOES`/`EXTRA_KINDS`/`AIR_FOES` roles, editor
+  import, `registerEnemyKind` + `EXTRA` tuning, `FOES`/`EXTRA_KINDS` roles, `FOE_OF`/`AIR_FOES` glyphs, editor
   `FOE_KINDS`/`GLYPHS`, `custom-apply.mjs` `BASE_GLYPHS`/`GROUND_BODIES`/`AIR_BODIES`, `AUTHORED`,
   a `registerActorPose('wk_<stem>', ...)` provider, a `visualParts` case in `entities/hitboxes.js`
   and `fit-hitboxes.mjs` shape data) and prints the missing file and line to add. Run

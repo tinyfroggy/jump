@@ -2,7 +2,7 @@
 // developer tools. Each test names the finding it pins; plain node:test only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { request } from 'node:http';
@@ -106,7 +106,12 @@ test('tools QA4: pack-windows never shell-executes a ref name (D4-1)', () => {
   const dir = mkdtempSync(join(tmpdir(), 'jump-qa4-pack-'));
   try {
     const repo = join(dir, 'repo');
-    const cloned = spawnSync('git', ['clone', '-q', '--no-local', ROOT, repo], { encoding: 'utf8', timeout: 120000 });
+    // V5-FLAKE-2 / V8-FLAKE-1: finite but load-tolerant like the R-ART-10 limits (180 s) — a
+    // --no-local (transport) clone passed 120 s once at load ~80 and was killed at 180 s at
+    // load ~130, because pack-objects is pure CPU. This test needs a committed copy to tag
+    // and pack, not transport semantics, so it clones locally (hardlinked objects, measured
+    // ~6x faster wall under load); a real hang still fails at 180 s.
+    const cloned = spawnSync('git', ['clone', '-q', ROOT, repo], { encoding: 'utf8', timeout: 180000 });
     assert.equal(cloned.status, 0, `clone: ${cloned.stderr}`);
     const git = (...a) => spawnSync('git', ['-C', repo, ...a], { encoding: 'utf8' });
     git('config', 'user.email', 'qa4@example.invalid'); git('config', 'user.name', 'QA4');
@@ -209,7 +214,14 @@ test('tools QA4: check --at with no value and a bad TMPDIR are named failures (D
 test('tools QA4: check validates TMPDIR first and bounds a black-holed origin fetch (R-DEVX-13)', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'jump-qa4-fetch-'));
   const sockets = new Set();
-  const blackHole = createServer(s => { sockets.add(s); s.on('close', () => sockets.delete(s)); });
+  let fetchStarted = 0, fetchEnded = 0;
+  const blackHole = createServer(s => {
+    sockets.add(s);
+    fetchStarted ||= Date.now();
+    s.on('error', () => {});
+    s.on('close', () => { sockets.delete(s); fetchEnded = Date.now(); });
+    s.resume(); // read and ignore the request, so that the client hanging up is seen
+  });
   await new Promise(res => blackHole.listen(0, '127.0.0.1', res));
   const port = blackHole.address().port;
   try {
@@ -223,26 +235,50 @@ test('tools QA4: check validates TMPDIR first and bounds a black-holed origin fe
     writeFileSync(join(repo, 'tools/works/room-ids.mjs'), 'process.exit(0);\n');
     writeFileSync(join(repo, 'tools/works/door-audit.mjs'), '');
     writeFileSync(join(repo, 'tools/works/foes-plan.mjs'), 'process.exit(0);\n');
+    writeFileSync(join(repo, 'tools/works/author-works.mjs'), 'process.exit(0);\n');
     writeFileSync(join(repo, 'tests/tiny.test.mjs'), 'import {test} from "node:test"; import assert from "node:assert"; test("tiny",()=>assert.equal(1,1));\n');
     const git = (...a) => spawnSync('git', ['-C', repo, ...a], { encoding: 'utf8' });
     git('init', '-q', '-b', 'work'); git('config', 'user.email', 'qa4@example.invalid'); git('config', 'user.name', 'QA4');
     git('add', '-A'); git('commit', '-qm', 'tiny');
     const base = git('rev-parse', 'HEAD').stdout.trim();
     git('update-ref', 'refs/remotes/origin/main', base);
+    // V5-tests-4: check keeps the strict author step. An author tool that only fails a strict
+    // check must fail the whole run at that step. No origin yet, so nothing waits on a fetch.
+    const strictTmp = join(dir, 'tmp-strict');
+    mkdirSync(strictTmp);
+    writeFileSync(join(repo, 'tools/works/author-works.mjs'),
+      'const a = process.argv.slice(2); process.exit(a.includes("--check") && a.includes("--strict") ? 1 : 0);\n');
+    git('commit', '-qam', 'strict author step fails');
+    const strict = spawnSync(process.execPath, ['tools/check.mjs', '--at', 'HEAD'],
+      { cwd: repo, encoding: 'utf8', timeout: 240000, env: { ...process.env, TMPDIR: strictTmp } });
+    assert.notEqual(strict.status, 0, `check fails when the strict author gate fails:\n${out(strict).slice(-1500)}`);
+    assert.match(out(strict), /FAIL\s+author gate \(strict\)/, `the failing step is named:\n${out(strict).slice(-1500)}`);
+    git('reset', '-q', '--hard', base);
     git('remote', 'add', 'origin', `http://127.0.0.1:${port}/black-hole.git`);
 
     // Good TMPDIR: the fetch is attempted against the silent server, times out at 15 s, and check
     // warns and still passes using the previously fetched origin/main.
     const goodTmp = join(dir, 'tmp-good');
     mkdirSync(goodTmp);
-    const t0 = Date.now();
-    const r = spawnSync(process.execPath, ['tools/check.mjs', '--at', 'HEAD'],
-      { cwd: repo, encoding: 'utf8', timeout: 120000, env: { ...process.env, TMPDIR: goodTmp } });
-    const elapsed = Date.now() - t0;
+    // Not spawnSync: the silent server below has to see when the fetch connects and hangs up.
+    // The time of the whole run says little about the fetch on a busy computer.
+    const r = await new Promise((res, rej) => {
+      const c = spawn(process.execPath, ['tools/check.mjs', '--at', 'HEAD'],
+        { cwd: repo, timeout: 240000, env: { ...process.env, TMPDIR: goodTmp } });
+      let stdout = '', stderr = '';
+      c.stdout.on('data', d => { stdout += d; });
+      c.stderr.on('data', d => { stderr += d; });
+      c.on('error', rej);
+      c.on('close', status => res({ status, stdout, stderr }));
+    });
+    for (let i = 0; i < 100 && sockets.size; i++) await new Promise(res => setTimeout(res, 100));
     const s = out(r);
     assert.equal(r.status, 0, `check proceeds with the last fetched origin/main:\n${s.slice(0, 1200)}`);
     assert.match(s, /check: could not fetch main within 15 s, using the last one fetched/, `bounded fetch message:\n${s.slice(0, 800)}`);
-    assert.ok(elapsed < 45000, `bounded fetch finished in ${elapsed} ms`);
+    assert.ok(fetchStarted, 'the fetch reached the silent server');
+    assert.equal(sockets.size, 0, 'nothing is still waiting on the silent server');
+    const fetchTook = fetchEnded - fetchStarted;
+    assert.ok(fetchTook < 45000, `bounded fetch was given up after ${fetchTook} ms`);
     noStack(s);
 
     // Bad TMPDIR: named failure at once, before touching the black-holed origin.
@@ -349,8 +385,8 @@ test('tools QA4: dev server error cleaning strips the temp author-copy path (D4-
   rmSync(mapsPath, { force: true });
   mkdirSync(mapsPath);
   const { srv, port, up } = await startServe({ cwd: dir });
-  // R-ART-10: finite, load-tolerant dev-server waits (30 s requests, 400 readiness polls).
-  const HTTP_TIMEOUT_MS = 30000;
+  // R-ART-10: finite, load-tolerant dev-server waits (180 s requests, 3000 readiness polls).
+  const HTTP_TIMEOUT_MS = 180000;
   const req = (path, body, timeoutMs = HTTP_TIMEOUT_MS) => new Promise((res, rej) => {
     const q = request({ host: '127.0.0.1', port, path, method: body ? 'POST' : 'GET', headers: body ? { 'Content-Type': 'application/json' } : {} },
       r => { let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, body: t })); });

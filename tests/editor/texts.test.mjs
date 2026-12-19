@@ -3,7 +3,7 @@
 // and writing edits back into params (only your rooms, or rooms you already repainted).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectTexts, searchTexts, spellHints, wrapLines, assessSign, assessDialog, applyEdits, normalizeSign } from '../../editor/texts/texts-core.js';
+import { collectTexts, searchTexts, spellHints, wrapLines, assessSign, assessDialog, applyEdits, normalizeSign, copyRoomOverride, pendingEdits } from '../../editor/texts/texts-core.js';
 import { LORE, NPCS } from '../../js/works/lore.js';
 import { ROOMS } from '../../js/works/rooms.js';
 import { MAPS } from '../../js/works/room-maps.js';
@@ -136,9 +136,46 @@ test('texts: search covers words, pad words, rooms and speakers', () => {
   assert.equal(searchTexts(es, '').length, es.length);
 });
 
+test('BEG-12: copyRoomOverride makes a shipped room editable here, shipped data untouched', () => {
+  const before = structuredClone(EMPTY);
+  const r = copyRoomOverride(EMPTY, 'A1', { shippedMaps, shippedMeta });
+  assert.equal(r.created, true);
+  assert.deepEqual(EMPTY, before, 'input data is not mutated');
+  assert.deepEqual(r.data.overrides.A1.map, shippedMaps.A1, 'the override carries the shipped map (a params-only override would fail the author check)');
+  assert.deepEqual(r.data.overrides.A1.params, shippedMeta.A1.params, 'and the full shipped params, so no other list is lost');
+  const es = base(r.data).filter(e => e.room === 'A1');
+  const signs = es.filter(e => e.kind === 'sign');
+  assert.ok(signs.length >= 2 && signs.every(e => e.editable && e.source === 'edited'), 'signs editable after the copy, in the same sitting');
+  assert.ok(es.filter(e => e.kind === 'lore').every(e => e.editable));
+  assert.ok(es.filter(e => e.kind === 'npc').every(e => !e.editable), 'NPC lines stay read-only (no override exists for them)');
+  // Editing the copied room then saves into overrides through the existing path.
+  const applied = applyEdits(r.data, [{ room: 'A1', kind: 'sign', index: 0, text: 'my new words' }], { shippedMeta, lore: LORE });
+  assert.deepEqual(applied.skipped, []);
+  assert.equal(applied.data.overrides.A1.params.S[0].keys, 'my new words');
+  assert.equal(applied.data.overrides.A1.params.S[1], 'look up', 'the other sign\'s words survive the edit');
+});
+
+test('BEG-12: copyRoomOverride refuses rooms already yours, already copied, or unknown', () => {
+  const mine = { ...EMPTY, rooms: { A9: { name: 'Annex', rects: [[1, 1, 1, 1]], map: ['.S'] } } };
+  assert.equal(copyRoomOverride(mine, 'A9', { shippedMaps, shippedMeta }).created, false);
+  const once = copyRoomOverride(EMPTY, 'A1', { shippedMaps, shippedMeta }).data;
+  assert.equal(copyRoomOverride(once, 'A1', { shippedMaps, shippedMeta }).created, false, 'a second copy is a no-op');
+  assert.equal(copyRoomOverride(EMPTY, 'Z9', { shippedMaps, shippedMeta }).created, false, 'no shipped map, no copy');
+});
+
 test('texts: sign params normalize (string, {keys,pad}, {text}, missing)', () => {
   assert.deepEqual(normalizeSign('hi'), { keys: 'hi', pad: 'hi', variant: false });
   assert.deepEqual(normalizeSign({ keys: 'k', pad: 'p' }), { keys: 'k', pad: 'p', variant: true });
   assert.deepEqual(normalizeSign({ text: 't' }), { keys: 't', pad: 't', variant: false });
   assert.deepEqual(normalizeSign(undefined), { keys: '', pad: '', variant: false });
+});
+
+test('PER-2: edits typed while a Texts save is in flight stay pending, sent edits are done', () => {
+  const sent = new Map([['a', { text: 'first' }], ['b', { text: 'bee', padText: 'pad' }]]);
+  const now = new Map([['a', { text: 'second, typed during the save' }], ['b', { text: 'bee', padText: 'pad' }], ['c', { text: 'new during the save' }]]);
+  const left = pendingEdits(now, sent);
+  assert.deepEqual([...left.keys()].sort(), ['a', 'c'], 'the retyped entry and the brand-new entry are still pending');
+  assert.equal(left.get('a').text, 'second, typed during the save');
+  assert.deepEqual([...pendingEdits(sent, sent).keys()], [], 'nothing retyped: the save cleared everything');
+  assert.deepEqual([...pendingEdits(new Map(), sent).keys()], [], 'an edit undone during the flight stays undone');
 });

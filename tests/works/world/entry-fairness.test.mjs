@@ -15,8 +15,14 @@ import assert from 'node:assert/strict';
 import { worksSim, works, REAL_ROOMS } from '../../support/works-kit.mjs';
 import { TILE } from '../../support/harness.mjs';
 import { DOOR_TABLE } from '../../../js/works/room-maps.js';
+import { ROOMS } from '../../../js/works/rooms.js';
 
 const SHUTTER_FLAGS = ['shutter:B1', 'shutter:C2'];
+// Every room's arrivals are checked — shipped rooms, editor rooms on the main map and
+// rooms of separate maps alike: an idle arrival hurt within 2.0 s is unfair wherever
+// it happens (DEC-1 reversed in wave 2). A doorless room simply has no arrivals to
+// enumerate; the shipped-room presence assert below stays shipped-only.
+const SHIPPED_ROOMS = REAL_ROOMS.filter(id => !ROOMS[id].custom);
 const STEPS = 240; // 2.0 s at STEP = 1/120 (js/config.js)
 
 // Every way into every shipped room: { room, how, from, pt: {x, bottom} | null }.
@@ -38,7 +44,7 @@ function arrivals() {
 test('entry fairness: idle arrival takes no damage for 2.0 s at any door, rest or wake', () => {
   const all = arrivals();
   assert.ok(all.length > 0, 'arrivals enumerated');
-  assert.ok(REAL_ROOMS.every(r => all.some(a => a.room === r)), 'every shipped room has an arrival');
+  assert.ok(SHIPPED_ROOMS.every(r => all.some(a => a.room === r)), 'every shipped room has an arrival');
   const fails = [];
   for (const a of all) {
     const tag = `${a.room} (${a.how})`;

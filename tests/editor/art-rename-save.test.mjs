@@ -26,8 +26,8 @@ const borderedMap = () => {
   return rows.map(r => r.join(''));
 };
 // R-ART-10: the sandbox server shares the machine with the whole suite; keep finite but
-// load-tolerant limits (400 readiness polls, 30 s per request).
-const HTTP_TIMEOUT_MS = 30000;
+// load-tolerant limits (3000 readiness polls, 180 s per request).
+const HTTP_TIMEOUT_MS = 180000;
 const httpReq = (port, path, { timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
   const q = httpRequest({ host: '127.0.0.1', port, path }, r => {
     let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, body: t }));
@@ -49,9 +49,17 @@ const routeFetch = port => {
 
 function seedData() {
   const shipped = parseData(readFileSync(join(ROOT, 'js/works/custom-data.js'), 'utf8'));
+  // bell_flayed is this test's fixture drawing (renamed below), not live content a
+  // beginner's copy still holds under that name (V9-BEG-1 sweep): guarantee it exists.
+  const sprites = clone(shipped.sprites || {});
+  if (!sprites.bell_flayed) sprites.bell_flayed = { palette: { '.': null, a: '#110a17' }, frames: [['aa', 'aa']], fps: 6 };
+  const foes = clone(shipped.foes || {});
+  // Foe 1 is asserted to follow the bell_flayed rename below, so the fixture world draws
+  // it with the fixture drawing even if the live copy renamed its drawing away.
+  foes['1'] = foes['1'] ? { ...foes['1'], sprite: 'bell_flayed' } : { name: 'The Bell-Flayed', base: 'bulwark', hp: 12, sprite: 'bell_flayed', air: false, size: 1 };
   return {
-    version: 1, rooms: {}, overrides: {}, doors: [], foes: clone(shipped.foes || {}),
-    sprites: clone(shipped.sprites || {}), scenery: {
+    version: 1, rooms: {}, overrides: {}, doors: [], foes,
+    sprites, scenery: {
       A1: { items: [{ art: 'bell_flayed', layer: 'back', x: 32, y: 32 }], tiles: {} },
     }, blocks: {}, reskins: {},
   };

@@ -309,7 +309,12 @@ test('E5-7: Library catalog helpers tolerate malformed params/items shapes', () 
 // --- E5-8 (constructor keys in History and Texts) ----------------------------------------------
 
 test('E5-8: a drawing called constructor is added/changed, not misread, in History summaries', () => {
-  assert.match(srcOf('editor/art/art.js'), /Object\.hasOwn\(hist/, 'Art undo history reads own entries only (a drawing may be called constructor)');
+  // Wave 4 (V2-coverage-5): undo is the newest step across drawings (stepLatest), so the old
+  // per-drawing hasOwn guard in art.js is gone; own-safety is now structural -- the stacks
+  // object is Object.create(null) in art-history.js, so a drawing called "constructor" has no
+  // inherited entry to be misread as.
+  assert.match(srcOf('editor/art/art.js'), /hist\.stepLatest/, 'Art undo uses the global latest step (a drawing may be called constructor)');
+  assert.match(srcOf('editor/art/art-history.js'), /Object\.create\(null\)/, 'history stacks are own-entries-only by construction');
   const spr = { palette: { a: '#ff0000' }, frames: [['aa']] };
   assert.equal(summarizeDiff({ version: 1, sprites: {} }, { version: 1, sprites: { constructor: spr } }), '1 drawing added');
   const spr2 = { palette: { a: '#00ff00' }, frames: [['aa']] };
@@ -352,8 +357,8 @@ test('E5-9: deleting a room removes other rooms\' entries that pointed at it', (
 
 // --- E5-10 (corrupt my-work.json backups do not accumulate) ------------------------------------
 
-// R-ART-10: finite 30 s request timeout, and a short per-poll timeout in the readiness loop.
-const HTTP_TIMEOUT_MS = 30000;
+// R-ART-10: finite 180 s request timeout, and a short per-poll timeout in the readiness loop.
+const HTTP_TIMEOUT_MS = 180000;
 const httpReq = (port, path, { timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
   const q = request({ host: '127.0.0.1', port, path }, r => {
     let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, body: t }));

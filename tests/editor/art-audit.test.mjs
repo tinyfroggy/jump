@@ -97,7 +97,7 @@ test('ART-1/ART-6: the hero palette union is one palette, preserves pixels, repo
   const art = srcOf('editor/art/art.js');
   assert.match(art, /function changeColour\(e\)[\s\S]{0,700}snapshot\(others\)/, 'colour change snapshots the other poses it rewrites');
   assert.match(art, /function sharePalette\(\)[\s\S]{0,1100}hist\.begin\(main, names\)/, 'sharePalette is one undoable step across the poses');
-  assert.match(art, /r\.lost\.length && !confirm\(/, 'sharePalette asks before overflowing colours are replaced');
+  assert.match(art, /r\.lost\.length && !await confirmDialog\(/, 'sharePalette asks (in a dialog, wave 3 ART-11) before overflowing colours are replaced');
 });
 
 // --- R-ART-4: 4-digit #rgba colours pass every gate and count as white when opaque ---------
@@ -148,7 +148,7 @@ test('ART-3: lazy history is wired into the editor and no-op frame moves are noo
   const art = srcOf('editor/art/art.js');
   assert.match(art, /const begun = hist\.pending, did = hist\.commit\(\);/, 'changed() commits a step only when something changed');
   assert.match(art, /if \(r\.noop\) return;\s*snapshot\(\);/, 'frameOp skips snapshot for a no-op');
-  assert.match(art, /\$\('#fps'\)\.onchange = e => \{ if \(!name\) return; snapshot\(\);/, 'fps edits are undoable (ART-10)');
+  assert.match(art, /\$\('#fps'\)\.onchange[\s\S]{0,400}snapshot\(\); spr\(\)\.fps = fps;/, 'fps edits are undoable (ART-10, via fpsFromInput ART-9)');
   assert.match(art, /\$\('#faces'\)\.onchange = e => \{ if \(!name\) return; snapshot\(\);/, 'facesLeft edits are undoable (ART-10)');
   const s = sprite({ '.': null, a: '#ff0000' }, [['aa'], ['aa']]);
   assert.equal(L.applyFrameOp(s, 0, 'left').noop, true);
@@ -213,8 +213,13 @@ test('ART-8: PNG import cancels, refuses impossible counts, reports cut columns 
   assert.match(L.pngFramePlan(0, 20, '1').error, /no pixels/);
   assert.deepEqual(L.frameCountsFor(100), [1, 2, 4, 5, 10]);
   const art = srcOf('editor/art/art.js');
-  assert.match(art, /if \(plan\.cancel\) return;/, 'Cancel at the frame count imports nothing');
-  assert.match(art, /if \(typed === null\) return;/, 'Cancel at the name prompt imports nothing');
+  // Wave 2 (ART-11): the count and name are asked in one dialog now, not native prompts, so
+  // Cancel resolves null and importPng returns without importing -- same promise, new surface.
+  // Pinned to the PNG dialog's own site (the "Import a picture" dialog), not any
+  // finish(null) in the file: another dialog also cancels with finish(null).
+  const pngDialog = art.slice(art.indexOf("'Import a picture'"), art.indexOf("'Import a picture'") + 1600);
+  assert.match(pngDialog, /finish\(null\)/, 'Cancel in the PNG dialog imports nothing');
+  assert.match(art, /if \(!got\) return;/, 'a cancelled PNG dialog imports nothing');
 });
 
 // --- ART-11: export keeps the full game-sprite animation data --------------------------------
@@ -303,7 +308,7 @@ test('ART-15: pruneSnapshots skips future timestamps as per-day keepers', () => 
 // --- ART-16 / ART-17 / ART-7 / ART-18: editor wiring -------------------------------------------
 test('ART-16: Clear says when it clears every frame and asks first', () => {
   const art = srcOf('editor/art/art.js');
-  assert.match(art, /op === 'clear' && allFrames && n > 1 && !confirm\(/, 'clearing all frames with all-frames ticked asks first');
+  assert.match(art, /op === 'clear' && allFrames && n > 1 && !await confirmDialog\(/, 'clearing all frames with all-frames ticked asks first (in a dialog, wave 3 ART-11)');
   assert.match(art, /Clear all frames/, 'the button label names the all-frames action');
   assert.match(art, /querySelector\('\.lbl'\)/, 'the label updates the icon button\'s text span');
   assert.match(art, /clearLabel\(\);/, 'the label is kept in sync with the checkbox');
@@ -318,7 +323,7 @@ test('ART-17: pointerdown records the press cell before a select/pick/shape can 
 
 test('ART-7: editors and the game share one animation-timing implementation', () => {
   const art = srcOf('editor/art/art.js');
-  assert.match(art, /import \{[^}]*pickFrame[^}]*frameIn[^}]*frameTime[^}]*fpsOf[^}]*\} from '\.\.\/\.\.\/js\/works\/custom\/art-anim\.js'/, 'Art editor imports the shared timing');
+  assert.match(art, /import \{[^}]*frameIn[^}]*fpsOf[^}]*previewFrame[^}]*\} from '\.\.\/\.\.\/js\/works\/custom\/art-anim\.js'/, 'Art editor imports the shared timing (previewFrame is the game hold answer, wave 2 ART-2)');
   assert.doesNotMatch(art, /function fpsOf\(/, 'no local fpsOf copy');
   for (const [file, label] of [['editor/enemies/enemies.js', 'Enemies editor'], ['editor/bosses/bosses.js', 'Boss editor'], ['js/works/foes/roles.js', 'game']]) {
     const src = srcOf(file);

@@ -36,14 +36,16 @@
 // crosses the opening's middle, 4 px earlier); pickups are touched when the hurt box enters their
 // tile; foes are ignored except as advanced pogo platforms; crumbling blocks count as solid; the
 // machine gun's ground effect is not modelled; the Hook is captured against isolated blocks.
-import { writeFileSync, mkdirSync, realpathSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { captureAll, B, ITEM_BITS } from './reach-capture.mjs';
-import { ROOM_ORDER, START_ROOM, bossFlag } from '../../js/works/rooms.js';
+import { ROOM_ORDER, START_ROOM, WORLDS, bossFlag } from '../../js/works/rooms.js';
 import { parseRoom, liveMap, entrySpawn } from '../../js/works/run.js';
 import { guardCli } from './cli.mjs';
 
-const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+// The CLI is Node's; the Room editor's way-back worker imports the analyzer in the browser.
+const node = typeof process !== 'undefined' && !!process.versions?.node;
+const { writeFileSync, mkdirSync, realpathSync } = node ? await import('node:fs') : {};
+const { fileURLToPath } = node ? await import('node:url') : {};
+const ROOT = node ? fileURLToPath(new URL('../..', import.meta.url)) : '';
 const TILE = 16, PW = 8, PH = 14;
 const CONSUME = B.DJ | B.DASH | B.PISTOL | B.RPG | B.SNIPER | B.MG | B.HOOK;
 const TECH = B.DASH | B.PISTOL | B.RPG | B.SNIPER | B.MG;
@@ -167,10 +169,13 @@ class Trie {
 
 // Start kinds: ground (standing), run (standing with a run-up), walkoff (leaving a ledge),
 // wall (clinging), pogo (just bounced), drop (airborne at rest after a ceiling bump).
-let TRIES = null, TRAJ_COUNT = 0;
+let TRIES = null, TRAJ_COUNT = 0, SWORD_ONLY = false;
 export const TRAJS = [], TRIE_META = [];
-function buildTries(log) {
-  const trajs = captureAll({ log });
+function buildTries(log, swordOnly) {
+  const trajs = captureAll({ log, swordOnly });
+  SWORD_ONLY = swordOnly;
+  TRIE_META.length = 0;
+  VARIANTS.clear();
   TRAJ_COUNT = trajs.length;
   TRAJS.length = 0; TRAJS.push(...trajs);
   const t0 = Date.now();
@@ -225,7 +230,8 @@ class RoomGrid {
       if (GLYPH_BIT[ch]) this.flags[i] |= GLYPH_BIT[ch];
       if (FOES.has(ch)) this.flags[i] |= F_FOE;
     }
-    this.pickups = info.ents.filter(e => e.type === 'pickup').map(e => ({ id: e.id, item: e.item, gun: e.gun, c: fl(e.x / TILE), r: e.bottom / TILE - 1 }));
+    // A separate map's Goal is touched like a pickup, in the air too: touching it ends the map.
+    this.pickups = info.ents.filter(e => e.type === 'pickup' || e.type === 'goal').map(e => ({ id: e.id || `goal:${e.x},${e.bottom}`, item: e.type === 'goal' ? 'goal' : e.item, gun: e.gun, c: fl(e.x / TILE), r: e.bottom / TILE - 1 }));
     this.pickups.forEach((p, pi) => { const i = p.r * cols + p.c; this.flags[i] |= F_PICK; this.pickAt.set(i, pi); });
     // door exits: the tiles just past each opening
     this.oob = new Map();
@@ -425,7 +431,7 @@ function searchRoom(G, sources, gear, adv, wantGraph = false) {
   const seen = new Map(); // state -> index
   const states = [], queue = [];
   const exits = new Map(), touches = new Map(); // door index -> {used} ; pickup id -> 1
-  const succ = wantGraph ? [] : null, exitOf = wantGraph ? [] : null;
+  const succ = wantGraph ? [] : null, exitOf = wantGraph ? [] : null, goalOf = new Set(); // states whose next move touches a Goal
   const parent = [], how = [];
   const add = (st, from, e) => { if (!seen.has(st)) { seen.set(st, states.length); states.push(st); queue.push(st); parent.push(from); how.push(e); if (wantGraph) { succ.push([]); exitOf.push(false); } } if (wantGraph && from >= 0) succ[from].push(seen.get(st)); };
   for (const s of sources) add(stKey(s, 0), -1, null);
@@ -439,7 +445,7 @@ function searchRoom(G, sources, gear, adv, wantGraph = false) {
       if ((used & ITEM_BITS) & ~gear) continue;
       if (used & CONSUME & mask) continue;
       if (ok === O_EXIT) { if (!exits.has(a)) exits.set(a, { at: [c, r], from: si, used, adv: eadv }); if (wantGraph) exitOf[si] = true; continue; }
-      if (ok === O_TOUCH) { const id = G.pickups[a].id; if (!touches.has(id)) touches.set(id, { at: [c, r], from: si, used, adv: eadv }); continue; }
+      if (ok === O_TOUCH) { const id = G.pickups[a].id; if (G.pickups[a].item === 'goal') goalOf.add(si); if (!touches.has(id)) touches.set(id, { at: [c, r], from: si, used, adv: eadv }); continue; }
       let m2;
       if (a === NG) m2 = 0;
       else if (a === NP) m2 = (mask | used) & CONSUME & ~(B.DJ | B.DASH);
@@ -447,7 +453,7 @@ function searchRoom(G, sources, gear, adv, wantGraph = false) {
       add(stKey(nodeKey(a, c, r), m2), si, [used, eadv]);
     }
   }
-  return { states, exits, touches, succ, exitOf, seen, parent, how };
+  return { states, exits, touches, succ, exitOf, goalOf, seen, parent, how };
 }
 
 // Ground cells reached (for levers / lifts / hatches / cracked walls).
@@ -661,6 +667,10 @@ export function leaveCheck(id, from, items, adv) {
   if (info.def.boss) flags.add(bossFlag(info.id, info.def));
   const cell = entryCell(id, from);
   if (!cell) return { ok: false, why: 'no entry spot', entry: null };
+  // An arrival cell with air below it is where the hero is placed, not where they land:
+  // a start P painted above the floor, or a spot over an open gate (entrySpawn already
+  // lands beside/through gates; this is the same fall for any arrival). Drop to support.
+  { const at = grid(id, flags, new Set()); while (!at.support(cell[0], cell[1] + 1) && at.free(cell[0], cell[1] + 1)) cell[1]++; }
   let res, G;
   for (let it = 0; it < 4; it++) {
     ({ G, res } = roomReach(id, flags, [cell], gearBits(items), adv, true));
@@ -684,6 +694,8 @@ export function leaveCheck(id, from, items, adv) {
     const [k, c, r] = unNode(Math.floor(st / 256));
     if (k === NG) for (const e of info.ents) if (((e.type === 'lift' && flags.has('lift:C7')) || e.type === 'hatch') && nearEnt(c, r, e, 22)) exitNode[i] = 1;
   });
+  // Waking at P, reaching the map's Goal is a way out too: a one-room level has no door to leave by.
+  if (from === 'P' && res.goalOf.size) { outs.push('goal'); for (const i of res.goalOf) exitNode[i] = 1; }
   for (let i = 0; i < n; i++) if (exitNode[i]) { can[i] = 1; stack.push(i); }
   while (stack.length) { const j = stack.pop(); for (const i of pred[j]) if (!can[i]) { can[i] = 1; stack.push(i); } }
   const pockets = new Map();
@@ -695,12 +707,17 @@ export function leaveCheck(id, from, items, adv) {
   return { ok: outs.length > 0, outs: [...new Set(outs)], pockets: [...pockets.values()], entry: cell, flags: [...flags], states: n };
 }
 
-// (b) every door entrance x gear set x tier
+// The rooms the player wakes in at P: the game's start room, and each separate map's, as soon as
+// there is somewhere to get to from it (another room of that map, or a Goal).
+const wakesAtP = id => id === START_ROOM || Object.values(WORLDS).some(w => w.id !== 'main' && w.start === id
+  && (w.rooms.length > 1 || parseRoom(id).ents.some(e => e.type === 'goal')));
+
+// (b) every entrance (doors, lift, hatch, and P in a start room) x gear set x tier
 export function tableB(roomIds = ROOM_ORDER) {
   const out = [];
   for (const id of roomIds) {
     const info = parseRoom(id);
-    const froms = [...info.doors.map(d => d.to), ...info.ents.filter(e => e.type === 'lift' || e.type === 'hatch').map(e => e.type), ...(id === START_ROOM ? ['P'] : [])];
+    const froms = [...info.doors.map(d => d.to), ...info.ents.filter(e => e.type === 'lift' || e.type === 'hatch').map(e => e.type), ...(wakesAtP(id) ? ['P'] : [])];
     for (const from of froms) for (const [name, items] of Object.entries(GEAR_SETS)) for (const adv of [false, true]) {
       const r = leaveCheck(id, from, items, adv);
       out.push({ room: id, from, gear: name, tier: adv ? 'advanced' : 'comfortable', ...r });
@@ -772,7 +789,11 @@ export function tableD() {
 }
 
 // --- main ---------------------------------------------------------------------------------------------
-export function init(log = () => {}) { if (!TRIES) buildTries(log); }
+// swordOnly: build from the moves that need no gear alone (much faster; answers only for an
+// empty gear set, as the Room editor's way-back check asks).
+export function init(log = () => {}, { swordOnly = false } = {}) { if (!TRIES || (SWORD_ONLY && !swordOnly)) buildTries(log, swordOnly); }
+// Drop a room's cached grids (the editor checks a fresh room after every change).
+export function forgetRoom(id) { for (const key of VARIANTS.keys()) if (key.startsWith(`${id}|`)) VARIANTS.delete(key); }
 
 export function analyze({ log = () => {}, rooms = ROOM_ORDER, parts = ['a', 'b', 'c', 'd'] } = {}) {
   const t0 = Date.now();
@@ -829,7 +850,7 @@ export function printReport(R, quiet) {
 }
 
 // Real paths on both sides: a symlink or an encoded path must still run (D3-1).
-const isMain = (() => {
+const isMain = node && (() => {
   try { return !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); }
   catch { return false; }
 })();

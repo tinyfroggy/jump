@@ -24,6 +24,25 @@ function canon(v) {
   return v;
 }
 export const sameValue = (a, b) => a === b || JSON.stringify(canon(a)) === JSON.stringify(canon(b));
+
+// The name generations an editor may safely adopt from a save it did not make through its own
+// saver (V1-backdrops-3: the Room editor's cut-piece save): starting from the editor's current
+// generations, a generation from the save only lands for a name whose entry here is exactly
+// what was saved, so a drawing another editor replaced meanwhile (this editor still holds the
+// old pixels) never gains the new generation by the back door. Returns the merged generations
+// object ({ drawings, blocks } name -> gen); inputs untouched.
+export function adoptHeldGens(current, incoming, held, saved) {
+  if (!isObj(incoming)) return current;
+  const out = cloneJson(current) || {};
+  for (const [label, sec] of [['drawings', 'sprites'], ['blocks', 'blocks']]) {
+    const rg = incoming[label], rs = isObj(saved) ? saved[sec] : null, hs = isObj(held) ? held[sec] : null;
+    if (!isObj(rg) || !isObj(rs) || !isObj(hs)) continue;
+    out[label] = out[label] || {};
+    for (const [name, g] of Object.entries(rg))
+      if (Object.hasOwn(hs, name) && Object.hasOwn(rs, name) && sameValue(hs[name], rs[name])) out[label][name] = g;
+  }
+  return out;
+}
 const own = (o, k) => isObj(o) && Object.hasOwn(o, k);
 const cloneJson = v => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 
@@ -277,6 +296,95 @@ function reusedEditConflicts(section, latest, ours, base, reused) {
   return out;
 }
 
+// V2-PER-2: erase-and-delete re-application at merge time. A save that deletes a foe glyph
+// AND sends rooms/overrides (the erase-and-delete shape) must not leave that glyph painted
+// in rooms it never touched: a meanwhile placement (acked by another editor after the
+// deleter's fresh load) would otherwise survive the per-entry merge as a dangling glyph
+// (the author gate then refuses the whole save, or in the same-room case the deleter wins
+// silently). So after the entry merge, the deleted glyphs are erased from the merged
+// rooms/overrides (map tiles, a glyphs list if a room shape carries one, and the per-room
+// foeParams entry for the glyph), and each room where that erases a placement that arrived
+// after `base` is reported as an `erased` conflict so both sides are told in plain words.
+// A foes-only delete (no rooms sent) is NOT re-applied: the author gate refuses it there,
+// which is the safe refusal for a save that never asked to erase.
+const roomHasGlyph = (room, g) => !!room && typeof room === 'object' &&
+  ((Array.isArray(room.map) && room.map.some(r => typeof r === 'string' && r.includes(g))) ||
+   (Array.isArray(room.glyphs) && room.glyphs.includes(g)));
+function eraseGlyphFromRoom(room, g) {
+  if (Array.isArray(room.map)) room.map = room.map.map(r => typeof r === 'string' ? r.split(g).join('.') : r);
+  if (Array.isArray(room.glyphs)) room.glyphs = room.glyphs.filter(x => x !== g);
+  if (isObj(room.foeParams) && Object.hasOwn(room.foeParams, g)) {
+    delete room.foeParams[g];
+    if (!Object.keys(room.foeParams).length) delete room.foeParams;
+  }
+}
+function applyErasePass(result, latest, ours, base, opts = {}) {
+  if (!isObj(result) || !isObj(result.sections)) return result;
+  result.conflicts = result.conflicts || [];
+  if (!isObj(ours) || !(Object.hasOwn(ours, 'rooms') || Object.hasOwn(ours, 'overrides'))) return result;
+  const deleted = isObj(ours.foes) && isObj(base) && isObj(base.foes)
+    ? Object.keys(base.foes).filter(g => !Object.hasOwn(ours.foes, g)) : [];
+  // V2-PER-2 reverse race: a placer's save can LAND after the erase completed (sent
+  // before it, merged after). Then neither base nor ours knows the glyph was deleted —
+  // only the server does (opts.erasedGlyphs: glyphs an erase-and-delete already removed
+  // in this process, still absent from latest.foes). Re-applying those too keeps the
+  // pair consistent whoever lands second; the placer side is told via the conflict.
+  const optErased = isObj(opts) && Array.isArray(opts.erasedGlyphs)
+    ? opts.erasedGlyphs.filter(g => typeof g === 'string' && g && !(isObj(latest) && isObj(latest.foes) && Object.hasOwn(latest.foes, g))) : [];
+  for (const g of optErased) if (!deleted.includes(g)) deleted.push(g);
+  // Placer side (stateless half): this save's rooms are untouched since `base`, a foe this
+  // editor's base knew is gone from `latest`, and latest's room no longer paints it — the
+  // placement was erased by an erase-and-delete meanwhile. Report it (kept: 'theirs',
+  // erased) instead of silently adopting the erased room. (The server adds the same
+  // telling for savers whose base carries no foes section; see mergeSaved in serve.mjs.)
+  if (isObj(base) && isObj(base.foes) && isObj(latest) && isObj(latest.foes)) {
+    const goneGlyphs = Object.keys(base.foes).filter(g => !Object.hasOwn(latest.foes, g));
+    for (const sec of ['rooms', 'overrides']) {
+      const oursSec = isObj(ours[sec]) ? ours[sec] : null;
+      if (!oursSec) continue;
+      for (const [id, oursRoom] of Object.entries(oursSec)) {
+        const baseRoom = isObj(base[sec]) ? base[sec][id] : undefined;
+        const latestRoom = isObj(latest[sec]) ? latest[sec][id] : undefined;
+        if (!baseRoom || !latestRoom || !sameValue(oursRoom, baseRoom)) continue;
+        for (const g of goneGlyphs) {
+          if (roomHasGlyph(baseRoom, g) && !roomHasGlyph(latestRoom, g) &&
+            !result.conflicts.some(c => c.section === sec && c.key === id && c.erased === g)) {
+            result.conflicts.push({ section: sec, key: id, kept: 'theirs', erased: g });
+          }
+        }
+      }
+    }
+  }
+  if (!deleted.length) return result;
+  for (const sec of ['rooms', 'overrides']) {
+    const mergedSec = result.sections[sec];
+    if (!isObj(mergedSec)) continue;
+    for (const [id, room] of Object.entries(mergedSec)) {
+      if (!isObj(room)) continue;
+      for (const g of deleted) {
+        if (!roomHasGlyph(room, g)) continue;
+        const latestRoom = isObj(latest) && isObj(latest[sec]) ? latest[sec][id] : undefined;
+        const baseRoom = isObj(base) && isObj(base[sec]) ? base[sec][id] : undefined;
+        const oursRoom = isObj(ours[sec]) ? ours[sec][id] : undefined;
+        const meanwhile = roomHasGlyph(latestRoom, g) && !roomHasGlyph(baseRoom, g);
+        const landingAfter = !roomHasGlyph(latestRoom, g) && roomHasGlyph(oursRoom, g);
+        const copy = { ...room };
+        if (Array.isArray(room.map)) copy.map = [...room.map];
+        if (Array.isArray(room.glyphs)) copy.glyphs = [...room.glyphs];
+        if (isObj(room.foeParams)) copy.foeParams = { ...room.foeParams };
+        eraseGlyphFromRoom(copy, g);
+        mergedSec[id] = copy;
+        if (meanwhile || landingAfter) {
+          const existing = result.conflicts.find(c => c.section === sec && c.key === id);
+          if (existing) { existing.erased = g; if (landingAfter && !meanwhile) existing.kept = 'theirs'; }
+          else result.conflicts.push({ section: sec, key: id, kept: landingAfter && !meanwhile ? 'theirs' : 'ours', erased: g });
+        }
+      }
+    }
+  }
+  return result;
+}
+
 // Every section of `ours` over `latest`. A section with no base (this editor never loaded it), or
 // one that is not an object/list of entries, is saved whole, as before.
 // opts.renames / opts.renamedBlocks (R-ROOMDATA-7): an Art editor save carrying drawing/block
@@ -297,7 +405,7 @@ export function mergeSections(latest, ours, base, opts = {}) {
   if (!Object.keys(drawMap).length && !Object.keys(blockMap).length) {
     const plain = mergePrepared(latest, ours, base);
     if (editConflicts.length) plain.editConflicts = editConflicts;
-    return plain;
+    return applyErasePass(plain, latest, ours, base, opts);
   }
   const renameConflicts = [
     ...supersededRenames('sprites', drawMap, latest, ours, base, reused, identityChecked),
@@ -322,29 +430,61 @@ export function mergeSections(latest, ours, base, opts = {}) {
   const result = mergePrepared(L, O, B);
   if (renameConflicts.length) result.renameConflicts = renameConflicts;
   if (editConflicts.length) result.editConflicts = editConflicts;
-  return result;
+  return applyErasePass(result, L, O, B, opts);
 }
 
 // After a save: the editor's own copy, brought up to what was saved, without losing what the
 // person changed while the save was on its way. sent: what was sent (the merge's base here),
 // saved: what the server now has, mine: the editor's copy now. The entries changed since `sent`
-// keep the person's version.
-export function adoptSaved(mine, sent, saved) {
-  const out = {};
+// keep the person's version — deletions included (PER-1): an entry deleted here while the save
+// was in flight stays deleted locally even when the saved side changed it, so the deletion is
+// not silently undone; the next save merges it against the saved entry as a visible conflict.
+// (Reusing mergeSection with the roles swapped got this wrong: its delete-vs-change rule keeps
+// the changed side, which is right for the server merge but resurrects in-flight deletions.)
+// Returns { value, conflicts: [{ section, key, kept: 'ours' }] } for entries both sides changed
+// differently since `sent`; adoptSaved below keeps the old sections-only shape.
+export function adoptSavedDetailed(mine, sent, saved) {
+  const out = {}, conflicts = [];
+  const present = (o, k) => isObj(o) && Object.hasOwn(o, k);
   for (const [name, sec] of Object.entries(saved || {})) {
-    out[name] = isObj(sec) && isObj(sent && sent[name]) && isObj(mine && mine[name])
-      ? mergeSection(sec, mine[name], sent[name]).value
-      : (mine && Object.hasOwn(mine, name) && !sameValue(mine[name], sent && sent[name]) ? mine[name] : sec);
+    if (isObj(sec) && isObj(sent && sent[name]) && isObj(mine && mine[name])) {
+      const value = {};
+      const keys = new Set([...Object.keys(sent[name]), ...Object.keys(sec), ...Object.keys(mine[name])]);
+      for (const k of keys) {
+        const mHas = present(mine[name], k), sHas = present(sent[name], k), vHas = present(sec, k);
+        const m = mHas ? mine[name][k] : undefined, s = sHas ? sent[name][k] : undefined, v = vHas ? sec[k] : undefined;
+        const mineChanged = mHas !== sHas || (mHas && !sameValue(m, s));
+        const savedChanged = vHas !== sHas || (vHas && !sameValue(v, s));
+        if (mineChanged && savedChanged && (mHas !== vHas || (mHas && !sameValue(m, v))))
+          conflicts.push({ section: name, key: k, kept: 'ours' });
+        if (mineChanged) { if (mHas) value[k] = m; }
+        else if (vHas) value[k] = v;
+      }
+      out[name] = value;
+    } else {
+      out[name] = (mine && Object.hasOwn(mine, name) && !sameValue(mine[name], sent && sent[name]) ? mine[name] : sec);
+    }
   }
-  return out;
+  return { value: out, conflicts };
+}
+export function adoptSaved(mine, sent, saved) {
+  return adoptSavedDetailed(mine, sent, saved).value;
 }
 
 // In plain words, for a toast.
 export function conflictText(conflicts, what = { sprites: 'drawing', foes: 'enemy', blocks: 'block', reskins: 'redrawn sprite', rooms: 'room', overrides: 'changed room', scenery: 'art layers for room', doors: 'door' }) {
   if (!conflicts || !conflicts.length) return '';
   const name = c => `${what[c.section] || c.section} ${c.key}`;
-  const ours = conflicts.filter(c => c.kept === 'ours'), theirs = conflicts.filter(c => c.kept === 'theirs');
+  const erased = conflicts.filter(c => c.erased);
+  const ours = conflicts.filter(c => c.kept === 'ours' && !c.erased), theirs = conflicts.filter(c => c.kept === 'theirs' && !c.erased);
   const out = [];
+  // V2-PER-2: a placement erased by an erase-and-delete in another editor (or by this save
+  // reaching a meanwhile placement) — said plainly to whichever side lost it.
+  for (const c of erased) {
+    out.push(c.kept === 'theirs'
+      ? `enemy ${c.erased} was erased and deleted in another editor: ${name(c)} no longer has it — that placement is gone.`
+      : `enemy ${c.erased} was also placed in ${name(c)} just now: erasing it there too saved, so that new placement is gone (the other editor is told on its next save).`);
+  }
   if (ours.length) out.push(`${ours.map(name).join(', ')} ${ours.length > 1 ? 'were' : 'was'} also changed in another editor: this editor's version was saved. The other version is in History.`);
   if (theirs.length) out.push(`${theirs.map(name).join(', ')} ${theirs.length > 1 ? 'were' : 'was'} deleted here but changed in another editor: the changed one was kept.`);
   return out.join('\n');

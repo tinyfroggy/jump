@@ -7,6 +7,7 @@ import { ROOMS, ROOM_ORDER, REST_ROOMS } from '../../../js/works/rooms.js';
 import { LORE, NPCS } from '../../../js/works/lore.js';
 import { MODULES } from '../../../js/works/abilities/modules.js';
 import { parseRoom } from '../../../js/works/run.js';
+import { RECTS } from '../../../js/works/world/layout.js';
 
 const PARAM_GLYPHS = ['g', 'm', 'n', 'l', 'j', 'u', 'i', 'S'];
 
@@ -22,9 +23,13 @@ test('every parameterised glyph has exactly one param and the reverse', () => {
 });
 
 test('brief placements: rests, guns, modules, hook, NPCs, bosses, start', () => {
-  assert.deepEqual([...REST_ROOMS].sort(), ['A4', 'B4', 'C2', 'C7']);
+  // The brief's fixed placements are the shipped game's. Your own rooms may hold rests,
+  // a wake spawn (a separate map's start room) and the like, so every list here is read
+  // over the shipped rooms only.
+  const shipped = ROOM_ORDER.filter(id => !ROOMS[id].custom);
+  assert.deepEqual(REST_ROOMS.filter(id => shipped.includes(id)).sort(), ['A4', 'B4', 'C2', 'C7']);
   const where = {};
-  for (const id of ROOM_ORDER) for (const e of parseRoom(id).ents) {
+  for (const id of shipped) for (const e of parseRoom(id).ents) {
     if (e.type === 'pickup') where[e.id] = id;
     if (e.type === 'npc') where[`npc:${e.npc}`] = id;
   }
@@ -37,7 +42,29 @@ test('brief placements: rests, guns, modules, hook, NPCs, bosses, start', () => 
   assert.equal(ROOMS.B6.boss, 'counterweight');
   assert.equal(ROOMS.C8.boss, 'registrar');
   assert.ok(parseRoom('A1').spawn, 'A1 has the wake spawn');
-  for (const id of ROOM_ORDER) if (id !== 'A1') assert.equal(parseRoom(id).spawn, null, `${id} has no stray P`);
+  for (const id of shipped) if (id !== 'A1') assert.equal(parseRoom(id).spawn, null, `${id} has no stray P`);
+});
+
+// V6-beginner-4: a sign with no words (or only spaces) is left out by the game, so the editor
+// warning ("the game leaves it out") is literally true; a sign with words appears.
+test('a sign with no words is left out of the game; a sign with words appears (V6-beginner-4)', () => {
+  const rows = Array.from({ length: 17 }, (_, r) => Array.from({ length: 30 }, (_, c) =>
+    (r === 0 || c === 0 || c === 29 || r >= 15) ? '#' : c === 5 && r === 14 ? 'S' : '.').join(''));
+  const made = [];
+  const signsOf = (id, text) => {
+    made.push(id);
+    ROOMS[id] = { name: id, district: 'A', zone: 'Test', zoneId: 'wk_intake', map: rows, params: { S: [text] } };
+    RECTS[id] = [[40, 40, 1, 1]];
+    return parseRoom(id).ents.filter(e => e.type === 'sign');
+  };
+  try {
+    assert.deepEqual(signsOf('ZSGNA', ''), [], 'empty text: no sign in the game');
+    assert.deepEqual(signsOf('ZSGNB', '   '), [], 'spaces only: no sign in the game');
+    const [sign] = signsOf('ZSGNC', 'hello');
+    assert.equal(sign.text, 'hello', 'words: the sign is there with its text');
+  } finally {
+    for (const id of made) { delete ROOMS[id]; delete RECTS[id]; }
+  }
 });
 
 test('lore and NPC data are complete', () => {

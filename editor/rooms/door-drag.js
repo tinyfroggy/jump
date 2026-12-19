@@ -10,6 +10,8 @@
 //
 // This module has no DOM or editor state, so tests/editor/door-drag.test.mjs can check it
 // against the real author tool on real rooms.
+import { SOLID_TILE_SET } from '../../js/works/world/layout.js';
+import { tunnels } from '../../js/works/world/door-carve.js';
 
 export const CELL_W = 30; // tiles per screen across (CW in js/works/world/layout.js)
 export const CELL_H = 17; // tiles per screen down (CH in js/works/world/layout.js)
@@ -17,10 +19,10 @@ export const MIN_SIZE = 2; // the Doors panel's limits, kept here so canvas and 
 export const MAX_SIZE = 8;
 export const DEFAULT_SIZE = 4;
 export const TUNNEL_DEPTH = 6; // tiles of rock behind the wall an editor door can tunnel through
-// Solid rock a tunnel must carve or stop at: the room editor's rock set (js collides the same
-// tiles solid). The author tool's own list omits Y and H; the editor is stricter there, so a
-// door never opens onto reinforced wall or a shutter tile that would block the player.
-export const ROCK_TILES = new Set(['#', '%', 'X', 'Y', 'A', 'G', 'H']);
+// Solid rock a tunnel must carve or stop at: the one shared list in js/works/world/layout.js
+// (SOLID_TILE_SET), which the game collides with and the author tool carves with, so editor,
+// author and runtime can never disagree about which tiles are rock (RDA-4).
+export const ROCK_TILES = SOLID_TILE_SET;
 
 export const isRockTile = ch => ROCK_TILES.has(ch);
 export const cellLen = orient => (orient === 'V' ? CELL_H : CELL_W);
@@ -40,6 +42,18 @@ export function normalizeDoor(raw, wall) {
   const wantOff = Number.isFinite(+raw?.off) ? +raw.off : defaultOff(wall?.orient);
   const off = clampInt(wantOff, 1, maxOff(wall?.orient, size));
   return { cell, off, size };
+}
+
+// The options of a door that starts again at the usual place (a move or resize changed its
+// wall), keeping its width and shutter. The usual place on a side wall only holds 4 tiles, so
+// a wider door is given the lowest place that holds it; otherwise nothing could be saved.
+export function startAgain(o, orient) {
+  const keep = {};
+  if (o?.size) keep.size = o.size;
+  if (o?.shutter) keep.shutter = o.shutter;
+  const lowest = maxOff(orient, o?.size || DEFAULT_SIZE);
+  if (defaultOff(orient) > lowest) keep.off = lowest;
+  return keep;
 }
 
 // World tile along the wall (row for a vertical wall, column for a horizontal one) of a
@@ -70,7 +84,7 @@ export function tunnelDepth(at, i) {
   for (let step = 1; ; step++) {
     const ch = at(step, i);
     if (ch === undefined) return { depth, edge: true };
-    if (!ROCK_TILES.has(ch)) return { depth, edge: false };
+    if (!tunnels(ch)) return { depth, edge: false };
     depth = step;
     if (depth > TUNNEL_DEPTH) return { depth, edge: false };
   }
@@ -78,26 +92,71 @@ export function tunnelDepth(at, i) {
 
 // Can the build carve this door here? `others` are doors already on the same wall
 // ({cell, off, size}); `inward` holds one at(step, i) getter per side of the wall.
-// Returns { ok: true } or { ok: false, code, reason } with a short plain-English reason.
+// Returns { ok: true } or { ok: false, code, reason, ... } where reason names the spot as
+// far as the geometry allows and says what to do instead (V3-coverage-3: a refusal that
+// only says "too thick there" leaves a beginner with nowhere to go). Call sites prefix the
+// room/side/rows via doorSpotText + doorRefusalText below.
 export function checkDoor(door, wall, { others = [], inward = [] } = {}) {
-  const no = (code, reason) => ({ ok: false, code, reason });
-  if (!wall || !wall.cells?.length) return no('cell', 'Those rooms do not share a wall, so no door can go there.');
+  const no = (code, reason, extra = {}) => ({ ok: false, code, reason, ...extra });
+  if (!wall || !wall.cells?.length) return no('cell', 'Those rooms do not share a wall, so no door can go there. Move the rooms next to each other on the world map first.');
   const { cell, off, size } = door || {};
   if (!Number.isInteger(size) || size < MIN_SIZE || size > MAX_SIZE)
-    return no('size', `A door must be ${MIN_SIZE} to ${MAX_SIZE} tiles wide.`);
+    return no('size', `A door must be ${MIN_SIZE} to ${MAX_SIZE} tiles wide${Number.isFinite(size) ? ` (this one is ${size} tiles wide)` : ''} — make it ${MIN_SIZE} to ${MAX_SIZE} tiles wide.`, { size });
   if (!Number.isInteger(cell) || cell < 0 || cell >= wall.cells.length)
-    return no('cell', 'That screen has no shared wall for a door.');
+    return no('cell', `${Number.isInteger(cell) ? `Screen ${cell + 1} has` : 'That screen has'} no shared wall for a door${Number.isInteger(cell) ? ` (the rooms touch along ${wall.cells.length} screen${wall.cells.length === 1 ? '' : 's'})` : ''} — pick a screen where the rooms touch.`, { cell });
+  const screenNo = cell + 1;
   if (!Number.isInteger(off) || off < 1)
-    return no('off', wall.orient === 'V' ? 'Too close to the top edge of this screen for a door.' : 'Too close to the left edge of this screen for a door.');
-  if (off > maxOff(wall.orient, size))
-    return no('off', wall.orient === 'V' ? 'Too close to the bottom edge of this screen for a door.' : 'Too close to the right edge of this screen for a door.');
-  if (others.some(o => spansOverlap(door, o))) return no('overlap', 'Another door is already there.');
-  for (const at of inward) for (let i = 0; i < size; i++) {
-    const t = tunnelDepth(at, i);
-    if (t.edge) return no('edge', 'There is no room behind that part of the wall.');
-    if (t.depth > TUNNEL_DEPTH) return no('rock', `Rock behind the wall is too thick there: a door tunnels through at most ${TUNNEL_DEPTH} tiles.`);
+    return no('off', wall.orient === 'V'
+      ? `Too close to the top edge of screen ${screenNo} for a door — move it down at least 1 tile from the top.`
+      : `Too close to the left edge of screen ${screenNo} for a door — move it right at least 1 tile from the left.`, { off, cell });
+  if (off > maxOff(wall.orient, size)) {
+    const over = off - maxOff(wall.orient, size);
+    return no('off', wall.orient === 'V'
+      ? `Too close to the bottom edge of screen ${screenNo} for a door — move it up at least ${over} tile${over === 1 ? '' : 's'}.`
+      : `Too close to the right edge of screen ${screenNo} for a door — move it left at least ${over} tile${over === 1 ? '' : 's'}.`, { off, cell });
+  }
+  if (others.some(o => spansOverlap(door, o)))
+    return no('overlap', 'Another door is already there, overlapping this spot — drag that door aside, make this one smaller, or pick a clear part of the wall.');
+  for (let sIdx = 0; sIdx < inward.length; sIdx++) for (let i = 0; i < size; i++) {
+    // The bottom lane of a side (vertical-wall) door is the walking surface: the floor row
+    // runs under the whole room, so counting it as tunnel rock would refuse every door at
+    // floor level (including the build's own default placement). The lanes the player's
+    // body passes through are the ones with a tunnel limit (templates carve the same way).
+    if (wall.orient === 'V' && i === size - 1) continue;
+    const t = tunnelDepth(inward[sIdx], i);
+    if (t.edge) return no('edge', `There is no room behind tile ${i + 1} of the opening (the wall ends before the room does) — pick a spot with room behind it, or make the room bigger there.`, { lane: i, sideIndex: sIdx });
+    if (t.depth > TUNNEL_DEPTH) {
+      // tunnelDepth stops counting at TUNNEL_DEPTH+1; count the full thickness for the message,
+      // honestly past any bound (V4-ROOMS-2: the old 64-step cap understated thicker rock).
+      let full = t.depth, capped = false;
+      for (let step = t.depth + 1; ; step++) {
+        if (step > 8192) { capped = true; break; }
+        const ch = inward[sIdx](step, i);
+        if (ch === undefined || !tunnels(ch)) break;
+        full = step;
+      }
+      const depthText = capped ? 'more than 8192 tiles' : `${full} tiles`;
+      return no('rock', `Rock behind the wall is too thick there (${depthText} ${wall.orient === 'V' ? 'at this height' : 'at this column'}): a door tunnels through at most ${TUNNEL_DEPTH} tiles. Clear the rock just inside the door to air (within ${TUNNEL_DEPTH} tiles), or pick a thinner part of the wall.`, { depth: full, lane: i, sideIndex: sIdx });
+    }
   }
   return { ok: true };
+}
+
+export const SIDE_EDGE_WORD = { L: 'left', R: 'right', T: 'top', B: 'bottom' };
+// Where a door spot is, in plain words: the room, which edge, and the tiles along it (rows
+// for a side wall, columns for a top/bottom wall), plus the room it leads to when known.
+// e.g. "the right edge of C4, rows 12–15 (door to A9)".
+export function doorSpotText({ room, side, to, a, b } = {}) {
+  const edge = SIDE_EDGE_WORD[side] ? `the ${SIDE_EDGE_WORD[side]} edge${room ? ` of ${room}` : ''}` : null;
+  const vert = side === 'L' || side === 'R';
+  const along = Number.isFinite(a) ? (vert ? `row${a === b ? ` ${a}` : `s ${a}–${b}`}` : `column${a === b ? ` ${a}` : `s ${a}–${b}`}`) : null;
+  return [edge, along].filter(Boolean).join(', ') + (to ? ` (door to ${to})` : '');
+}
+// A refusal with its spot prefixed: "the right edge of C4, rows 12–15 (door to A9): Rock
+// behind the wall is too thick there … Clear the rock …". Empty for an accepted door.
+export function doorRefusalText(res, spot) {
+  if (!res || res.ok) return '';
+  return spot ? `${spot}: ${res.reason}` : res.reason;
 }
 
 // --- canvas geometry (tile units; a tile (c, r) spans [c, c+1) x [r, r+1)) -------------------
@@ -108,6 +167,16 @@ export function doorFrameRect(d) {
   const vert = d.side === 'L' || d.side === 'R';
   if (vert) { const x0 = d.side === 'R' ? d.wall - 1 : d.wall; return { vert, x0, y0: d.a, x1: x0 + 2, y1: d.b + 1 }; }
   const y0 = d.side === 'B' ? d.wall - 1 : d.wall; return { vert, x0: d.a, y0, x1: d.b + 1, y1: y0 + 2 };
+}
+// The door's own tile: the wall tile of the opening (not the tile just
+// inside the room that the frame also covers). With a paint tool active this
+// marker is the part that grabs the door; the inside tile paints like any
+// other tile (V7BEGIN-4, see editor/rooms/tool-state.js).
+export function doorMarkerRect(d) {
+  const vert = d.side === 'L' || d.side === 'R';
+  return vert
+    ? { vert, x0: d.wall, y0: d.a, x1: d.wall + 1, y1: d.b + 1 }
+    : { vert, x0: d.a, y0: d.wall, x1: d.b + 1, y1: d.wall + 1 };
 }
 const rectAround = (cx, cy, half) => ({ x0: cx - half, y0: cy - half, x1: cx + half, y1: cy + half });
 export function doorHandleRect(d, end, half) {
@@ -136,6 +205,7 @@ export function doorHitRects(d, view, tilePx, halfHandle, halfX) {
   return {
     door: d, k: d.k ?? -1, to: d.to, shipped: !!d.shipped,
     body: cssRect(doorFrameRect(d), view, tilePx),
+    marker: cssRect(doorMarkerRect(d), view, tilePx),
     a: cssRect(doorHandleRect(d, 'a', halfHandle), view, tilePx),
     b: cssRect(doorHandleRect(d, 'b', halfHandle), view, tilePx),
     x: d.shipped ? null : cssRect(doorXRect(d, halfX), view, tilePx),

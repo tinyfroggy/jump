@@ -27,7 +27,7 @@
 //
 // This is a door-level model on purpose. It does not check jumps or climbs inside a
 // room; the reach tool (tools/works/reach.mjs) and Play-test do that.
-import { ROOMS, DOOR_TABLE, START_ROOM, bossFlag } from '../rooms.js';
+import { ROOMS, DOOR_TABLE, START_ROOM, WORLDS, bossFlag } from '../rooms.js';
 import { RECTS } from './layout.js';
 import { MODULES } from '../abilities/modules.js';
 
@@ -60,10 +60,22 @@ const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 export const itemLabel = id => id === 'hook' ? HOOK_LABEL : GUN_LABELS[id] || (MODULES[id] && MODULES[id].name) || cap(String(id || ''));
 
 // --- world building (same glyph scan as parseRoom in run.js / spoiler-map.mjs) ----------
-export function worldFromGame({ rooms = ROOMS, doorTable = DOOR_TABLE, rects = RECTS } = {}) {
-  const world = { start: rooms[START_ROOM] ? START_ROOM : Object.keys(rooms)[0], finalRoom: null, rooms: {} };
-  for (const [id, def] of Object.entries(rooms)) {
-    if (!def || !def.map) continue;
+// One map at a time (RDA-7): `world` is the map id ('main' for The Unending Works, or a
+// separate map of your own); only that map's rooms are in the model, its start room is the
+// walk's start (A1 for the Works, the map's start room for a separate map), and its finish
+// is the Registrar room for the Works or the room holding a Goal tile (F) for a separate
+// map. Rooms of other maps used to be mixed into the main graph and reported unreachable.
+export function worldFromGame({ rooms = ROOMS, doorTable = DOOR_TABLE, rects = RECTS, world: worldId = 'main', start = null, finalRoom = null } = {}) {
+  const inWorld = Object.entries(rooms).filter(([, def]) => def && def.map && (def.world || 'main') === worldId);
+  const idsHere = new Set(inWorld.map(([id]) => id));
+  // An explicit start counts only inside the requested map (V1-rooms-world-5): a start from
+  // another map is not in this model at all, so the walk would reach nothing.
+  const startId = start && idsHere.has(start) ? start
+    : worldId !== 'main' && WORLDS[worldId] && idsHere.has(WORLDS[worldId].start) ? WORLDS[worldId].start
+    : (inWorld.find(([, def]) => def.start === true) || [])[0]
+    || (worldId === 'main' && rooms[START_ROOM] ? START_ROOM : (inWorld[0] || [])[0]);
+  const world = { id: worldId, world: worldId, start: startId, finalRoom: null, rooms: {} };
+  for (const [id, def] of inWorld) {
     const params = def.params || {}, used = {}, pickups = [], levers = [], links = [];
     const param = ch => { const k = (used[ch] = (used[ch] || 0) + 1) - 1; const list = params[ch]; return list ? list[k] : undefined; };
     const cols = def.map[0] ? def.map[0].length : 0;
@@ -86,13 +98,19 @@ export function worldFromGame({ rooms = ROOMS, doorTable = DOOR_TABLE, rects = R
       links.push(link);
     }
     world.rooms[id] = {
-      id, name: def.name || id, district: id[0], custom: !!def.custom,
+      id, name: def.name || id, district: id[0], custom: !!def.custom, world: def.world || 'main',
       rects: rects[id] || [], boss: def.boss || null, bossFlag: bossFlag(id, def), trial: TRIAL_ROOMS.has(id),
       cond: def.cond || {}, pickups, levers, links,
     };
-    if (def.boss === 'registrar' && !def.custom) world.finalRoom = id;
+    if (worldId === 'main' && def.boss === 'registrar' && !def.custom) world.finalRoom = id;
+    // A separate map's finish is its Goal tile (F): the first room holding one (author order).
+    if (worldId !== 'main' && !world.finalRoom && def.map.some(l => typeof l === 'string' && l.includes('F'))) world.finalRoom = id;
   }
-  if (!world.finalRoom && world.rooms.C8) world.finalRoom = 'C8';
+  if (worldId === 'main' && !world.finalRoom && world.rooms.C8) world.finalRoom = 'C8';
+  if (finalRoom && idsHere.has(finalRoom)) world.finalRoom = finalRoom;
+  // No link leaves this map's model (a lift/hatch to another map is the author's error to
+  // name; here it simply is not a way anywhere in this map).
+  for (const room of Object.values(world.rooms)) room.links = room.links.filter(l => idsHere.has(l.to));
   return world;
 }
 

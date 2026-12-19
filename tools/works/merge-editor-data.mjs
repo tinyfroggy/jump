@@ -12,11 +12,14 @@
 // The data already in js/works/custom-data.js is the base and is never lost. New things from <work>
 // are added. A clashing drawing name, enemy digit or new room id from <work> is renamed, and
 // everything that refers to it follows. A room changed on both sides keeps the base version unless
-// --prefer-added (listed either way). Then tools/works/author-works.mjs checks the result and
-// regenerates js/works/room-maps.js. If the check fails, both files are put back as they were, and
-// the exit code is 1.
-import { readFileSync, writeFileSync } from 'node:fs';
+// --prefer-added (listed either way). Then tools/works/author-works.mjs checks the result in a
+// throwaway copy (PER-6: the live files are never written before the check passes, and never
+// truncated in place). On success both files are swapped in by rename with the same generation
+// stamp tools/serve.mjs writes; on any failure nothing is changed and the exit code is 1.
+import { cpSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { guardCli, plainMessage } from './cli.mjs';
@@ -27,10 +30,11 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
 // depended-on file (custom-data.js, reached through custom.js) used to die
 // with a full Node stack trace naming absolute paths.
 guardCli('merge-editor-data', ROOT);
-let mergeWork, parseShareFile, validateShareData, RECTS;
+let mergeWork, parseShareFile, validateShareData, RECTS, duplicateJsonKeys;
 try {
   ({ mergeWork } = await import('../../editor/shared/merge.js'));
   ({ parseShareFile, validateShareData } = await import('../../editor/shared/share.js'));
+  ({ duplicateJsonKeys } = await import('../../editor/shared/json-keys.js'));
   ({ RECTS } = await import('../../js/works/world/layout.js'));
 } catch (e) {
   console.error(`merge-editor-data: ${plainMessage(e, ROOT)}`);
@@ -77,6 +81,10 @@ const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
 // written) instead of merging nothing while reporting success.
 const readAdded = text => {
   const body = String(text).replace(/^\uFEFF/, '');
+  // PER-12 as in the editors and the dev server: a repeated key would silently lose work.
+  const jsonText = body.trimStart().startsWith('{') ? body : body.slice(body.indexOf('{'));
+  const dupes = jsonText.length ? duplicateJsonKeys(jsonText) : [];
+  if (dupes.length) throw new Error(dupes.join('\n'));
   // The shipped rooms and this copy's own rooms are known here, so doors, overrides and art
   // layers naming rooms that are neither are refused up front (E3-11), not at save time.
   const shippedTrue = Object.keys(RECTS).filter(id => !(base.rooms || {})[id]);
@@ -116,23 +124,83 @@ const base = parse(beforeData);
 let added;
 try { added = readAdded(readFileSync(file, 'utf8')); } catch (e) { console.error(`Cannot read ${file}: ${e.message}`); process.exit(2); }
 
-const shipped = Object.keys(RECTS).filter(id => !(base.rooms || {})[id]);
+const shippedOf = b => Object.keys(RECTS).filter(id => !((b && b.rooms) || {})[id]);
 let m;
-try { m = mergeWork(base, added, { shipped, takeTheirs: args.includes('--prefer-added') }); }
+try { m = mergeWork(base, added, { shipped: shippedOf(base), takeTheirs: args.includes('--prefer-added') }); }
 catch (e) { console.error(`That work could not be added: ${e.message}. Nothing was changed.`); process.exit(2); }
-for (const n of m.notes) console.log(`- ${n}`);
-if (m.conflicts.length) console.log(`Rooms changed on both sides (${args.includes('--prefer-added') ? 'took the added work' : 'kept the base'}): ${m.conflicts.join(', ')}`);
-if (args.includes('--dry-run')) { console.log('Dry run: nothing written.'); process.exit(0); }
-
-const full = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
-for (const k of KEYS) if (k in m.data) full[k] = m.data[k];
-writeFileSync(DATA, `${HEAD}export default ${JSON.stringify(full, null, 1)};\n`);
-try {
-  execFileSync(process.execPath, [join(ROOT, 'tools/works/author-works.mjs')], { cwd: ROOT, stdio: ['ignore', 'ignore', 'pipe'] });
-} catch (e) {
-  writeFileSync(DATA, beforeData); writeFileSync(MAPS, beforeMaps);
-  console.error(String(e.stderr || e.message).trim());
-  console.error('The combined work does not pass the checks, so nothing was changed.');
-  process.exit(1);
+if (args.includes('--dry-run')) {
+  for (const n of m.notes) console.log(`- ${n}`);
+  if (m.conflicts.length) console.log(`Rooms changed on both sides (${args.includes('--prefer-added') ? 'took the added work' : 'kept the base'}): ${m.conflicts.join(', ')}`);
+  console.log('Dry run: nothing written.');
+  process.exit(0);
 }
+
+// PER-6: validate (and generate the maps) in a throwaway copy first, as the dev server
+// does, so a failing merge — or a crash during the author run — never leaves half-written
+// live files behind. Only a passing candidate is swapped in, by two renames carrying the
+// server's generation stamp (on failure of the second, both files are put back).
+// V1-PER-3: a live dev server in this copy may save while validation runs (seconds). The
+// data file is re-read immediately before the renames; if it changed since the merge
+// base, the merge is recomputed over the freshest data and validated again (up to 3
+// tries), so neither writer's acknowledged work is ever clobbered by the other's renames.
+const validateInCopy = text => {
+  const dir = mkdtempSync(join(tmpdir(), 'jump-merge-'));
+  try {
+    // A dev server saving beside this merge keeps a short-lived `.tmp` file in js/works; copying
+    // one that is renamed away mid-copy would fail the merge with ENOENT.
+    const notTmp = path => !path.endsWith('.tmp');
+    cpSync(join(ROOT, 'js'), join(dir, 'js'), { recursive: true, filter: notTmp });
+    cpSync(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true, filter: notTmp });
+    writeFileSync(join(dir, 'js/works/custom-data.js'), text);
+    // --strict: quality warnings (unsealed gates, boxed foes, over-cap health…) are
+    // refusals on this sharing path, with the plain messages on stderr (LEAD-2).
+    execFileSync(process.execPath, [join(dir, 'tools/works/author-works.mjs'), '--strict'], { cwd: dir, stdio: ['ignore', 'ignore', 'pipe'] });
+    return readFileSync(join(dir, 'js/works/room-maps.js'), 'utf8');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+};
+const putAtomic = (file, content) => {
+  const tmp = `${file}.${process.pid}-${randomUUID()}.tmp`;
+  try { writeFileSync(tmp, content); renameSync(tmp, file); }
+  catch (e) { try { rmSync(tmp, { force: true }); } catch { /* best effort */ } throw e; }
+};
+let baseText = beforeData, mapsBaseline = beforeMaps, finalM = m, written = false;
+for (let attempt = 0; attempt < 3 && !written; attempt++) {
+  const baseNow = parse(baseText);
+  try { finalM = mergeWork(baseNow, added, { shipped: shippedOf(baseNow), takeTheirs: args.includes('--prefer-added') }); }
+  catch (e) { console.error(`That work could not be added: ${e.message}. Nothing was changed.`); process.exit(2); }
+  const full = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
+  for (const k of KEYS) if (k in finalM.data) full[k] = finalM.data[k];
+  const text = `${HEAD}export default ${JSON.stringify(full, null, 1)};\n`;
+  let mapsText;
+  try { mapsText = validateInCopy(text); }
+  catch (e) {
+    console.error(String(e.stderr || e.message).trim());
+    console.error('The combined work does not pass the checks, so nothing was changed.');
+    process.exit(1);
+  }
+  const nowText = readFileSync(DATA, 'utf8');
+  if (nowText !== baseText) {
+    if (attempt === 2) {
+      console.error('The editors saved while I was checking, more than once, so nothing was written and no work was lost. Run me again to add your work on top of the newest data.');
+      process.exit(1);
+    }
+    baseText = nowText;
+    mapsBaseline = readFileSync(MAPS, 'utf8');
+    continue;
+  }
+  const gen = randomUUID();
+  const stamp = t => `${String(t).replace(/\n*$/, '\n')}// jump-generation: ${gen}\n`;
+  try {
+    putAtomic(DATA, stamp(text));
+    putAtomic(MAPS, stamp(mapsText));
+    written = true;
+  } catch (e) {
+    try { putAtomic(DATA, baseText); } catch { /* best effort */ }
+    try { putAtomic(MAPS, mapsBaseline); } catch { /* best effort */ }
+    console.error(`The merged work could not be written (${e.message}), so the files were put back as they were.`);
+    process.exit(1);
+  }
+}
+for (const n of finalM.notes) console.log(`- ${n}`);
+if (finalM.conflicts.length) console.log(`Rooms changed on both sides (${args.includes('--prefer-added') ? 'took the added work' : 'kept the base'}): ${finalM.conflicts.join(', ')}`);
 console.log('Merged and checked: js/works/custom-data.js and js/works/room-maps.js are updated. Commit both together.');

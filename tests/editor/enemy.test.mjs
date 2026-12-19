@@ -84,12 +84,18 @@ test('enemy editor: settings are clamped the way the page offers them', () => {
   assert.equal(clampDamage(0), 1);
   assert.equal(clampDamage(5), 3);
   assert.equal(clampDamage(2.4), 2);
-  assert.equal(clampHealth(500, false), 500, 'plain health keeps gate-valid values up to 999');
-  assert.equal(clampHealth(500, true), 500);
-  assert.equal(clampHealth(5000, false), 999);
-  assert.equal(clampHealth('x', false), 3);
+  // ENT-1: one cap by tier in editor, gate and game (was: plain health kept up to 999 in the
+  // editor while the game played 99).
+  assert.equal(clampHealth(500), 99, 'a plain enemy caps at 99');
+  assert.equal(clampHealth(500, 'mini'), 500, 'a mini-boss caps at 999');
+  assert.equal(clampHealth(500, 'boss'), 500);
+  assert.equal(clampHealth(5000, 'enemy'), 99);
+  assert.equal(clampHealth(5000, 'boss'), 999);
+  assert.equal(clampHealth('x', 'boss'), 3);
   assert.equal(nextFreeDigit({ 1: {}, 2: {}, 4: {} }), '3');
-  assert.equal(nextFreeDigit({ 1: {}, 2: {}, 3: {}, 4: {}, 5: {}, 6: {}, 7: {}, 8: {}, 9: {} }), null);
+  // ENT-4: past 9 the pool continues with spare letters; null only when the whole pool is used.
+  assert.equal(nextFreeDigit({ 1: {}, 2: {}, 3: {}, 4: {}, 5: {}, 6: {}, 7: {}, 8: {}, 9: {} }), 'C');
+  assert.equal(nextFreeDigit(Object.fromEntries('123456789CDEIJNOQTUVWZ'.split('').map(g => [g, {}]))), null);
 });
 
 test('enemy editor: saving a foe keeps defaults out and other fields intact', () => {

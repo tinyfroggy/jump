@@ -47,9 +47,18 @@ const item = (x = 0, y = 0, name = 'bell_flayed') => ({ art: name, layer: 'back'
 // and two drawings placed in room art layers for the Art editor rename path.
 function baseline() {
   const shipped = parseData(readFileSync(join(ROOT, 'js/works/custom-data.js'), 'utf8'));
+  // Only the shipped drawing and enemy: a copy may already hold editor-made foes in the
+  // glyph slots these fixtures use (2, 3, 4, 5, 7, 8), and the matrix must start from
+  // the same free slots on every copy. The shipped pair is a fixture, not live content
+  // (V9-BEG-1 sweep): a beginner may have renamed/deleted the shipped drawing or enemy in
+  // their copy, so guarantee bell_flayed + foe 1 (drawing foe 1 with it) here.
+  const bellFlayed = shipped.sprites?.bell_flayed ? clone(shipped.sprites.bell_flayed) : art('#110a17');
+  const foe1 = shipped.foes?.['1'] ? { ...clone(shipped.foes['1']), sprite: 'bell_flayed' } : { name: 'The Bell-Flayed', base: 'bulwark', hp: 12, sprite: 'bell_flayed', air: false, size: 1 };
   const d = {
-    version: 1, rooms: {}, overrides: {}, doors: [], foes: clone(shipped.foes || {}),
-    sprites: clone(shipped.sprites || {}), scenery: {}, blocks: {}, reskins: {},
+    version: 1, rooms: {}, overrides: {}, doors: [],
+    foes: { 1: foe1 },
+    sprites: { bell_flayed: bellFlayed },
+    scenery: {}, blocks: {}, reskins: {},
   };
   d.sprites.ren_a = art('#aabbcc');
   d.sprites.ren_b = art('#ccbbaa');
@@ -265,8 +274,8 @@ const ACTIONS = {
 
 // R-ART-10: tests spawn tools/serve.mjs alongside the whole suite and other jobs; a starved
 // child can take well over 8 s to answer its first ping. Keep finite but load-tolerant limits:
-// 400 readiness polls (40 s+) and a 30 s per-request timeout.
-const HTTP_TIMEOUT_MS = 30000;
+// 3000 readiness polls (5 min+) and a 180 s per-request timeout.
+const HTTP_TIMEOUT_MS = 180000;
 const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
   const q = httpRequest({ host: '127.0.0.1', port, path, method, headers }, r => {
     let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, body: t }));
@@ -308,6 +317,7 @@ function fastSandbox() {
   mkdirSync(join(dir, 'tools/works'), { recursive: true });
   cpSync(join(ROOT, 'tools/works/rename-log.mjs'), join(dir, 'tools/works/rename-log.mjs'));
   cpSync(join(ROOT, 'tools/works/name-gens.mjs'), join(dir, 'tools/works/name-gens.mjs'));
+  cpSync(join(ROOT, 'tools/works/work-keeping.mjs'), join(dir, 'tools/works/work-keeping.mjs'));
   cpSync(join(ROOT, 'editor/shared/save-merge.js'), join(dir, 'editor/shared/save-merge.js'));
   writeFileSync(join(dir, 'js/works/custom-data.js'), dataFile(baseline()));
   writeFileSync(join(dir, 'js/works/room-maps.js'), 'export const MAPS = {};\nexport const DOOR_TABLE = {};\n');
@@ -398,7 +408,7 @@ test('R-ROOMDATA-3/-4/-5/-6, R-ART-7: every editor save uses its shared real sav
   assert.match(paths, /sectionSaver\(\['foes'\], getData\)/, 'Enemies/Bosses saver owns foes');
   assert.match(paths, /renameSceneryForSave\(latest && latest\.scenery, renamed, renamedBlocks\)/, 'Art rename follow uses the rename scenery helper');
   assert.match(paths, /extraBase: \{ scenery: sc\.base \}/, 'Art rename sends the pre-rename scenery copy as its base');
-  assert.match(paths, /saveSections\(\{ sprites \}, \{ base: \{ sprites: fresh\.sprites \} \}\)/, 'cutPiece sends the sprites snapshot it loaded as base');
+  assert.match(paths, /saveSections\(\{ sprites \}, \{ base: \{ sprites: fresh\.sprites \}, deferWarnings: true \}\)/, 'cutPiece sends the sprites snapshot it loaded as base and defers warnings to its ready toast (V8-persistence-1)');
   assert.match(paths, /saveSections\(\{ sprites: \{ \.\.\.latest\.sprites, \[name\]: sprite \} \}, \{ base: \{ sprites: latest\.sprites \} \}\)/, 'copied drawing saves over the newest sprites base');
   assert.match(paths, /saveSections\(plan\.sections, plan\.opts\)/, 'merged work saves over the snapshot it was merged from');
   assert.match(paths, /opts: \{ base: mine \}/, 'merged work base is the loaded snapshot');
@@ -422,12 +432,16 @@ test('R-ROOMDATA-3/-4/-5/-6, R-ART-7: every editor save uses its shared real sav
   const enemies = srcOf('editor/enemies/enemies.js');
   assert.match(enemies, /enemiesSaver\(\(\) => data\)/, 'Enemies editor merges foes');
   assert.match(enemies, /saveEnemiesEditor\(saver\)/, 'Enemies editor saves through its real save path');
-  assert.match(enemies, /saveCopiedDrawing\(latest, n, copy\)/, 'Enemies editor copied drawing uses the shared save path');
+  assert.match(enemies, /saveCopiedFoeAndDrawing\(saver, latest && latest\.sprites, data\.sprites\)/, 'Enemies editor copied foe+ drawing save together (ENT-16)');
   const bosses = srcOf('editor/bosses/bosses.js');
   assert.match(bosses, /bossesSaver\(\(\) => data\)/, 'Boss editor merges foes');
   assert.match(bosses, /saveBossesEditor\(saver\)/, 'Boss editor saves through its real save path');
   const history = srcOf('editor/shared/history.js');
-  assert.match(history, /saveSections\(target, \{ editor \}\)/, 'History restore stays a deliberate whole-section replacement');
+  // PER-5: restore is a deliberate replacement of what the copy held, but through the merged
+  // path (sections over the newest saved data as base) so work saved meanwhile is merged or
+  // conflicted inside the server queue, never wiped by a baseless whole-data save.
+  assert.match(history, /restoreSave\(target, newest\)/, 'History restore plans its merged save from the newest read');
+  assert.match(history, /saveSections\(plan\.sections, \{ editor, base: plan\.base \}\)/, 'History restore sends sections with base (merged), not a whole-data replace');
 });
 
 test('all editor test fixtures drive the real save paths and pass the real map author gate once combined', async () => {
@@ -458,7 +472,7 @@ test('all editor test fixtures drive the real save paths and pass the real map a
     cpSync(join(ROOT, 'js'), join(checkDir, 'js'), { recursive: true });
     cpSync(join(ROOT, 'tools'), join(checkDir, 'tools'), { recursive: true });
     writeFileSync(join(checkDir, 'js/works/custom-data.js'), dataFile(combined));
-    const r = spawnSync(process.execPath, ['tools/works/author-works.mjs', '--check'], { cwd: checkDir, encoding: 'utf8', timeout: 60000 });
+    const r = spawnSync(process.execPath, ['tools/works/author-works.mjs', '--check'], { cwd: checkDir, encoding: 'utf8', timeout: 240000 });
     assert.equal(r.status, 0, `combined fixture passes author-works: ${r.stderr || r.stdout}`);
   } finally {
     rmSync(checkDir, { recursive: true, force: true });

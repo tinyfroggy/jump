@@ -124,7 +124,9 @@ for (const id of REAL_ROOMS) {
 
 // A room is ready in about a second; a machine under heavy load (the full check beside other
 // work) took over 15 s once (R-PLAY-22, re-audit 8). Generous, finite, and the same for every room.
-const ROOM_READY_MS = 60000;
+// It follows the shared 180 s load-tolerant bound (R-ART-10 / V9-tests-2): a smaller explicit
+// wait expires while the page is merely slow, not wrong.
+const ROOM_READY_MS = 180000;
 
 test('R-PLAY-5: a minified single-file bundle initialises the 8 foes and renders A2 and every room with them', { timeout: 600000 }, async t => {
   if (!process.env.PLAYWRIGHT_CORE) { t.skip('PLAYWRIGHT_CORE not set'); return; }
@@ -138,6 +140,8 @@ test('R-PLAY-5: a minified single-file bundle initialises the 8 foes and renders
     const { chromium } = await import(PW.startsWith('/') ? join(PW, 'index.mjs') : PW);
     browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 1 });
+    page.setDefaultTimeout(ROOM_READY_MS);
+    page.setDefaultNavigationTimeout(ROOM_READY_MS);
     const errors = [];
     page.on('pageerror', e => errors.push(`pageerror: ${e.message}`));
     page.on('console', m => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });

@@ -10,10 +10,10 @@ import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { freePort, startServe } from '../support/serve-kit.mjs';
+import { freePort, startServe, MAX_ATTEMPTS } from '../support/serve-kit.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
-const HTTP_TIMEOUT_MS = 30000;
+const HTTP_TIMEOUT_MS = 180000;
 const get = (port, path) => new Promise((res, rej) => {
   const q = httpRequest({ host: '127.0.0.1', port, path, method: 'GET' }, r => {
     let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, body: t }));
@@ -46,8 +46,12 @@ test('serve-kit: a port lost between pick and spawn is retried on a fresh port (
         const started = await startServe({ cwd: dir, stdio, portPicker });
         srv = started.srv;
         assert.equal(started.up, true, `${stdio}: helper starts despite the first port being held (${started.log().slice(0, 300)})`);
-        assert.equal(started.attempts, 2, `${stdio}: helper retried once after the EADDRINUSE exit`);
-        assert.equal(picks, 2, `${stdio}: port picker produced a second port`);
+        // The contract is "retry on a fresh port until one works, bounded by MAX_ATTEMPTS", not
+        // "exactly one retry": the picker's follow-up freePort() can itself lose the pick/spawn
+        // race under load (that is the very race under test), so attempts may be more than 2.
+        assert.ok(started.attempts >= 2, `${stdio}: helper retried after the EADDRINUSE exit (attempts=${started.attempts})`);
+        assert.ok(started.attempts <= MAX_ATTEMPTS, `${stdio}: retries are bounded (attempts=${started.attempts} <= ${MAX_ATTEMPTS})`);
+        assert.equal(picks, started.attempts, `${stdio}: the port picker was consulted once per attempt`);
         assert.notEqual(started.port, heldPort, `${stdio}: the server moved to another port`);
         assert.match(started.log(), /EADDRINUSE|address already in use/, `${stdio}: first attempt logged the listen failure`);
         const ping = await get(started.port, '/__dev/ping');
@@ -85,7 +89,11 @@ test('serve-kit: a foreign server answering /__dev/ping on the lost port is not 
         srv = started.srv;
         assert.notEqual(started.port, heldPort, `${stdio}: the helper did not settle on the foreign server's port`);
         assert.equal(started.up, true, `${stdio}: our own server came up on a fresh port (${started.log().slice(0, 300)})`);
-        assert.equal(started.attempts, 2, `${stdio}: retried once after its own EADDRINUSE exit`);
+        // Same bounded-retry contract as above: at least one retry, never more than the bound,
+        // and one picker call per attempt (a follow-up pick can lose its own race under load).
+        assert.ok(started.attempts >= 2, `${stdio}: retried after its own EADDRINUSE exit (attempts=${started.attempts})`);
+        assert.ok(started.attempts <= MAX_ATTEMPTS, `${stdio}: retries are bounded (attempts=${started.attempts} <= ${MAX_ATTEMPTS})`);
+        assert.equal(picks, started.attempts, `${stdio}: the port picker was consulted once per attempt`);
         assert.equal(srv.exitCode, null, `${stdio}: the returned child is the live server`);
       } finally {
         if (srv && srv.exitCode === null && srv.signalCode === null) srv.kill();

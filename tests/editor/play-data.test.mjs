@@ -4,9 +4,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  parseGameLog, mergeGameLogs, splitSessions, aggregate, topDeadliest,
+  parseGameLog, mergeGameLogs, splitSessions, aggregate, topDeadliest, logKind,
   heatCells, deathTiles, fmtClock, causeLabel, formatSummary,
 } from '../../editor/shared/play-data-logic.js';
+import { sampleGameLog, SAMPLE_NAME } from '../../editor/play-data/sample-log.js';
 
 const at = (min) => 1_700_000_000_000 + min * 60e3;
 
@@ -163,6 +164,25 @@ test('the summary sentence names the deaths, the hottest tile, the average time 
   assert.match(formatSummary(agg, 'C9'), /^0 deaths here · from 2 play sessions$/);
   const one = aggregate({ events: [{ type: 'session', at: 1 }, { type: 'death', room: 'A1', at: 2, x: 1, y: 2, cause: 'wk_eye' }], heat: {} });
   assert.equal(formatSummary(one, 'A1'), '1 death here · most at 1,2 (eye) · from 1 play session');
+});
+
+test('BEG-14: the bundled sample is a real game log the viewer can read', () => {
+  const log = sampleGameLog();
+  assert.equal(logKind(log), 'game', 'the sample is a game log, not an editor log');
+  const parsed = parseGameLog(log);
+  assert.ok(parsed && parsed.events.length >= 20, 'parses with its events kept');
+  const agg = aggregate(parsed);
+  assert.equal(agg.hasData, true);
+  assert.equal(agg.sessionCount, 2, 'two sessions (a run and a play-test)');
+  assert.ok(agg.rooms.A2.deaths >= 3, 'A2 spike deaths are counted');
+  assert.ok(agg.rooms.B6.timeSec > 0 && agg.rooms.B6.entries >= 1, 'the boss room has time and visits');
+  assert.equal(SAMPLE_NAME.includes('sample'), true, 'named as a made-up example, never passed off as real');
+  // Each call is a fresh copy: mutating one cannot corrupt the next view of the sample.
+  log.events.push({ type: 'death', room: 'A2', at: 1 });
+  log.heat.A2['20,12'] = 99999;
+  const fresh = sampleGameLog();
+  assert.equal(fresh.events.some(e => e.at === 1), false);
+  assert.equal(fresh.heat.A2['20,12'], 200);
 });
 
 test('no log, or an empty one, is honestly empty', () => {

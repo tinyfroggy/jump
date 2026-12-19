@@ -8,6 +8,7 @@
 //   rooms[id]      like, ambience (a room whose sound is borrowed), entries (keyed by the room the
 //                  player comes from), cond (flags such as 'shutter:B1'), params (below)
 //   overrides[id]  params (below)
+//   scenery[id]    likeWall (a room whose painted back wall is borrowed)
 //   params         j / u: [{ to: room }] (lifts and hatches), l: [flag] (levers)
 //   flags          '<kind>:<room>' ('shutter:B1', 'ladder:A2', 'lift:C7'): a flag minted for one
 //                  room, so a renamed room takes its flags along
@@ -21,14 +22,14 @@ export const REF = { ROOM: 'room', ROOM_KEYS: 'room-keys', PARAMS: 'params', FLA
 
 export const ROOM_FIELDS = {
   name: null, rects: null, map: null, world: null, start: null, worldName: null,
-  boss: null, traps: null, music: null,
+  boss: null, traps: null, music: null, foeParams: null,
   like: REF.ROOM, ambience: REF.ROOM,
   entries: REF.ROOM_KEYS,
   params: REF.PARAMS,
   cond: REF.FLAGS,
 };
-export const OVERRIDE_FIELDS = { map: null, params: REF.PARAMS };
-export const SCENERY_FIELDS = { hideSky: null, hideWall: null, sky: null, edgeShadows: null, items: null, tiles: null };
+export const OVERRIDE_FIELDS = { map: null, params: REF.PARAMS, foeParams: null };
+export const SCENERY_FIELDS = { hideSky: null, hideWall: null, sky: null, edgeShadows: null, likeWall: REF.ROOM, likeWallFit: null, items: null, tiles: null };
 // params glyphs that hold room references; every other glyph's settings (signs, lore, NPCs,
 // guns, modules) never name a room.
 export const PARAM_REFS = { j: 'to', u: 'to', l: 'flag' };
@@ -93,7 +94,7 @@ export function roomRefs(data) {
   const out = [], finish = [];
   out.finish = () => { for (const f of finish) f(); finish.length = 0; };
   if (!isObj(data)) return out;
-  for (const [section, fields] of [['rooms', ROOM_FIELDS], ['overrides', OVERRIDE_FIELDS]]) {
+  for (const [section, fields] of [['rooms', ROOM_FIELDS], ['overrides', OVERRIDE_FIELDS], ['scenery', SCENERY_FIELDS]]) {
     if (!isObj(data[section])) continue;
     for (const [id, entry] of Object.entries(data[section])) visitEntry(entry, fields, ref => out.push({ where: `${section}.${id}`, ...ref }), finish);
   }
@@ -121,6 +122,18 @@ export function unknownRoomFields(data) {
 export function remapRoomRefs(data, to) {
   const res = { dropped: [], selfDoors: [] };
   if (!isObj(data) || !to || !to.size) return res;
+  // A rename target must be free: renaming onto a key that stays would silently overwrite
+  // that room in the section re-key below (RDA A6). Refuse before anything changes; the
+  // merge machinery allocates fresh ids, so this only stops a careless direct caller.
+  for (const [from, target] of to) {
+    if (target === null || target === from) continue;
+    for (const section of ROOM_SECTIONS) {
+      if (isObj(data[section]) && Object.hasOwn(data[section], target) && !to.has(target)) {
+        res.errors = [...(res.errors || []), `${section}.${target} already exists (rename ${from} -> ${target})`];
+      }
+    }
+  }
+  if (res.errors) return res;
   const rid = id => (typeof id === 'string' && to.has(id) ? to.get(id) : id);
   // 1. the references inside entries (before the keys move, while every entry is reachable)
   const refs = roomRefs(data);

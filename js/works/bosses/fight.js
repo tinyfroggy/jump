@@ -179,6 +179,7 @@ export function stepFight(world, e, dt) {
     st.phase = target; st.move = 0; st.mode = 'move';
     startMove(st, plan.phases[target].moves[0]);
     clearOwnShots(world, e);
+    e.specialAt = e.animT || 0; // a tagged drawing's special run plays for the phase change (art-anim.js)
     play('portal', { e, ev: 'phase' });
     if (world.effects && world.effects.addShake) world.effects.addShake(4);
     burstAt(world, c.x, c.y, 18);

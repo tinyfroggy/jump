@@ -16,6 +16,7 @@
 // Pure data in, data out (also used by tests in Node).
 
 import { remapRoomRefs } from './room-refs.js';
+import { FOE_GLYPH_POOL } from '../../js/works/custom/custom.js';
 
 const MAPS = ['rooms', 'overrides', 'foes', 'sprites', 'scenery', 'blocks', 'reskins'];
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -259,7 +260,7 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
   // it to a block that does not exist (NEW-rooms-data-1).
   for (const sc of Object.values(th.scenery)) if (isObj(sc) && isObj(sc.tiles)) for (const k of Object.keys(sc.tiles)) { const v = sc.tiles[k]; if (typeof v === 'string' && blockTo.has(v)) sc.tiles[k] = blockTo.get(v); }
 
-  // 2. enemies (digits 1-9 in the room maps)
+  // 2. enemies (their glyphs in the room maps: digits 1-9, then spare letters — ENT-4)
   const glyphTo = new Map(), claimedFoes = new Set(), reservedFoes = new Set();
   for (const [g, f] of Object.entries(th.foes)) {
     if (has(mine.foes, g) && same(mine.foes[g], f)) reservedFoes.add(g);
@@ -273,10 +274,10 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
     const candidates = sameDrawingKeys(mine.foes, f, 'sprite');
     const existing = candidates.find(k => !claimedFoes.has(k) && !reservedFoes.has(k) && ![...glyphTo.values()].includes(k));
     if (existing) { glyphTo.set(g, existing); claimedFoes.add(existing); continue; } // already merged under that digit
-    const free = [...'123456789'].find(d => !has(mine.foes, d) && !has(th.foes, d) && ![...glyphTo.values()].includes(d) && !claimedFoes.has(d));
+    const free = [...FOE_GLYPH_POOL].find(d => !has(mine.foes, d) && !has(th.foes, d) && ![...glyphTo.values()].includes(d) && !claimedFoes.has(d));
     if (!free) {
       if (candidates.length) { glyphTo.set(g, candidates[0]); continue; } // identical foe already there: keep the placement
-      notes.push(`enemy ${g} (${f.name}, theirs): all nine enemy slots are used, so it was left out`); glyphTo.set(g, null); continue;
+      notes.push(`enemy ${g} (${f.name}, theirs): all ${FOE_GLYPH_POOL.length} enemy glyphs are used, so it was left out`); glyphTo.set(g, null); continue;
     }
     glyphTo.set(g, free); claimedFoes.add(free); notes.push(`enemy ${g} (${f.name}, theirs) is now enemy ${free}`);
   }
@@ -285,8 +286,41 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
     for (const [g, f] of Object.entries(th.foes)) if (glyphTo.get(g) !== null) foes[glyphTo.has(g) ? glyphTo.get(g) : g] = f;
     th.foes = foes;
     const remap = rows => (Array.isArray(rows) ? rows : []).map(r => typeof r === 'string' ? [...r].map(c => (glyphTo.has(c) ? (glyphTo.get(c) || '.') : c)).join('') : r);
+    // ENT-7/V3-content-4: per-placement tunings follow their PLACEMENTS through the glyph
+    // remap. When two of their glyphs land on one target (identical foes, pool exhausted),
+    // a per-key copy would overwrite one list with the other and leave the merged room with
+    // fewer settings than placements — work its own gate refuses. So rebuild each touched
+    // def's lists positionally: walk the NEW map, each placement takes the tuning its
+    // source placement (same cell, old glyph) carried.
+    const rebuildFoeParams = (def, oldMap) => {
+      if (!isObj(def) || !isObj(def.foeParams) || !Array.isArray(oldMap) || !Array.isArray(def.map)) return;
+      const oldIndex = new Map();
+      const seen = {};
+      oldMap.forEach((row, r) => { for (let c = 0; c < String(row).length; c++) { const ch = row[c]; oldIndex.set(`${ch}@${c},${r}`, seen[ch] || 0); seen[ch] = (seen[ch] || 0) + 1; } });
+      const out = {}, sources = {};
+      def.map.forEach((row, r) => {
+        for (let c = 0; c < String(row).length; c++) {
+          const to = row[c];
+          const from = String(oldMap[r] || '')[c];
+          if (from === undefined) continue;
+          const target = glyphTo.has(from) ? glyphTo.get(from) : from;
+          if (!target || target !== to || !Object.hasOwn(foes, to)) continue; // only defined foe glyphs carry tunings
+          (sources[to] ||= new Set()).add(from);
+          const list = Array.isArray(def.foeParams[from]) ? def.foeParams[from] : [];
+          (out[to] ||= []).push(list[oldIndex.get(`${from}@${c},${r}`)] ?? {});
+        }
+      });
+      for (const [to, froms] of Object.entries(sources)) {
+        if (froms.size > 1) notes.push(`enemies ${[...froms].sort().join(' and ')} are the same foe, so both are now enemy ${to} here — their per-copy tunings were combined placement by placement`);
+      }
+      if (Object.keys(out).length) def.foeParams = out; else delete def.foeParams;
+    };
+    const mapsBefore = new Map();
+    for (const r of Object.values(th.rooms)) if (isObj(r) && Array.isArray(r.map)) mapsBefore.set(r, r.map);
+    for (const o of Object.values(th.overrides)) if (isObj(o) && Array.isArray(o.map)) mapsBefore.set(o, o.map);
     for (const r of Object.values(th.rooms)) if (isObj(r)) r.map = remap(r.map);
     for (const o of Object.values(th.overrides)) if (isObj(o)) o.map = remap(o.map);
+    for (const [def, oldMap] of mapsBefore) rebuildFoeParams(def, oldMap);
   }
 
   // 3. new rooms: the same id in a different place is a different room -> the next free number.

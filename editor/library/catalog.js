@@ -10,7 +10,10 @@
 //             (editor/studio/workspaces.js; the pages act on #brush=, #boss=, #copy=, #redraw=)
 import { GLYPHS, BLOCK_BASES } from '../shared/common.js';
 import { paramList } from '../texts/texts-core.js';
-import { GAME_ENEMIES, GAME_BOSS_INFO, GAME_BOSSES, GAME_TRAPS, TRAP_KINDS, GAME_NPCS, GAME_GUNS, GAME_MODULES, GAME_LORE, NEW_ROOM_PIECES } from '../shared/game-things.js';
+import { GAME_ENEMIES, GAME_BOSS_INFO, GAME_BOSSES, GAME_TRAPS, TRAP_KINDS, GAME_NPCS, GAME_GUNS, GAME_MODULES, GAME_LORE, NEW_ROOM_PIECES, HERO_INFO } from '../shared/game-things.js';
+import { floatsText, humanSpriteName } from '../shared/words.js'; // plain words first (BEG-6, V1-studio-2)
+import { paintKeyText } from '../shared/shortcut-table.js'; // honest press-this-key claims (V2-beginner-3)
+import { foeTier, tunedPlacements } from '../shared/foe-core.js';
 
 export const CATEGORIES = [
   { id: 'enemies', label: 'Enemies', icon: 'skull', blurb: 'Every enemy, the game\'s and yours.' },
@@ -60,9 +63,9 @@ export function currentMaps(data, shipped) {
 // Each room's params and boss, the shipped ones with your changes on top.
 export function currentMeta(data, rooms) {
   const out = {};
-  for (const [id, m] of Object.entries(rooms || {})) { const mm = m && typeof m === 'object' ? m : {}; out[id] = { name: mm.name, boss: mm.boss, traps: mm.traps, params: mm.params || {} }; }
-  for (const [id, o] of Object.entries((data && data.overrides) || {})) if (out[id] && o && o.params) out[id] = { ...out[id], params: o.params };
-  for (const [id, r] of Object.entries((data && data.rooms) || {})) if (r) out[id] = { name: r.name || id, boss: r.boss, traps: r.traps, params: r.params || {} };
+  for (const [id, m] of Object.entries(rooms || {})) { const mm = m && typeof m === 'object' ? m : {}; out[id] = { name: mm.name, boss: mm.boss, traps: mm.traps, params: mm.params || {}, foeParams: mm.foeParams || {} }; }
+  for (const [id, o] of Object.entries((data && data.overrides) || {})) if (out[id] && o && (o.params || o.foeParams)) out[id] = { ...out[id], ...(o.params ? { params: o.params } : {}), ...(o.foeParams ? { foeParams: o.foeParams } : {}) };
+  for (const [id, r] of Object.entries((data && data.rooms) || {})) if (r) out[id] = { name: r.name || id, boss: r.boss, traps: r.traps, params: r.params || {}, foeParams: r.foeParams || {} };
   return out;
 }
 const byRoom = (a, b) => {
@@ -111,28 +114,32 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
   const art = (key, from = 'game') => ({ key: key || null, from });
   const push = e => { out.push({ usedIn: [], usedBy: [], stats: [], actions: [], mine: false, words: '', ...e }); };
   const cover = (...keys) => keys.forEach(k => k && covered.add(k));
+  const ownFoes = Object.keys(D.foes); // existing own foes win their paint digit (shortcut-table rank 4)
   const redrawnStat = k => (redrawnAs(k) ? [['Redrawn as', redrawnAs(k)]] : []);
 
   // Enemies: the game's thirteen, then yours.
   for (const [ch, g] of Object.entries(GAME_ENEMIES)) {
     cover(g.sprite);
-    push({ id: `enemy:${ch}`, cat: 'enemies', label: g.name, sub: `${g.hp} health · glyph ${ch}`, blurb: g.blurb, art: art(redrawnAs(g.sprite) || g.sprite, redrawnAs(g.sprite) ? 'mine' : 'game'),
-      stats: [['Health', g.hp], ['Glyph', ch], ['Floats', g.air ? 'yes' : 'no'], ...(size(g.sprite) ? [['Picture size', size(g.sprite)]] : []), ...redrawnStat(g.sprite)],
+    push({ id: `enemy:${ch}`, cat: 'enemies', label: g.name, sub: `${g.hp} health · ${paintKeyText(ch, '', { ownFoes })}`, blurb: g.blurb, art: art(redrawnAs(g.sprite) || g.sprite, redrawnAs(g.sprite) ? 'mine' : 'game'),
+      stats: [['Health', g.hp], ['Paint key', ch], ['Moves', floatsText(g.air)], ...(size(g.sprite) ? [['Picture size', size(g.sprite)]] : []), ...redrawnStat(g.sprite)],
       usedIn: roomsWithGlyph(M, ch),
-      actions: [place(ch, 'it'), act('copy', 'Make my own', 'plus', 'enemies', `copy=${ch}`, `A new enemy of yours from the ${g.name}: its look, movement and health, ready to change.`), redraw(g.sprite)],
+      actions: [place(ch, 'it'), act('copy', 'Make my own', 'plus', 'enemies', `copy=${ch}`, g.own
+        ? `A new enemy of yours from the ${g.name}: its look and health, moving like a ${g.base} one (the ${g.name}'s own moves are its alone), ready to change.`
+        : `A new enemy of yours from the ${g.name}: its look, movement and health, ready to change.`), redraw(g.sprite)],
       words: `${g.name} enemy foe monster ${g.base} ${g.sprite}` });
   }
   for (const [gl, f] of Object.entries(D.foes).sort(([a], [b]) => a.localeCompare(b))) {
     if (!f) continue;
-    const boss = !!f.boss, nph = f.fight && f.fight.phases ? f.fight.phases.length : 0;
-    push({ id: `foe:${gl}`, cat: boss ? 'bosses' : 'enemies', mine: true, label: f.name || (boss ? 'Boss' : 'Enemy'), sub: `Yours · ${f.hp || '?'} health · number ${gl}`,
-      blurb: `Your ${boss ? 'boss' : 'enemy'}: it moves like a ${f.base || 'crawler'}${boss ? (nph ? `, with a ${nph}-phase fight` : ', with no fight planned yet') : ''}.`,
+    const tier = foeTier(f), boss = tier !== 'enemy', nph = f.fight && f.fight.phases ? f.fight.phases.length : 0;
+    const tierWord = tier === 'mini' ? 'mini-boss' : tier;
+    push({ id: `foe:${gl}`, cat: boss ? 'bosses' : 'enemies', mine: true, label: f.name || (boss ? 'Boss' : 'Enemy'), sub: `Yours · ${tierWord} · ${f.hp || '?'} health · ${paintKeyText(gl, '', { ownFoes })}`,
+      blurb: `Your ${tierWord}: it moves like a ${f.base || 'crawler'}${tier === 'boss' ? (nph ? `, with a ${nph}-phase fight` : ', with no fight planned yet') : tier === 'mini' ? `, with a health bar${f.reward === 'vessel' ? ' and a heart piece where it falls' : ''}` : ''}${f.fight && tier !== 'boss' ? ' (a fight plan is kept but unused until it is a boss)' : ''}.`,
       art: art(f.sprite && Object.hasOwn(D.sprites, f.sprite) ? f.sprite : null, 'mine'),
-      stats: [['Health', f.hp || '?'], ['Number', gl], ['Moves like', f.base || 'crawler'], ...(f.size > 1 ? [['Size', `${f.size}x`]] : []), ...(f.speed && f.speed !== 1 ? [['Speed', `${f.speed}x`]] : []), ...(f.damage > 1 ? [['Damage', f.damage]] : [])],
+      stats: [['Kind', tier === 'mini' ? 'Mini-boss' : tier === 'boss' ? 'Boss' : 'Enemy'], ['Health', f.hp || '?'], ['Painted with key', gl], ['Moves like', f.base || 'crawler'], ...(tunedPlacements(META, gl) ? [['Tuned placements', tunedPlacements(META, gl)]] : []), ...(f.size > 1 ? [['Size', `${f.size}x`]] : []), ...(f.speed && f.speed !== 1 ? [['Speed', `${f.speed}x`]] : []), ...(f.damage > 1 ? [['Damage', f.damage]] : [])],
       usedIn: roomsWithGlyph(M, gl),
-      actions: [place(gl, 'it'), act('open', boss ? 'Open in Bosses' : 'Open in Enemies', 'pencil', boss ? 'bosses' : 'enemies', boss ? `boss=${encodeURIComponent(gl)}` : `enemy=${gl}`, 'Change its settings.'),
+      actions: [place(gl, 'it'), act('open', boss ? 'Open in Bosses' : 'Open in Enemies', 'pencil', boss ? 'bosses' : 'enemies', boss ? `boss=${encodeURIComponent(gl)}` : `enemy=${encodeURIComponent(gl)}`, 'Change its settings.'),
         ...(f.sprite && Object.hasOwn(D.sprites, f.sprite) ? [act('draw', 'Edit its drawing', 'image', 'art', `sprite=${encodeURIComponent(f.sprite)}`, 'Open its drawing in Art.')] : [])],
-      words: `${f.name || ''} ${f.base || ''} ${f.sprite || ''} mine yours ${boss ? 'boss' : 'enemy'}` });
+      words: `${f.name || ''} ${f.base || ''} ${f.sprite || ''} mine yours ${tier}` });
   }
 
   // Bosses: the game's seven (the story bosses and the four mini bosses).
@@ -143,7 +150,7 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
     push({ id: `boss:${k}`, cat: 'bosses', label: b.name, sub: `${b.mini ? 'Mini boss · ' : ''}${b.hp} health · ${b.phases} phases · ${b.room}`, blurb: b.blurb, art: art(redrawnAs(b.sprite) || b.sprite, redrawnAs(b.sprite) ? 'mine' : 'game'),
       stats: [['Health', b.hp], ['Phases', b.phases], ['Its room', b.room], ['Kind', b.mini ? 'Mini boss (optional, keeps a heart piece)' : 'Boss'], ...redrawnStat(b.sprite)],
       usedIn: where,
-      actions: [act('place', 'Put in my room', 'tiles', 'rooms', `boss=${k}`, 'It fights in the room of yours you have open in the Room editor (Room › Boss).'), redraw(b.sprite), openRoom(b.room)],
+      actions: [act('place', 'Put in my room', 'tiles', 'rooms', `boss=${k}`, 'It fights in the room of yours you have open in the Room editor. This is that room\'s Boss choice (Room › Boss) — the one way to put a game boss in a room, wherever you clicked it from.'), redraw(b.sprite), openRoom(b.room)],
       words: `${b.name} boss fight ${k} ${b.parts.join(' ')}` });
   }
 
@@ -162,7 +169,7 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
   for (const ch of ['^', 'v', '<', '>', '~', '%']) {
     const g = GLYPHS[ch], k = GLYPH_ART[ch];
     cover(k);
-    push({ id: `trap-tile:${ch}`, cat: 'traps', label: g.name, sub: `Hazard tile · glyph ${ch}`, blurb: BLURBS[ch] || '', art: art(has(k) ? k : null),
+    push({ id: `trap-tile:${ch}`, cat: 'traps', label: g.name, sub: `Hazard tile · ${paintKeyText(ch, '', { ownFoes })}`, blurb: BLURBS[ch] || '', art: art(has(k) ? k : null),
       stats: [['Glyph', ch]], usedIn: roomsWithGlyph(M, ch),
       actions: [place(ch, 'it')], words: `${g.name} trap hazard ${ch} spikes slag crumbling` });
   }
@@ -175,6 +182,17 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
       usedIn: roomsWithParam(META, 'n', id),
       actions: [place('n', 'an NPC (then pick who it is under Texts and settings)'), redraw(n.sprite), act('texts', 'Their lines', 'text', 'texts', '', 'What they say, in the Text editor.')],
       words: `${n.name} ${id} npc person talk people` });
+  }
+
+  // The hero as a character (ENT-15): one read-only card above its poses.
+  {
+    const poses = Object.keys(game).filter(k => /^player_/.test(k)).length;
+    push({ id: 'hero:card', cat: 'hero', label: HERO_INFO.name, sub: `The player · ${HERO_INFO.hearts} hearts · sword ${HERO_INFO.swordDamage}`,
+      blurb: HERO_INFO.blurb, art: art(has('player_idle') ? 'player_idle' : null),
+      stats: [['Hearts', HERO_INFO.hearts], ['Sword damage', HERO_INFO.swordDamage], ['Poses', poses], ['Numbers', 'in the game code (js/tuning.js)']],
+      actions: [act('kit', 'Redraw the hero', 'hero', 'hero', '', 'Every pose of the hero on one page.'),
+        ...(has('player_idle') ? [redraw('player_idle')] : [])],
+      words: 'hero player character hearts sword' });
   }
 
   // Hero poses and weapons.
@@ -195,7 +213,7 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
     if (ch === '.') continue;
     const k = GLYPH_ART[ch];
     cover(k);
-    push({ id: `tile:${ch}`, cat: 'blocks', label: g.name, sub: `${g.group === 'hazard' ? 'Hazard' : 'Terrain'} · glyph ${ch}${g.key ? ` · key ${g.key}` : ''}`, blurb: BLURBS[ch] || '', art: art(has(k) ? k : null),
+    push({ id: `tile:${ch}`, cat: 'blocks', label: g.name, sub: `${g.group === 'hazard' ? 'Hazard' : 'Terrain'} · ${paintKeyText(ch, '', { ownFoes })}`, blurb: BLURBS[ch] || '', art: art(has(k) ? k : null),
       stats: [['Glyph', ch], ...(g.key ? [['Key', g.key]] : [])], usedIn: roomsWithGlyph(M, ch),
       actions: [place(ch, 'it'), ...(has(k) ? [copyArt(k)] : [])], words: `${g.name} ${g.group} block tile terrain ${ch}` });
   }
@@ -211,7 +229,7 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
   for (const ch of ['o', 'r', 'S', 'k', 'F', 'i']) {
     const g = GLYPHS[ch], k = GLYPH_ART[ch];
     cover(k);
-    push({ id: `item:${ch}`, cat: 'items', label: g.name, sub: `Item · glyph ${ch}`, blurb: BLURBS[ch], art: art(has(k) ? redrawnAs(k) || k : null, redrawnAs(k) ? 'mine' : 'game'),
+    push({ id: `item:${ch}`, cat: 'items', label: g.name, sub: `Item · ${paintKeyText(ch, '', { ownFoes })}`, blurb: BLURBS[ch], art: art(has(k) ? redrawnAs(k) || k : null, redrawnAs(k) ? 'mine' : 'game'),
       stats: [['Glyph', ch], ...(ch === 'F' ? [['Goes in', 'your own maps']] : []), ...(has(k) ? redrawnStat(k) : [])], usedIn: roomsWithGlyph(M, ch),
       actions: [place(ch, 'it'), ...(has(k) ? [redraw(k)] : []), ...(ch === 'S' || ch === 'i' ? [act('texts', 'Their words', 'text', 'texts', '', 'Every sign and lore plate in the Text editor.')] : [])],
       words: `${g.name} item pickup ${ch}` });
@@ -238,7 +256,7 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
     const k = GLYPH_ART[ch];
     cover(k);
     const inNew = NEW_ROOM_PIECES.includes(ch);
-    push({ id: `piece:${ch}`, cat: 'pieces', label: g.name, sub: `Room piece · glyph ${ch}${inNew ? '' : ' · game rooms only'}`, blurb: BLURBS[ch] || '', art: art(has(k) ? k : null),
+    push({ id: `piece:${ch}`, cat: 'pieces', label: g.name, sub: `Room piece · ${paintKeyText(ch, '', { ownFoes })}${inNew ? '' : ' · game rooms only'}`, blurb: BLURBS[ch] || '', art: art(has(k) ? k : null),
       stats: [['Glyph', ch], ['In your rooms', inNew ? 'yes' : 'no: it needs links set up by hand']], usedIn: roomsWithGlyph(M, ch),
       actions: [place(ch, 'it')], words: `${g.name} piece special ${ch}` });
   }
@@ -262,7 +280,7 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
   // Everything else the game draws.
   for (const k of Object.keys(game).sort()) {
     if (covered.has(k)) continue;
-    push({ id: `art:${k}`, cat: 'art', label: k, sub: `${artGroup(k)} · ${size(k)}`, blurb: 'Part of the game\'s art. Redraw it and yours shows wherever the game draws it.',
+    push({ id: `art:${k}`, cat: 'art', label: humanSpriteName(k), sub: `${artGroup(k)} · ${size(k)} · ${k}`, blurb: 'Part of the game\'s art. Redraw it and yours shows wherever the game draws it.',
       art: art(redrawnAs(k) || k, redrawnAs(k) ? 'mine' : 'game'), stats: [['Size', size(k)], ['Frames', (game[k].frames || []).length], ...redrawnStat(k)],
       actions: [redraw(k), copyArt(k)], words: `${k} ${artGroup(k)}` });
   }

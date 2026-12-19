@@ -38,6 +38,9 @@ js/works/custom-data.shipped.json
 # Dev server rename history for stale editor saves (tools/serve.mjs; local, never committed).
 js/works/.custom-data-renames.json
 
+# Deletions recorded while the outside work copy was unwritable (tools/serve.mjs; local, never committed).
+js/works/.custom-data-deletions.json
+
 # The generated enemy/boss/trap picture page (tools/works/enemy-trap-catalog.mjs regenerates it).
 enemies-traps.html
 boss-shots/

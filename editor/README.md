@@ -13,11 +13,14 @@ editor/
     search.js           Ctrl+K: actions, rooms, drawings, enemies, bosses, texts in one ranked list. Pure.
     studio.js           frames, rail, tabs, finder, keys, save light
     play-dock.js        Play: the game in a panel beside the editors, reloaded on every save
+    play-options.js     the one Play vocabulary (where / which room / Everything or Sword only), and the Play popover's choices (BEG-16). Pure.
     studio.css
   shared/             used by every editor
     theme.css           colours, type and the base look (the design tokens are at the top)
     common.js           data loading and saving, KINDS (drawing sizes), small DOM helpers
     embed.js            makes a page work inside the Studio (and sends it there when opened alone)
+    press-ready.js      press-on-ready queue: a Studio press waits until the page's boot bound its handlers (BEG-1). Pure.
+    words.js            plain words first: room names before ids, named depths, paint keys (BEG-6). Pure.
     icons.js            the icon set, automatic button icons (data-noicon turns them off), tips
     game-things.js      the game's enemies, bosses, people, guns, modules and lore, in plain words. Pure.
     inspector.js        the "About it" card: picture, numbers, where it is used, what you can do
@@ -53,7 +56,8 @@ can import it under Node.
 
   | Message | From | Meaning |
   |---|---|---|
-  | `studio:hello` | page | the page is ready (the Studio then sends anything it queued) |
+  | `studio:hello` | page | the page frame is up (the Studio then sends anything it queued) |
+  | `studio:ready` | page | the page's boot bound its handlers (`markBooted()` in embed.js); queued presses flush then, never onto a handler-less button |
   | `studio:hash` | page | the page's own hash changed; the Studio updates its address and view |
   | `studio:dirty` | page | unsaved changes or not (read from the page's `#state` line) |
   | `studio:saved` | page | a save reached the game; the other frames reload when next shown |
@@ -76,9 +80,11 @@ can import it under Node.
   | `#copy=<glyph>` | Enemies | a new enemy of yours made from a game enemy (look, movement, health) |
   | `#cat=bosses&item=boss:clerk` | Library | that kind and that thing |
 
-- **Play** opens the game beside the editors (`studio/play-dock.js`) at the room open in Rooms, or
-  the room you last opened. It reloads after every `studio:saved`, and the game's "Back to the
-  editor" button (it runs with `embed=1`) closes it.
+- **Play** (one concept, `studio/play-options.js`) opens a popover — where (beside the editors
+  or a new tab), which room, and start with (Everything / Sword only) — then plays in the dock
+  (`studio/play-dock.js`) at that room, or the room open in Rooms, or the room you last opened.
+  The dock reloads after every `studio:saved`, and the game's "Back to the editor" button (it
+  runs with `embed=1`) closes it. The Room editor's own `P` still plays the room being painted.
 - **Saving stays per editor,** exactly as before: each editor posts its sections to
   `/__dev/custom`. The Studio only shows the result: the save light and the dots on the rail.
 

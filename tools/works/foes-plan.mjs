@@ -20,11 +20,12 @@ import { guardCli, plainMessage } from './cli.mjs';
 // Node stack trace naming absolute paths.
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 guardCli('foes-plan', ROOT);
-let MAPS, DOOR_TABLE, RECTS, OLD;
+let MAPS, DOOR_TABLE, RECTS, OLD, ROOM_DEFS;
 try {
   ({ MAPS, DOOR_TABLE } = await import('../../js/works/room-maps.js'));
   ({ RECTS } = await import('../../js/works/world/layout.js'));
   ({ ADDED: OLD } = await import('./foes-added.mjs'));
+  ({ ROOMS: ROOM_DEFS } = await import('../../js/works/rooms.js'));
 } catch (e) {
   console.error(`foes-plan: ${plainMessage(e, ROOT)}`);
   process.exit(1);
@@ -86,6 +87,12 @@ const plan = {};
 const print = process.argv.includes('--print');
 for (const id of Object.keys(MAPS)) {
   if (SKIP.has(id)) continue;
+  // The density pass plans the shipped rooms only. An editor-made room already holds
+  // exactly the foes its author placed; stamping planned foes into it (and demanding a
+  // re-plan whenever a beginner adds a room) would change their map behind their back
+  // and make their work unshareable until they commit this generated plan too
+  // (V2-BEG-12).
+  if (ROOM_DEFS && ROOM_DEFS[id] && ROOM_DEFS[id].custom) continue;
   const g = MAPS[id].map(l => l.split(''));
   for (const [c, r, ch] of OLD[id] || []) if (g[r][c] === ch) g[r][c] = '.'; // forget an older plan (if stamped)
   const H = g.length, W = g[0].length;

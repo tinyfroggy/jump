@@ -13,7 +13,7 @@ import { RECTS } from './layout.js';
 import { FOE_OF, AIR_FOES, AIR_CENTRED } from '../foes/roles.js';
 import { BOSSES as BOSS_REGISTRY } from '../bosses/registry.js';
 import { bestiaryPens } from './bestiary.js';
-import { customFoes } from '../custom/custom.js';
+import { customFoes, foeTier } from '../custom/custom.js';
 import { enemyKindDef, enemyKinds } from '../../entities/enemy.js';
 import { ROOMS as AMBIENCE_ROOMS } from '../audio/ambience.js';
 
@@ -93,12 +93,15 @@ export function showMeRoster() {
     if (!k || k.target) return;
     seen.add(kind);
     const f = custom.get(kind), pen = penByKind.get(kind);
-    const isBoss = !!(f && f.boss) || !!k.boss;
+    // Editor-made tiers (ENT-8): a mini-boss joins the mini group, a boss the boss group.
+    const tier = f ? foeTier(f) : null;
+    const isBoss = tier ? tier !== 'enemy' : !!k.boss;
+    const group = tier === 'mini' ? 'mini' : isBoss ? 'boss' : 'enemy';
     out.push({
       key: `foe:${kind}`,
       label: foeName(kind, f, pen),
-      tag: TAG[isBoss ? 'boss' : 'enemy'],
-      group: isBoss ? 'boss' : 'enemy',
+      tag: TAG[group] || TAG.enemy,
+      group,
       glyph,
       kind,
       air: !!(air || (pen && pen.air) || k.air),

@@ -28,6 +28,98 @@ test('rock behind a door keeps the tile inside the door', () => {
   assert.match(friendlyMessage(p), /behind a door/);
 });
 
+// V7-rooms-3: reach and entry fairness report the same buried door in near-identical words.
+// The Checks panel shows ONE plain warning naming the door and the cause (the floor covers it).
+test('a buried door is one warning in plain words, not two near-identical ones', () => {
+  const reach = 'A10: no spot to arrive on from the door from A9 — clear the doorway so the hero lands inside the room';
+  const fairness = 'A10: no arrival spot from the door from A9 — clear the doorway so the hero lands inside the room';
+  const problems = parseProblems([reach, fairness]);
+  assert.equal(problems.length, 1, 'the two reports of one buried door dedupe to one problem');
+  assert.equal(problems[0].kind, 'door-buried');
+  assert.equal(problems[0].room, 'A10');
+  const text = friendlyMessage(problems[0]);
+  assert.match(text, /The floor covers the door from A9/);
+  assert.match(text, /inside A10/);
+  assert.match(text, /Clear the tiles in front of the door, or move the door/);
+  // Two different buried doors (different neighbours) stay two warnings.
+  const two = parseProblems([reach, 'A10: no arrival spot from the door from A1 — clear the doorway so the hero lands inside the room']);
+  assert.equal(two.length, 2);
+  // Rooms are counted once each for the chip.
+  assert.deepEqual(countByRoom(problems), { A10: 1 });
+});
+
+// V8-RM-3: the author's buried-door line (the door-landing judge), the reach line and the
+// fairness line are one fault. The Checks panel shows it once, in the floor remedy's words.
+test('a buried door is one Checks warning with the floor remedy (V8-RM-3)', () => {
+  const author = 'A10: the door to A9 (L) is covered by the floor — clear the tiles in front of it or move the door';
+  const reach = 'A10: no spot to arrive on from the door from A9 — clear the doorway so the hero lands inside the room';
+  const fairness = 'A10: no arrival spot from the door from A9 — clear the doorway so the hero lands inside the room';
+  const problems = parseProblems([author, reach, fairness]);
+  assert.equal(problems.length, 1, 'the three reports of one buried door dedupe to one problem');
+  const text = friendlyMessage(problems[0]);
+  assert.match(text, /floor covers this door/i);
+  assert.match(text, /clear the tiles in front of it/i);
+  assert.doesNotMatch(text, /ledge/i, 'a buried door never gets the add-a-ledge remedy');
+  assert.doesNotMatch(problems[0].raw, /opens over a drop/);
+});
+
+// V7BEGIN-1: a side door with no landing just inside (the author warns "opens over a
+// drop") reads in plain words, naming the ledge fix — never the build's shorthand.
+test('a door over a drop is one plain warning naming the ledge', () => {
+  const p = parseProblem('B9: the door to A10 (R) opens over a drop — add a ledge under this door (paint rock or a plank at 28,16), or move the door down');
+  assert.equal(p.room, 'B9');
+  assert.equal(p.kind, 'door-drop');
+  const text = friendlyMessage(p);
+  assert.match(text, /opens over a drop/);
+  assert.match(text, /Add a ledge under the door/);
+  assert.match(text, /or move the door down/);
+  // The ledge tile the author names (28,16) is where the mark lands.
+  assert.deepEqual(tileMarks([p], 'B9').map(m => [m.col, m.row]), [[28, 16]]);
+});
+
+// V9-PER-1: slag (or spikes) as the floor just inside a door is a hazard landing, not a
+// drop: the Checks panel names the hazard and its tile, never the add-a-ledge remedy
+// (whose tile is already border rock when the slag replaces the floor row).
+test('a door landing on slag is one plain warning naming the slag tile (V9-PER-1)', () => {
+  const p = parseProblem('A90: the door to A91 (R) lands on slag at 28,15 — paint rock or air over the slag just inside the door, or move the door');
+  assert.equal(p.room, 'A90');
+  assert.equal(p.kind, 'door-hazard');
+  const text = friendlyMessage(p);
+  assert.match(text, /lands on slag/);
+  assert.match(text, /28,15/);
+  assert.match(text, /Paint rock or air over the slag/);
+  assert.doesNotMatch(text, /ledge|opens over a drop/);
+  assert.deepEqual(tileMarks([p], 'A90').map(m => [m.col, m.row]), [[28, 15]]);
+});
+
+// V9-RM-2: dedup is per fault (door + kind), not per room pair. Two different door faults
+// to the same neighbour both show, in either order; the three reporters of ONE fault
+// (author + reach + fairness) still collapse to one.
+test('two different door faults to the same neighbour both show in Checks (V9-RM-2)', () => {
+  const buried = 'A9: the door to A1 (L) is covered by the floor — clear the tiles in front of it or move the door';
+  const drop = 'A9: the door to A1 (R) opens over a drop — add a ledge under this door (paint rock or a plank at 28,16), or move the door down';
+  for (const lines of [[buried, drop], [drop, buried]]) {
+    const problems = parseProblems(lines);
+    assert.equal(problems.length, 2, `both faults show (order: ${lines[0] === buried ? 'buried first' : 'drop first'})`);
+    assert.deepEqual(problems.map(p => p.kind).sort(), ['door-drop', 'door-floor']);
+  }
+  // Two buried doors, L and R, to the same neighbour: two faults.
+  const buriedR = 'A9: the door to A1 (R) is covered by the floor — clear the tiles in front of it or move the door';
+  assert.equal(parseProblems([buried, buriedR]).length, 2);
+  // Two drop doors on the same side to the same neighbour, different ledge tiles: two faults.
+  const dropLow = 'A9: the door to A1 (R) opens over a drop — add a ledge under this door (paint rock or a plank at 28,5), or move the door down';
+  assert.equal(parseProblems([drop, dropLow]).length, 2);
+  // The identical line twice is still one fault.
+  assert.equal(parseProblems([drop, drop]).length, 1);
+  // Buried L + drop R + the reach/fairness pair for the buried door = two faults, not three
+  // and not one swallowed: the generic reporters dedupe against the buried door they name.
+  const reach = 'A9: no spot to arrive on from the door from A1 — clear the doorway so the hero lands inside the room';
+  const fairness = 'A9: no arrival spot from the door from A1 — clear the doorway so the hero lands inside the room';
+  const three = parseProblems([buried, drop, reach, fairness]);
+  assert.equal(three.length, 2, 'author pair plus generic pair reports two faults');
+  assert.deepEqual(three.map(p => p.kind).sort(), ['door-drop', 'door-floor']);
+});
+
 test('a problem with no tile has no coordinates and goes to the banner', () => {
   const p = parseProblem('A9: the map must be 60 x 34 tiles (2 x 2 cells)');
   assert.equal(p.room, 'A9');

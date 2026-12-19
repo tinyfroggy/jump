@@ -47,18 +47,28 @@ export function shouldHotReload({ open, typing = false, dialogOpen = false }) {
   return !!open && !typing && !dialogOpen;
 }
 
+// The game's first-frame signal (js/main.js posts { jump: 'playing' }): until it arrives the
+// panel may still be showing a black canvas while the game boots — wide rooms especially —
+// so the loading message stays on top and the host is only told "played" then (V2-beginner-1/9).
+export function isPlayingSignal(data) {
+  return !!data && data.jump === 'playing';
+}
+// Past this long without a first frame, the loading text says so plainly instead of implying
+// all is well (the game may have failed to start in this panel).
+export const PLAYING_WAIT_MS = 25000;
+
 // --- the panel ---------------------------------------------------------------------------------
 const RELOAD_MS = 600; // debounce after a save before reloading the game
 
-export function createPlayPanel({ container, getRoom, getFrom, isDirty, saveNow, returnFocus = null }) {
+export function createPlayPanel({ container, getRoom, getFrom, isDirty, saveNow, returnFocus = null, onPlaying = null }) {
   const frame = h('iframe', {
     class: 'playFrame', title: 'Game (play-test)',
     allow: 'autoplay; gamepad; fullscreen', allowfullscreen: '',
   });
   const title = h('span', { class: 'playTitle' }, 'Playing');
-  const grantSelect = h('select', { title: 'What the hero starts with in this play-test' },
-    h('option', { value: 'everything' }, 'everything'),
-    h('option', { value: 'sword' }, 'sword only'));
+  const grantSelect = h('select', { title: 'Start with: Everything (all guns and the Hook) or Sword only' },
+    h('option', { value: 'everything' }, 'Everything'),
+    h('option', { value: 'sword' }, 'Sword only'));
   const restartBtn = h('button', { title: 'Start this room again' }, 'Restart room');
   const tabBtn = h('button', { title: 'Open this play-test in a new browser tab instead (Shift+P in the editor)' }, 'Open in a new tab');
   const backBtn = h('button', { class: 'primary', title: 'Close the game and go back to editing. Inside the game: press Esc twice, quickly' }, 'Back to editing (Esc twice)');
@@ -68,14 +78,15 @@ export function createPlayPanel({ container, getRoom, getFrom, isDirty, saveNow,
     restartBtn, tabBtn,
     h('span', { class: 'grow' }),
     backBtn);
+  const loadingEl = h('div', { class: 'playLoading' }, 'Starting the game…');
   const overlay = h('div', { class: 'playInside', hidden: '' },
     bar,
-    h('div', { class: 'playFrameWrap' }, h('div', { class: 'playLoading' }, 'Starting the game… click it to play.'), frame));
+    h('div', { class: 'playFrameWrap' }, loadingEl, frame));
   container.append(overlay);
 
   const state = {
     open: false, opening: false, room: null, from: '', choice: 'everything',
-    lastEsc: 0, reloadTimer: 0, pendingUpdated: false,
+    lastEsc: 0, reloadTimer: 0, pendingUpdated: false, playing: false, playingTimer: 0,
   };
 
   const gameUrl = (embed = true, v = Date.now()) => buildPlayUrl(state.room, {
@@ -106,6 +117,16 @@ export function createPlayPanel({ container, getRoom, getFrom, isDirty, saveNow,
 
   function loadGame() {
     if (!state.room) return;
+    // Back to "starting" until the game's first frame says otherwise: the loading line sits
+    // ABOVE the frame (play-inside.css) so a still-booting wide room never reads as a broken
+    // black rectangle with no explanation.
+    state.playing = false;
+    loadingEl.hidden = false;
+    loadingEl.textContent = 'Starting the game…';
+    clearTimeout(state.playingTimer);
+    state.playingTimer = setTimeout(() => {
+      if (state.open && !state.playing) loadingEl.textContent = 'The preview is taking a long time — if the game does not appear, try “Open in a new tab” above.';
+    }, PLAYING_WAIT_MS);
     frame.src = gameUrl(true, Date.now());
   }
 
@@ -113,14 +134,21 @@ export function createPlayPanel({ container, getRoom, getFrom, isDirty, saveNow,
     if (!state.open) return; // about:blank after closing
     attachEscKeys();
     focusGame(); // keys and the gamepad go to the game
-    if (state.pendingUpdated) { state.pendingUpdated = false; toast('Updated', 1400); }
   });
 
   // The game's own "Back to the editor" button (embedded mode) asks us to close the panel.
+  // Its first rendered frame posts { jump: 'playing' }: only then is the room "played".
   addEventListener('message', e => {
     if (!state.open) return;
     if (e.source !== frame.contentWindow) return;
     if (e.data && e.data.jump === 'back-to-editing') close();
+    if (isPlayingSignal(e.data) && !state.playing) {
+      state.playing = true;
+      clearTimeout(state.playingTimer); state.playingTimer = 0;
+      loadingEl.hidden = true;
+      if (state.pendingUpdated) { state.pendingUpdated = false; toast('Updated', 1400); }
+      if (onPlaying) { try { onPlaying(state.room); } catch { /* host callback */ } }
+    }
   });
 
   function close() {
@@ -128,6 +156,8 @@ export function createPlayPanel({ container, getRoom, getFrom, isDirty, saveNow,
     state.open = false;
     state.lastEsc = 0;
     clearTimeout(state.reloadTimer); state.reloadTimer = 0;
+    clearTimeout(state.playingTimer); state.playingTimer = 0;
+    state.playing = false;
     state.pendingUpdated = false;
     frame.src = 'about:blank'; // unload the game so it costs no frames or sound while closed
     overlay.hidden = true;

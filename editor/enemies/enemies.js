@@ -3,17 +3,31 @@
 // Saved into js/works/custom-data.js (the `foes` section) through the dev server, like the
 // Art editor. The preview runs the game's real enemy update code (js/chapter/enemies.js via
 // js/entities/enemy.js) on a little floor, so how it moves here is how it moves in the game.
-import { $, h, toast, loadData, serverUp, loadGameSprites, frameCanvas, EMPTY, autoSaver } from '../shared/common.js';
-import { enemiesSaver, saveEnemiesEditor, saveCopiedDrawing } from '../shared/save-paths.js';
+import { $, h, toast, loadData, serverUp, loadGameSprites, frameCanvas, EMPTY, autoSaver, makeDeleteTrash, saveQueue, toastSaveText } from '../shared/common.js';
+import { enemiesSaver, saveEnemiesEditor, saveEnemiesWithCopies, saveCopiedDrawing, saveCopiedFoeAndDrawing, saveFoeEraseFromRooms, adoptSavedFoeSections } from '../shared/save-paths.js';
+import { createDraftStore } from '../shared/draft.js'; // reload draft (V2-coverage-1)
 import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { GAME_ENEMIES } from '../shared/game-things.js';
+import { markBooted } from '../shared/embed.js'; // Studio presses (#new) wait for boot (BEG-1)
+import { humanSpriteName } from '../shared/words.js'; // plain drawing words (BEG-6, V2-coverage-7)
+import { paintKeyText } from '../shared/shortcut-table.js'; // honest press-this-key claims (V2-beginner-3)
+import { confirmAction } from '../shared/confirm-dialog.js'; // shared custom dialogs (V2-coverage-4)
+import { fillEmptyName } from '../shared/name-box.js'; // every save path settles an empty name (V5-content-5)
+import { whileLocked } from '../shared/form-lock.js';
 import { copyForEditing } from '../art/art-logic.js';
 import { foeDrawFrame } from '../../js/works/custom/art-anim.js';
 import { MAPS } from '../../js/works/room-maps.js';
 import { createEnemy, updateEnemy, registerEnemyKind, enemyKindDef } from '../../js/entities/enemy.js';
+import { updateHostiles } from '../../js/entities/hostile.js';
+import { sanitizeFight, createFightState, stepFight } from '../../js/works/bosses/fight.js';
 import { STEP } from '../../js/config.js';
 import '../../js/chapter/enemies.js'; // registers the six proven behaviours the cards stand for
+// The one foe contract (ENT-9): normalize, save shape, health cap by tier, glyph pool, delete
+// guard and duplicate live in editor/shared/foe-core.js and are re-exported here for the tests
+// and pages that already import them from this module.
+import { clampSpeed, clampDamage, clampHealth, clampSize, nextFreeGlyph, nextFreeDigit, normalizeFoe, foeToSave, allMaps, roomsUsingGlyph, foePlacement, deleteFoeWithErase, duplicateFoe, foeHpCap, FOE_GLYPH_POOL, adoptFreshFoes, foeNameClash, duplicateFoeNames, foeSelection, sizeFit } from '../shared/foe-core.js';
+export { clampSpeed, clampDamage, clampHealth, clampSize, nextFreeGlyph, nextFreeDigit, normalizeFoe, foeToSave, allMaps, roomsUsingGlyph, FOE_GLYPH_POOL };
 
 // --- the movement cards (pure data, tested in tests/editor/enemy.test.mjs) ---------------------
 // Plain words for the six real bases (js/chapter/enemies.js, js/works/foes/roles.js). Keep them true:
@@ -33,54 +47,6 @@ export const movementOf = base => MOVEMENTS.find(m => m.base === base) || MOVEME
 export const BASES = MOVEMENTS.map(m => m.base);
 export const AIR_BASES = ['sentry', 'pod', 'drifter'];
 const isAirBase = base => AIR_BASES.includes(base);
-
-// The clamp* ranges are exactly the author gate's ranges (health 1-999 for every foe,
-// speed 0.5-2 at any precision; tools/works/custom-apply.mjs), because normalizeFoe runs
-// on every commit: narrower editor-side clamps (plain health 99, speed rounded to the
-// slider's 0.1 step) silently rewrote gate-valid imported foes when any unrelated field
-// was edited (E6-11). The speed slider itself still steps by 0.1 when dragged.
-export const clampSpeed = v => { const s = Number(v); return Number.isFinite(s) ? Math.max(0.5, Math.min(2, s)) : 1; };
-export const clampDamage = v => { const d = Math.round(Number(v)); return Number.isFinite(d) ? Math.max(1, Math.min(3, d)) : 1; };
-export const clampHealth = v => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(1, Math.min(999, n)) : 3; };
-export const clampSize = v => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(1, Math.min(4, n)) : 1; };
-export const nextFreeDigit = foes => [...'123456789'].find(d => !(foes || {})[d]) || null;
-
-// One foe as the form shows it: every field filled with a safe default.
-export function normalizeFoe(raw) {
-  const f = raw || {}, base = BASES.includes(f.base) ? f.base : 'crawler';
-  return {
-    name: String(f.name || 'Enemy'), base, hp: clampHealth(f.hp),
-    sprite: typeof f.sprite === 'string' ? f.sprite : '', air: f.air ?? isAirBase(base),
-    size: clampSize(f.size), boss: !!f.boss, speed: clampSpeed(f.speed), damage: clampDamage(f.damage),
-  };
-}
-// What gets stored for one foe: the old entry's other fields are kept, speed/damage/boss are
-// left out when they are the plain defaults, so older foes (and the Art editor) read exactly as before.
-export function foeToSave(old, f) {
-  const n = normalizeFoe(f), out = { ...(old || {}) };
-  out.name = n.name.trim() || 'Enemy';
-  out.base = n.base;
-  out.hp = n.hp;
-  if (n.sprite) out.sprite = n.sprite; else delete out.sprite;
-  out.air = n.air;
-  out.size = n.size;
-  if (n.boss) out.boss = true; else { delete out.boss; delete out.fight; } // a fight plan is a boss's only (E4-2)
-  if (n.speed === 1) delete out.speed; else out.speed = n.speed;
-  if (n.damage === 1) delete out.damage; else out.damage = n.damage;
-  return out;
-}
-// Rooms (new rooms, repainted shipped rooms, and the shipped maps) whose map places this digit.
-export function allMaps(data, shipped) {
-  const out = { ...(shipped || {}) };
-  for (const [id, r] of Object.entries((data && data.rooms) || {})) if (r && r.map) out[id] = r.map;
-  for (const [id, o] of Object.entries((data && data.overrides) || {})) if (o && o.map) out[id] = o.map;
-  return out;
-}
-export function roomsUsingGlyph(maps, glyph) {
-  return Object.entries(maps || {})
-    .filter(([, rows]) => (rows || []).some(r => String(r).includes(glyph)))
-    .map(([id]) => id).sort();
-}
 
 // --- the little preview room (pure, tested) -----------------------------------------------------
 export const PREV_W = 480, PREV_H = 270, PREV_TILE = 16, PREV_FLOOR = 240;
@@ -112,8 +78,16 @@ const BASE_GAME_SPRITE = { crawler: 'wk_salvager', sentry: 'wk_eye', pod: 'wk_ca
 
 // --- page state -----------------------------------------------------------------------------------
 let data = EMPTY(), GAME = {}, glyph = null, dirty = false, edits = 0, auto = null;
+let settlingName = false; // true while save() commits the filled empty name for the save in hand (V6-content-1)
+let emptyNameAt = 0; // V2-COV-10: when the empty-name default last fired (its notice must survive the generic "Saved.")
+let dupToastShown = ''; // V5-coverage-5: the duplicate-name Heads up last toasted, so unchanged duplicates are not re-toasted by every auto-save
 let saver = null; // this editor's saves, merged with other editors' (sectionSaver, ART-9)
+const queueSave = saveQueue(); // manual + auto saves never overlap (V7-persistence-4)
 const frameCache = new Map();
+// Copies of game drawings no save has taken yet (name -> drawing): sent with every save and
+// kept in the reload draft until one of them succeeds.
+const unsavedDrawings = {};
+const drawingsInUse = () => Object.fromEntries(Object.entries(unsavedDrawings).filter(([n]) => Object.values(data.foes).some(f => f.sprite === n)));
 const cur = () => (glyph && data.foes[glyph] ? normalizeFoe(data.foes[glyph]) : null);
 const mapsNow = () => allMaps(data, MAPS);
 function thumb(canvas, px = 40) {
@@ -134,10 +108,20 @@ function frameOf(sprite, i) {
   if (!frameCache.has(key)) frameCache.set(key, frameCanvas(sprite, i));
   return frameCache.get(key);
 }
+// Reload draft (shared/draft.js, the Rooms rules): unsaved foes kept in this browser only
+// while dirty, adopted at boot only if the saved foes are still exactly what the draft was
+// taken against, cleared by any successful save.
+const DRAFT_SECTIONS = ['foes'];
+let draftStore = null; // owns the saved marker (draft.js): advanced only to what a save SENT (V3-PER-1)
+function draftPayload() { return { savedSnapshot: draftStore.savedSnapshot, sections: { foes: data.foes }, extra: { glyph: draftGlyph || glyph, drawings: unsavedDrawings, trash: foeTrash.pending ? JSON.parse(JSON.stringify(foeTrash.pending)) : null } }; } // glyph = the foe being EDITED when the draft began (V3-coverage-4)
+let draftGlyph = null; // the foe the current draft's edits belong to; captured at first dirtying change
+function scheduleDraft() { if (!draftGlyph) draftGlyph = glyph; if (draftStore) draftStore.schedule(draftPayload); }
+function flushDraft() { if (!draftGlyph) draftGlyph = glyph; if (draftStore) draftStore.flush(draftPayload); } // creation is durable NOW (V2-beginner-5)
 function setDirty(v) {
   dirty = v; if (v) edits++;
   const el = $('#state'); if (el) el.innerHTML = v ? '<span style="color:var(--gold)">● unsaved changes</span>' : '<span style="color:var(--green)">saved</span>';
-  if (v && auto) auto.poke();
+  if (v && auto && !settlingName) auto.poke();
+  if (v) scheduleDraft();
 }
 function commit(patch) {
   if (!glyph || !data.foes[glyph]) return;
@@ -149,13 +133,16 @@ function commit(patch) {
 function renderList() {
   const box = $('#enemyList'); if (!box) return;
   const digits = Object.keys(data.foes).sort();
+  const copyLine = g => g.own
+    ? 'look + health; moves like a ' + movementOf(g.base).label.toLowerCase() + ' one (its own moves are its alone)'
+    : movementOf(g.base).label;
   const fromGame = [h('h2', { class: 'list-head', 'data-icon': 'tiles' }, 'From the game'),
-    h('div', { class: 'hint' }, 'Click one to make your own enemy from it: its look, how it moves and its health, ready to change.'),
+    h('div', { class: 'hint' }, 'Click one to make your own enemy from it: its look and health, ready to change. Ones marked "moves like" borrow a simpler movement (the original\'s own moves can\'t be copied).'),
     ...Object.entries(GAME_ENEMIES).map(([gl, g]) => {
       const s = GAME[g.sprite];
-      return h('div', { class: 'item game', role: 'button', tabindex: '0', title: `${g.name}: ${g.blurb} Click to make your own copy.`, onclick: () => copyFromGame(gl), onkeydown: e => { if (e.key === 'Enter') copyFromGame(gl); } },
+      return h('div', { class: 'item game', role: 'button', tabindex: '0', title: `${g.name}: ${g.blurb} Click to make your own copy (${copyLine(g)}).`, onclick: () => copyFromGame(gl), onkeydown: e => { if (e.key === 'Enter') copyFromGame(gl); } },
         s ? thumb(frameCanvas(s, 0), 40) : h('span', {}, '?'),
-        h('span', {}, h('b', {}, g.name), h('div', { class: 'sub' }, `${g.hp} health · ${movementOf(g.base).label}`), h('div', { class: 'sub' }, `glyph ${gl} · make my own`)));
+        h('span', {}, h('b', {}, g.name), h('div', { class: 'sub' }, `${g.hp} health · ${copyLine(g)}`), h('div', { class: 'sub' }, `make my own`)));
     })];
   const mineHead = h('h2', { class: 'list-head', 'data-icon': 'star' }, 'Yours');
   if (!digits.length) {
@@ -166,31 +153,72 @@ function renderList() {
     const f = normalizeFoe(data.foes[d]), s = spriteFrames(f.sprite);
     const pic = s ? thumb(frameCanvas(s, 0), 40) : h('span', {}, '?');
     const bits = [`${f.hp} health`, ...(f.speed !== 1 ? [`${f.speed}× speed`] : []), ...(f.damage !== 1 ? [`hurts ${f.damage}`] : []), ...(f.size > 1 ? [`${f.size}× big`] : [])];
-    return h('div', { class: 'item' + (d === glyph ? ' on' : ''), onclick: () => select(d), title: `Enemy ${d}: ${f.name}` },
+    const tierBadge = f.tier === 'boss' ? h('span', { class: 'badge' }, 'BOSS') : f.tier === 'mini' ? h('span', { class: 'badge' }, 'MINI-BOSS') : '';
+    return h('div', { class: 'item' + (d === glyph ? ' on' : ''), onclick: () => select(d), title: `${f.tier === 'enemy' ? 'Enemy' : f.tier === 'mini' ? 'Mini-boss' : 'Boss'} ${d}: ${f.name}` },
       pic,
-      h('span', {}, h('b', {}, f.name), f.boss ? h('span', { class: 'badge' }, 'BOSS') : '', h('div', { class: 'sub' }, `Enemy ${d} · ${movementOf(f.base).label}`), h('div', { class: 'sub' }, bits.join(' · '))));
+      h('span', {}, h('b', {}, f.name), tierBadge, h('div', { class: 'sub' }, `Enemy ${d} · ${movementOf(f.base).label}`), h('div', { class: 'sub' }, bits.join(' · '))),
+      h('button', { class: 'ic', 'data-icon': 'copy', title: `Duplicate “${f.name}” (same drawing and fight, new number)`, onclick: ev => { ev.stopPropagation(); duplicateEnemy(d); } }, 'Duplicate'));
   }), ...fromGame);
 }
 
 // --- settings -----------------------------------------------------------------------------------------
+// The lines besides the name box that repeat the name; showName keeps them current (V5-beginner-3).
+const paintHint = name => `This is the key that paints it in the Room editor — ${paintKeyText(glyph, name, { ownFoes: Object.keys(data.foes) })}. You can have up to ${FOE_GLYPH_POOL.length} of your own (numbers and letters).`;
+const previewLine = (f, mv) => `${f.name} · ${mv.label}. ${mv.blurb} (moving with the game's own movement code)`;
+function showName() {
+  const f = cur(); if (!f) return;
+  const key = $('#paintHint'); if (key) key.textContent = paintHint(f.name);
+  const pv = $('#previewHint'); if (pv && pvEnemy) pv.textContent = previewLine(f, movementOf(f.base));
+}
 function renderSettings() {
   const box = $('#settings'); if (!box) return;
   const f = cur();
   if (!f) { box.replaceChildren(h('div', { class: 'hint' }, 'Pick an enemy on the left, or make a new one.')); spawnPreview(); return; }
   const mv = movementOf(f.base);
-  const nameIn = h('input', { id: 'foeName', value: f.name, style: 'width:170px', title: 'Its name (a boss shows it on its health bar)' });
-  nameIn.addEventListener('input', () => { commit({ name: nameIn.value }); renderList(); });
-  nameIn.addEventListener('change', () => { nameIn.value = data.foes[glyph].name; });
-  const digitSel = h('select', { id: 'foeDigit', title: 'The number used to place it in rooms' },
-    [...'123456789'].filter(d => d === glyph || !data.foes[d]).map(d => h('option', { value: d, selected: d === glyph }, d)));
+  const nameIn = h('input', { id: 'foeName', value: f.name, style: 'width:170px', title: 'Its name (a boss shows it on its health bar)', 'aria-label': 'Enemy name' });
+  const clashHint = h('div', { class: 'hint' });
+  const refreshClash = () => { const c = foeNameClash(data.foes, nameIn.value, glyph); clashHint.textContent = c ? `Another of your enemies is already called “${nameIn.value.trim()}” (glyph ${c}) — both will show that name in brushes. Rename one of them.` : ''; clashHint.style.color = c ? 'var(--gold)' : ''; };
+  nameIn.addEventListener('input', () => { emptyNameAt = 0; commit({ name: nameIn.value }); renderList(); refreshClash(); showName(); });
+  refreshClash();
+  nameIn.addEventListener('change', () => {
+    const clash = foeNameClash(data.foes, nameIn.value, glyph);
+    if (clash) toast(`Another of your enemies is already called “${nameIn.value.trim()}” (glyph ${clash}) — both will show that name in brushes. Rename one of them.`, 6000);
+  });
+  // V2-coverage-10: leaving the name empty used to save silently as "Enemy" (foeToSave's
+  // default) with no notice. Say plainly what happened, on the change that settles it, and
+  // show the name. save() below repeats the guard for Ctrl+S and auto-save, which save
+  // while the box still has the focus.
+  nameIn.addEventListener('change', () => {
+    if (!nameIn.value.trim()) {
+      commit({ name: 'Enemy' });
+      nameIn.value = 'Enemy';
+      showName();
+      emptyNameAt = Date.now();
+      toast('A name can’t be empty, so this enemy is called “Enemy” — type a new name.', 4500);
+      return;
+    }
+    nameIn.value = data.foes[glyph].name;
+  });
+  const digitSel = h('select', { id: 'foeDigit', 'aria-label': 'Paint key (a number or a letter)', title: 'The key that paints this enemy in a room (digits 1-9 first, then spare letters)' },
+    [...FOE_GLYPH_POOL].filter(d => d === glyph || !data.foes[d]).map(d => h('option', { value: d, selected: d === glyph }, d)));
   digitSel.addEventListener('change', () => moveDigit(digitSel.value));
-  // Drawing picker: thumbnails of the user's drawings.
+  // Drawing picker: thumbnails of the user's drawings, each badged with its pixel size (ENT-11).
+  const dimsOf = spr => { const fr = spr && spr.frames && spr.frames[0]; return fr && fr[0] ? [fr[0].length, fr.length] : null; };
   const drawings = Object.keys(data.sprites).sort();
   const drawKids = drawings.length ? drawings.map(n => {
     const c = thumb(frameCanvas(data.sprites[n], 0), 44);
-    return h('button', { class: 'drawPick' + (n === f.sprite ? ' on' : ''), title: n, onclick: () => { commit({ sprite: n }); renderSettings(); renderList(); spawnPreview(); } }, c, h('span', {}, n));
+    const d = dimsOf(data.sprites[n]);
+    return h('button', { class: 'drawPick' + (n === f.sprite ? ' on' : ''), title: d ? `${n} (${d[0]} × ${d[1]})` : n, onclick: () => { commit({ sprite: n }); renderSettings(); renderList(); spawnPreview(); } }, c, h('span', {}, humanSpriteName(n)), d ? h('span', { class: 'sub' }, `${d[0]}×${d[1]}`) : '');
   }) : [h('div', { class: 'hint' }, 'No drawings yet: your enemy will wear a borrowed game look until you draw one.')];
-  const drawBox = h('div', {}, h('div', { class: 'drawGrid' }, ...drawKids),
+  // Size-fit coach (ENT-11): the chosen drawing against the base movement's own picture.
+  const fitLine = (() => {
+    const mine = dimsOf(spriteFrames(f.sprite)), baseSpr = GAME[BASE_GAME_SPRITE[f.base]], base = dimsOf(baseSpr);
+    if (!mine || !base) return null;
+    const baseName = (Object.values(GAME_ENEMIES).find(g => g.sprite === BASE_GAME_SPRITE[f.base]) || {}).name || 'game';
+    const fit = sizeFit(mine, base, baseName);
+    return h('div', { class: 'hint', style: fit.odd ? 'color:var(--gold)' : '' }, fit.text);
+  })();
+  const drawBox = h('div', {}, h('div', { class: 'drawGrid' }, ...drawKids), fitLine || '',
     h('div', { class: 'row' }, h('a', { href: '../art/', 'data-icon': 'image', title: 'Open the Art editor in another tab' }, 'Draw a new one in the Art editor'),
       h('button', { 'data-icon': 'refresh', title: 'Get the newest drawings saved by the Art editor (your enemy is kept)', onclick: refreshDrawings }, 'Newest')));
   // Movement cards.
@@ -199,12 +227,39 @@ function renderSettings() {
     return h('button', { class: 'moveCard' + (m.base === f.base ? ' on' : ''), title: m.label, onclick: () => { commit({ base: m.base, air: isAirBase(m.base) }); etrack('movement', { base: m.base }); renderSettings(); renderList(); spawnPreview(); } },
       pic.firstChild, h('span', { class: 'mvLabel' }, m.label), h('span', { class: 'mvBlurb' }, m.blurb));
   }));
-  const hpIn = h('input', { type: 'number', id: 'foeHp', min: 1, max: 999, value: f.hp, title: 'How many hits to beat it (a sword hit does 1)' });
-  hpIn.addEventListener('change', () => { commit({ hp: hpIn.value }); hpIn.value = data.foes[glyph].hp; renderList(); });
-  const bossIn = h('input', { type: 'checkbox', id: 'foeBoss', title: 'A health bar with its name while it is on screen; up to 999 health' });
-  bossIn.checked = f.boss;
-  bossIn.addEventListener('change', () => { commit({ boss: bossIn.checked }); renderSettings(); renderList(); });
-  const sizeSel = h('select', { id: 'foeSize', title: 'How big it is drawn and its body is' },
+  const cap = foeHpCap(f);
+  const hpIn = h('input', { type: 'number', id: 'foeHp', min: 1, max: cap, value: f.hp, 'aria-label': 'Health', title: `How many hits to beat it (a sword hit does 1). As a ${f.tier === 'enemy' ? 'plain enemy' : f.tier} it can have 1 to ${cap} health.` });
+  hpIn.addEventListener('change', () => {
+    const want = Math.round(Number(hpIn.value));
+    commit({ hp: hpIn.value });
+    hpIn.value = data.foes[glyph].hp;
+    if (Number.isFinite(want) && want > cap) toast(`Health capped at ${cap} for a ${f.tier === 'enemy' ? 'plain enemy' : f.tier} — make it a Mini-boss or Boss for up to 999.`, 4500);
+    renderList();
+  });
+  // Tier picker (ENT-8/BEG-10): three picture cards replace the Boss checkbox. Switching tier
+  // never destroys a fight plan (ENT-2): it stays dormant until the tier is Boss again.
+  const TIERS = [
+    { tier: 'enemy', label: 'Enemy', blurb: 'No health bar. Up to 99 health.' },
+    { tier: 'mini', label: 'Mini-boss', blurb: 'Health bar with its name. Can keep a heart piece. Up to 999 health.' },
+    { tier: 'boss', label: 'Boss', blurb: 'Health bar, and a fight plan (Boss editor). Up to 999 health.' },
+  ];
+  const tierBtns = TIERS.map(t => h('button', {
+    class: 'moveCard' + (f.tier === t.tier ? ' on' : ''), title: t.blurb,
+    onclick: () => { commit({ tier: t.tier, boss: t.tier !== 'enemy' }); renderSettings(); renderList(); spawnPreview(); },
+  }, h('span', { class: 'mvLabel' }, t.label), h('span', { class: 'mvBlurb' }, t.blurb)));
+  const tierBox = h('div', { class: 'moveGrid' }, ...tierBtns);
+  const rewardSel = f.tier === 'mini' ? h('select', { id: 'foeReward', 'aria-label': 'Reward', title: 'What it leaves behind when beaten', onchange: () => { commit({ reward: rewardSel.value === 'vessel' ? 'vessel' : undefined }); } },
+    h('option', { value: '', selected: !f.reward }, 'No reward'),
+    h('option', { value: 'vessel', selected: f.reward === 'vessel' }, 'A heart piece where it falls')) : null;
+  const dormantNote = [
+    f.hpDormant ? h('div', { class: 'hint', style: 'color:var(--gold)' }, `Health ${f.hpDormant} is kept dormant: as a ${f.tier} it plays at ${cap}; make it a mini-boss or boss and ${f.hpDormant} is its health again. Nothing is lost.`) : '',
+    f.reward && f.tier !== 'mini' ? h('div', { class: 'hint', style: 'color:var(--gold)' }, 'Its heart-piece reward is kept dormant until it is a mini-boss again.') : '',
+    f.tier !== 'enemy' ? h('div', { class: 'hint' }, `Place it by painting glyph ${glyph} in a room (Room editor › Your enemies). The game's own bosses are a different door: Room editor › Boss, in the room itself.`) : '',
+  ].filter(Boolean);
+  const fightNote = f.fight && f.tier !== 'boss'
+    ? h('div', { class: 'hint', style: 'color:var(--gold)' }, `It has a fight plan (${f.fight.phases ? f.fight.phases.length : 0} phase${f.fight.phases && f.fight.phases.length > 1 ? 's' : ''}), kept but unused while it is a ${f.tier}. Make it a Boss to use it again — nothing is lost.`)
+    : null;
+  const sizeSel = h('select', { id: 'foeSize', 'aria-label': 'Size', title: 'How big it is drawn and its body is' },
     [1, 2, 3, 4].map(n => h('option', { value: n, selected: n === f.size }, n === 1 ? '1× (as drawn)' : `${n}× bigger`)));
   sizeSel.addEventListener('change', () => { commit({ size: +sizeSel.value }); renderList(); spawnPreview(); });
   const airIn = h('input', { type: 'checkbox', id: 'foeAir', title: 'Drawn in the middle of its square, floating, instead of standing on the floor' });
@@ -212,15 +267,31 @@ function renderSettings() {
   airIn.addEventListener('change', () => { commit({ air: airIn.checked }); spawnPreview(); });
   // Speed.
   const speedVal = h('span', {}, `${f.speed}×`);
-  const speedIn = h('input', { type: 'range', id: 'foeSpeed', min: 0.5, max: 2, step: 0.1, value: f.speed, title: 'How fast it moves (for a shooter: how fast it shoots)' });
+  const speedIn = h('input', { type: 'range', id: 'foeSpeed', min: 0.5, max: 2, step: 0.1, value: f.speed, 'aria-label': 'Speed', title: 'How fast it moves (for a shooter: how fast it shoots)' });
   speedIn.addEventListener('input', () => { speedVal.textContent = `${clampSpeed(speedIn.value)}×`; if (pvEnemy) pvEnemy.speedMul = clampSpeed(speedIn.value); });
   speedIn.addEventListener('change', () => { commit({ speed: speedIn.value }); renderList(); spawnPreview(); });
   // Damage.
   const pod = f.base === 'pod';
   const dmgBtns = [1, 2, 3].map(n => h('button', { class: (f.damage === n ? 'on' : ''), disabled: pod || undefined, title: pod ? 'This one never hurts you on touch' : `Hurts you by ${n} when it touches you`, onclick: () => { commit({ damage: n }); renderSettings(); renderList(); if (pvEnemy) pvEnemy.damage = n; } }, String(n)));
+  // Placed-in chips (ENT-14): where this foe is used, with counts, right in its settings.
+  const placed = foePlacement(data, glyph, MAPS);
+  const placedLine = placed.length
+    ? h('div', { class: 'row' }, h('label', {}, 'Placed in'), ...placed.slice(0, 8).map(id => {
+        const n = (mapsNow()[id] || []).join('').split(glyph).length - 1;
+        return h('a', { class: 'chip', href: `../rooms/#room=${id}`, title: `Open ${id} in the Room editor` }, `${id} ×${n}`);
+      }), placed.length > 8 ? h('span', { class: 'hint' }, `+${placed.length - 8} more`) : '')
+    : h('div', { class: 'hint' }, 'Not placed in any room yet: paint it with the Room editor › Your enemies.');
   box.replaceChildren(
     h('div', { class: 'row' }, h('label', {}, 'Name'), nameIn, infoTip('A boss shows it on its health bar.')),
-    h('div', { class: 'row' }, h('label', {}, 'Number'), digitSel, infoTip('The key used to place it in rooms. It cannot change while rooms use the old number.')),
+    clashHint,
+    h('div', { class: 'row' }, h('label', {}, 'Number'), digitSel, infoTip('The key that paints it in rooms (1-9 are keys; later letters are clicked brushes). It cannot change while rooms use the old key.')),
+    h('div', { class: 'hint', id: 'paintHint' }, paintHint(f.name)),
+    placedLine,
+    h('h2', { 'data-icon': 'crown' }, 'Enemy, mini-boss or boss'),
+    tierBox,
+    ...dormantNote,
+    fightNote || '',
+    rewardSel ? h('div', { class: 'row' }, h('label', {}, 'Reward'), rewardSel, infoTip('A mini-boss can keep a heart piece where it falls.')) : '',
     h('h2', { 'data-icon': 'image' }, 'Drawing'),
     drawBox,
     h('h2', { 'data-icon': 'swap' }, 'How it moves'),
@@ -233,9 +304,11 @@ function renderSettings() {
     h('div', { class: 'row' }, h('label', {}, 'Damage'), h('div', { class: 'seg' }, ...dmgBtns), infoTip('How much health you lose when it touches you (and, for a shooter, when its shot hits).')),
     pod ? h('div', { class: 'hint' }, 'This one floats and never hurts you on touch: hit it to bounce.') : '',
     h('h2', { 'data-icon': 'skull' }, 'Health and size'),
-    h('div', { class: 'row' }, h('label', {}, 'Health'), hpIn, infoTip('A sword hit does 1. Health: 1 to 999.')),
-    h('div', { class: 'row' }, h('label', {}, 'Size'), sizeSel, h('label', { class: 'tog' }, bossIn, 'Boss'), h('label', { class: 'tog' }, airIn, 'Floats in air')),
-    h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { class: 'danger', 'data-icon': 'trash', title: 'Remove this enemy from the game', onclick: deleteEnemy }, 'Delete this enemy')));
+    h('div', { class: 'row' }, h('label', {}, 'Health'), hpIn, infoTip(`A sword hit does 1. As a ${f.tier === 'enemy' ? 'plain enemy' : f.tier}: 1 to ${cap} health.`)),
+    h('div', { class: 'row' }, h('label', {}, 'Size'), sizeSel, h('label', { class: 'tog' }, airIn, 'Floats in air')),
+    h('div', { class: 'row', style: 'margin-top:10px' },
+      h('button', { 'data-icon': 'copy', title: 'Make a copy with a new paint key (same drawing and fight)', onclick: () => duplicateEnemy(glyph) }, 'Duplicate'),
+      h('button', { class: 'danger', 'data-icon': 'trash', title: 'Remove this enemy from the game', onclick: deleteEnemy }, 'Delete this enemy')));
 }
 function moveDigit(next) {
   if (!next || next === glyph) return;
@@ -247,25 +320,96 @@ function moveDigit(next) {
   }
   data.foes[next] = data.foes[glyph]; delete data.foes[glyph];
   glyph = next; setDirty(true); location.hash = `enemy=${glyph}`;
-  renderList(); renderSettings(); toast(`Its number is now ${glyph}. Place it in rooms with ${glyph}.`);
+  renderList(); renderSettings(); toast(`Its paint key is now ${glyph}. ${paintKeyText(glyph, '', { ownFoes: Object.keys(data.foes) })}.`);
 }
-function deleteEnemy() {
+function duplicateEnemy(from) {
+  const r = duplicateFoe(data.foes, from);
+  if (!r) return toast(`All ${FOE_GLYPH_POOL.length} enemy paint keys are in use: delete one first.`);
+  data.foes[r.glyph] = r.foe;
+  etrack('duplicate_enemy', { from, digit: r.glyph });
+  glyph = r.glyph;
+  setDirty(true);
+  flushDraft();
+  select(r.glyph);
+  toast(`“${r.foe.name}” made with paint key ${r.glyph} — same drawing${r.foe.fight ? ' and fight plan' : ''}, ready to change.`);
+}
+// Delete recovery (V2-coverage-5): an unplaced delete stashes the foe so the next Ctrl+Z
+// brings it back (shared makeDeleteTrash, as in Bosses); a placed erase-delete has already
+// saved to the server, so its toast names History as the way back instead.
+const cloneFoe = o => JSON.parse(JSON.stringify(o));
+const foeTrash = makeDeleteTrash({
+  label: e => `Enemy ${e.glyph} ("${e.foe.name || 'Enemy'}")`,
+  canRestore: e => !data.foes[e.glyph],
+  restore: e => {
+    data.foes[e.glyph] = cloneFoe(e.foe);
+    glyph = e.glyph;
+    setDirty(true);
+    select(e.glyph);
+    toast(`Enemy ${e.glyph} ("${e.foe.name || 'Enemy'}") is back.`, 4000);
+  },
+});
+
+// Deleting (ENT-3): a placed foe's glyph must never be left painted in a room with no definition
+// (every save then fails). The only destructive path erases it from those rooms first, in the
+// same edit, and says so before it happens.
+async function deleteEnemy() {
   if (!glyph || !data.foes[glyph]) return;
-  const where = roomsUsingGlyph(mapsNow(), glyph), nm = data.foes[glyph].name || 'Enemy';
+  const where = foePlacement(data, glyph, MAPS), nm = data.foes[glyph].name || 'Enemy', gone0 = glyph;
+  const finishDelete = () => {
+    const gone = gone0;
+    delete data.foes[gone];
+    etrack('delete_enemy', { digit: gone });
+    const next = Object.keys(data.foes).sort()[0] || null;
+    glyph = null;
+    setDirty(true);
+    select(next);
+    // No toast here: the unplaced path's trash.stash already named the way back.
+  };
   if (where.length) {
-    const msg = `Enemy ${glyph} (“${nm}”) is placed in: ${where.join(', ')}. Erase it there in the Room editor first, then delete it here.`;
-    showErr(msg); toast(`Enemy ${glyph} is placed in ${where.join(', ')}: erase it there first.`, 5000);
-    etrack('delete_refused', { digit: glyph, rooms: where.join(',') });
+    const dlg = $('#dlg');
+    dlg.replaceChildren(h('h3', {}, `Delete “${nm}”?`),
+      h('p', {}, `Enemy ${gone0} is placed in: ${where.join(', ')}. Deleting it alone would leave those rooms broken (every save would fail).`),
+      h('p', { class: 'hint' }, 'You can erase it from those rooms and delete it in one step — the rooms and the deletion save together, so both land or neither does. Or erase it there yourself in the Room editor first.'),
+      h('div', { class: 'row' },
+        h('button', { class: 'danger', onclick: async () => {
+          dlg.close();
+          // V1-entities-1: this editor's saver owns only `foes`, so the erased rooms must ride
+          // in the SAME save (saveFoeEraseFromRooms over the newest saved data) — otherwise the
+          // gate refuses the deletion and the foe resurrects on reload.
+          const fresh = await loadData().catch(() => null);
+          deleteFoeWithErase(data, gone0, MAPS);
+          etrack('delete_enemy_erased', { digit: gone0, rooms: where.join(',') });
+          const sentSnapshot = draftStore ? draftStore.beginSave(data) : null;
+          const sentFoes = JSON.parse(JSON.stringify(data.foes));
+          const mark = edits;
+          const res = fresh && saver ? await saveFoeEraseFromRooms(saver, fresh, gone0, MAPS, sentFoes) : null;
+          const r = res && res.r;
+          if (r && r.ok) {
+            adoptSavedFoeSections(data, r, res.sent);
+            if (draftStore) draftStore.markSavedTo(saver.base, sentSnapshot);
+            if (edits === mark) { if (draftStore) { draftStore.clear(); draftGlyph = null; } setDirty(false); }
+            else { setDirty(true); flushDraft(); }
+            const next = Object.keys(data.foes).sort()[0] || null;
+            glyph = null; select(next);
+            const deletedText = edits === mark
+              ? `Enemy ${gone0} deleted, and erased from ${where.join(', ')}. Saved. History in the Art or Room editor can bring back an earlier saved copy.`
+              : `Enemy ${gone0} deleted, and erased from ${where.join(', ')}. Saved — but changes made while saving are not in yet; they save next.`;
+            // V8-persistence-1: fresh server warnings (and any erased-placement conflict) ride in this toast.
+            toastSaveText(r, [deletedText, r.conflictText].filter(Boolean).join('\n'), r.conflictText ? 9000 : 7000);
+          } else {
+            if (fresh) { data.foes = fresh.foes; data.rooms = fresh.rooms; data.overrides = fresh.overrides; }
+            glyph = gone0; renderList(); renderSettings(); spawnPreview();
+            showErr(`Erase-and-delete did not save (${(r && r.errors && r.errors[0]) || 'no server'}). Nothing was changed — the enemy is back. Check the dev server, then try again.`);
+            toast('Erase-and-delete did not save: nothing was changed.', 6000);
+          }
+        } }, `Erase from ${where.join(', ')} and delete`),
+        h('button', { onclick: () => dlg.close() }, 'Keep it')));
+    dlg.showModal();
     return;
   }
-  if (!confirm(`Delete enemy ${glyph} (${nm})?`)) return;
-  const gone = glyph;
-  delete data.foes[glyph];
-  etrack('delete_enemy', { digit: gone });
-  const next = Object.keys(data.foes).sort()[0] || null;
-  setDirty(true);
-  select(next);
-  toast(`Enemy ${gone} deleted.`);
+  if (!(await confirmAction({ title: `Delete “${nm}”?`, message: `Enemy ${gone0} (“${nm}”) is not placed in any room. Delete it? Press Ctrl+Z straight away to bring it back.`, confirmLabel: 'Delete enemy', cancelLabel: 'Keep it', danger: true }))) return;
+  foeTrash.stash({ glyph: gone0, foe: cloneFoe(data.foes[gone0]) });
+  finishDelete();
 }
 function showErr(text) {
   const el = $('#msg'); if (el) el.replaceChildren(h('div', { class: 'err' }, text));
@@ -278,45 +422,77 @@ async function refreshDrawings() {
   if (n) toast(`${n} new drawing${n > 1 ? 's' : ''} loaded.`);
   renderSettings(); renderList(); spawnPreview();
 }
-function newEnemy() {
-  const d = nextFreeDigit(data.foes);
-  if (!d) return toast('All nine enemy numbers (1–9) are in use: delete one first.');
-  const sprite = Object.keys(data.sprites).sort()[0] || '';
+// V5-beginner-11: see whileLocked.
+const locked = (saying, make) => whileLocked([$('main'), $('#new')], () => { toast(saying, 8000); return make(); });
+function newEnemy() { return locked('Making a new enemy…', makeEnemy); }
+function copyFromGame(gl) { return locked('Making your copy…', () => makeCopy(gl)); }
+async function makeEnemy() {
+  // V2-beginner-2: never allocate a glyph another editor just saved (e.g. a mini-boss from the
+  // Bosses editor) — adopt the newest saved foes first so the pool we pick from is current.
+  const fresh = await loadData().catch(() => null);
+  if (fresh) adoptFreshFoes(data, fresh.foes);
+  const d = nextFreeGlyph(data.foes);
+  if (!d) return toast(`All ${FOE_GLYPH_POOL.length} enemy paint keys (${FOE_GLYPH_POOL}) are in use: delete one first.`);
+  // A kind-appropriate first drawing (ENT-11/BEG-10): an enemy drawing if there is one, never
+  // simply the alphabetically first (which could be a huge boss picture).
+  const names = Object.keys(data.sprites).sort();
+  const sprite = names.find(n => (data.sprites[n] || {}).kind === 'enemy') || names.find(n => (data.sprites[n] || {}).kind !== 'boss') || names[0] || '';
   data.foes[d] = foeToSave({}, { name: 'New enemy', base: 'crawler', hp: 3, sprite, air: false, size: 1, speed: 1, damage: 1 });
   etrack('new_enemy', { digit: d });
+  glyph = d; // the draft (and its reopen selection) belongs to the NEW foe (V4-PER-2)
   setDirty(true);
+  flushDraft(); // a brand-new enemy survives closing the window right now, autosave or not
   select(d);
-  toast(`Enemy ${d} made. Pick its drawing and how it moves, then watch it move in the middle.`);
+  toast(`Enemy ${d} made. Pick its drawing and how it moves, then watch it move in the middle. Paint it in rooms — ${paintKeyText(d, '', { ownFoes: Object.keys(data.foes) })}.`);
 }
-// Your own enemy from one of the game's: a copy of its drawing (saved straight away, so the Art
-// editor and the game have it), its behaviour's base, its health and whether it floats.
-async function copyFromGame(gl) {
+// Your own enemy from one of the game's: a copy of its drawing, its behaviour's base, its health
+// and whether it floats. Drawing and foe save together in one save (ENT-16): the old split saved
+// the drawing at once but left the foe to auto-save seconds later, so closing the tab in between
+// orphaned the drawing and lost the foe.
+async function makeCopy(gl) {
   const g = GAME_ENEMIES[gl];
   if (!g) return toast('That is not one of the game\'s enemies.');
-  const d = nextFreeDigit(data.foes);
-  if (!d) return toast('All nine enemy numbers (1–9) are in use: delete one first.');
-  let sprite = '';
+  const d = nextFreeGlyph(data.foes);
+  if (!d) return toast(`All ${FOE_GLYPH_POOL.length} enemy paint keys (${FOE_GLYPH_POOL}) are in use: delete one first.`);
+  let sprite = '', latest = null, drawnName = null, drawnSprite = null;
   const src = GAME[g.sprite];
   if (src && src.frames && src.frames[0]) {
-    const latest = await loadData();
+    latest = await loadData();
     let n = `my_${g.sprite.replace(/^wk_/, '')}`, i = 2;
     while (Object.hasOwn(latest.sprites, n) || Object.hasOwn(data.sprites, n)) n = `my_${g.sprite.replace(/^wk_/, '')}_${i++}`;
     const { sprite: copy } = copyForEditing(src, { allowGameFlash: true });
     copy.kind = 'enemy';
-    // Add just this drawing over what is saved now (ART-9): a drawing another editor saves
-    // meanwhile stays, instead of being put back to the copy read just before.
-    const r = await saveCopiedDrawing(latest, n, copy);
-    if (r.ok) {
-      for (const [k, v] of Object.entries((r.sections && r.sections.sprites) || {})) data.sprites[k] = v;
-      data.sprites[n] = copy; sprite = n;
-    } else toast('Could not save its drawing (is the dev server running?): it borrows another look for now.', 5000);
+    drawnName = n; drawnSprite = copy; sprite = n;
+    data.sprites[n] = copy;
   }
   if (!sprite) sprite = Object.keys(data.sprites).sort()[0] || '';
+  if (drawnName) unsavedDrawings[drawnName] = drawnSprite;
+  let notSaved = false, copyResult = null;
   data.foes[d] = foeToSave({}, { name: `My ${g.name}`, base: g.base, hp: g.hp, sprite, air: !!g.air, size: 1, speed: 1, damage: 1 });
   etrack('copy_game_enemy', { from: gl, digit: d });
+  glyph = d;
   setDirty(true);
+  if (drawnName) {
+    const sentSnapshot = draftStore ? draftStore.beginSave(data) : null;
+    const mark = edits;
+    // This page's drawing list is as old as its load: take the newest saved one first (plus any
+    // copy not saved yet), or this save writes old drawings over newer ones from the Art editor.
+    data.sprites = { ...latest.sprites, ...drawingsInUse() };
+    frameCache.clear();
+    const r = copyResult = await (saver ? saveCopiedFoeAndDrawing(saver, latest && latest.sprites, data.sprites) : saveCopiedDrawing(latest || data, drawnName, drawnSprite));
+    if (r.ok) delete unsavedDrawings[drawnName];
+    if (!r.ok) { notSaved = true; flushDraft(); }
+    else if (saver) {
+      // V4-PER-1(b): this side save changes what is saved on disk, so the draft marker
+      // must advance to the adopted saved state through the store, like any save.
+      if (draftStore) draftStore.markSavedTo(saver.base, sentSnapshot);
+      if (edits === mark) { if (draftStore) { draftStore.clear(); draftGlyph = null; } setDirty(false); }
+      else { setDirty(true); flushDraft(); }
+    } else flushDraft(); // sprites-only fallback: the foe itself is NOT saved yet — keep it dirty and drafted
+  }
   select(d);
-  toast(`Enemy ${d}: your own ${g.name}${g.own ? ` (it moves like a ${movementOf(g.base).label.toLowerCase()} one: the ${g.name}'s own moves are its alone)` : ''}. Change anything; redraw it in Art.`, 6500);
+  if (notSaved) return toast(`Enemy ${d} is made but not saved yet (is the dev server running?): press Save to keep it in the game.`, 7000);
+  toastSaveText(copyResult, `Enemy ${d}: your own ${g.name}${g.own ? ` (it moves like a ${movementOf(g.base).label.toLowerCase()} one: the ${g.name}'s own moves are its alone)` : ''}. Change anything; redraw it in Art.`, 6500); // fresh server warnings ride along (V7-persistence-2)
 }
 // The Library (or a link) asks: #copy=c makes your own copy of that game enemy, once.
 async function askedFor(hash) {
@@ -327,6 +503,7 @@ async function askedFor(hash) {
   return true;
 }
 function select(d) {
+  if (d !== glyph) emptyNameAt = 0; // the empty-name notice belongs to the enemy it named
   glyph = d;
   location.hash = d ? `enemy=${d}` : '';
   renderList(); renderSettings(); spawnPreview();
@@ -348,9 +525,16 @@ function spawnPreview() {
   }
   const def = enemyKindDef(f.base);
   if (!def) { pvEnemy = null; return; }
-  registerEnemyKind('editor_preview_foe', { ...def, speedMul: f.speed, damage: f.damage, w: def.w * f.size, h: def.h * f.size, hp: f.hp });
+  // A boss with a fight plan preview-runs its real fight here too (ENT-12), not just its base.
+  const plan = f.tier === 'boss' ? sanitizeFight(f.fight) : null;
+  registerEnemyKind('editor_preview_foe', { ...def, speedMul: f.speed, damage: f.damage, w: def.w * f.size, h: def.h * f.size, hp: f.hp, boss: f.tier !== 'enemy' });
   const airy = f.air;
   const e = createEnemy({ kind: 'editor_preview_foe', x: 180, bottom: airy ? PREV_FLOOR - 84 : PREV_FLOOR });
+  e.base = f.base; // its tagged runs name states by behaviour (art-anim.js foeAnimState, ART-1)
+  if (plan) {
+    e.air = airy; e.size = f.size; e.maxHp = f.hp;
+    e.fightPhases = plan; e.fightSt = createFightState(plan);
+  }
   pvWorld = {
     level: makePreviewLevel(),
     player: previewPlayer(),
@@ -359,7 +543,7 @@ function spawnPreview() {
   };
   pvEnemy = e; pvAge = 0; pvAcc = 0;
   const mv = movementOf(f.base);
-  if (hint) hint.textContent = `${f.name} · ${mv.label}. ${mv.blurb} (moving with the game's own movement code)`;
+  if (hint) hint.textContent = previewLine(f, mv);
 }
 function drawSpriteFit(img, cx, feetY, flip, wantH) {
   const g = pvCtx, k = Math.max(1, Math.round(wantH / Math.max(1, img.height)));
@@ -386,6 +570,9 @@ function drawHero() {
 function drawFoe() {
   const g = pvCtx, e = pvEnemy, f = cur();
   if (!e || !f) return;
+  // Its body (hit box), the same outline the Art preview shows (ENT-11): the drawing can be far
+  // bigger than the body it fights with, and this makes that visible at a glance.
+  g.strokeStyle = '#88fffa'; g.lineWidth = 1.5; g.strokeRect(Math.round(e.x) + 0.5, Math.round(e.y) + 0.5, e.w, e.h);
   const cx = e.x + e.w / 2, feet = e.y + e.h, midY = e.y + e.h / 2;
   const sprite = spriteFrames(f.sprite) || GAME[BASE_GAME_SPRITE[f.base]];
   const facesLeft = sprite ? !!sprite.facesLeft : false;
@@ -396,8 +583,11 @@ function drawFoe() {
     const img = frameOf(sprite, fr.i);
     const wantH = Math.max(34, e.h * 2);
     if (f.air) {
+      // Air foes flip with their facing, as in the game (ART-7).
       const k = Math.max(1, Math.round(wantH / Math.max(1, img.height)));
-      g.drawImage(img, Math.round(cx - img.width * k / 2), Math.round(midY - img.height * k / 2), img.width * k, img.height * k);
+      const w = img.width * k, hh = img.height * k, x = Math.round(cx - w / 2), y = Math.round(midY - hh / 2);
+      if (e.dir > 0 === facesLeft) { g.save(); g.translate(x + w, y); g.scale(-1, 1); g.drawImage(img, 0, 0, w, hh); g.restore(); }
+      else g.drawImage(img, x, y, w, hh);
     } else drawSpriteFit(img, cx, feet + 1, e.dir > 0 === facesLeft, wantH);
     return;
   }
@@ -429,7 +619,11 @@ function previewLoop(t) {
   if (!pvWorld || !pvEnemy) return;
   pvAcc += dt;
   while (pvAcc >= STEP) {
-    updateEnemy(pvWorld, pvEnemy, STEP);
+    // The boss branch steps the fight directly (updateEnemy owns the animT advance, so it must
+    // be replaced here -- V1-ARTANIM-1: without it the spawn window never expires and the
+    // tagged preview freezes on its spawn run, exactly as bosses.js previewStep avoids).
+    if (pvEnemy.fightPhases) { pvEnemy.animT += STEP; stepFight(pvWorld, pvEnemy, STEP); updateHostiles(pvWorld, STEP); }
+    else updateEnemy(pvWorld, pvEnemy, STEP);
     const w = pvWorld, p = w.player;
     for (const o of w.hostiles) {
       o.x += o.vx * STEP; o.y += o.vy * STEP; o.life -= STEP;
@@ -448,23 +642,65 @@ function showResult(r, okText) {
   const el = $('#msg'); if (!el) return;
   el.replaceChildren(...(r.ok ? [h('span', { class: 'ok' }, okText)] : (r.errors || ['failed']).slice(0, 30).map(e => h('div', { class: 'err' }, e))));
 }
-async function save(isAuto) {
+async function saveNow(isAuto) {
+  // V2-COV-10, V5-content-5: Ctrl+S and auto-save run before the name box blurs, and the
+  // data already says "Enemy" (foeToSave's default), so the box is what shows it is empty.
+  if (glyph && data.foes[glyph] && fillEmptyName($('#foeName'), 'Enemy')) {
+    // V6-content-1: this save already carries the filled name, so the commit must not queue
+    // another auto-save that repeats it seconds later.
+    settlingName = true; commit({ name: 'Enemy' }); settlingName = false;
+    showName();
+    emptyNameAt = Date.now();
+    toast('A name can’t be empty, so this enemy is called “Enemy” — type a new name.', 4500);
+    renderList();
+  }
+  // An auto-save queued behind a save that just landed everything has nothing to send
+  // (V7-persistence-4): the settle above still dirties it when it filled a name.
+  if (isAuto && !dirty) return true;
+  const dups = duplicateFoeNames(data.foes);
+  const dupText = dups.length ? `Heads up: ${dups.map(d => `“${d.name}” (glyphs ${d.glyphs.join(', ')})`).join('; ')} share one name — brushes will show that name more than once.` : '';
+  const dupShownNow = !!dupText && dupText !== dupToastShown;
+  if (!dupText) dupToastShown = '';
+  else if (dupShownNow) { toast(dupText, 7000); dupToastShown = dupText; }
   const mark = edits;
+  const startedAt = Date.now();
   const el = $('#msg'); if (el) el.textContent = isAuto ? 'Auto-saving…' : 'Saving…';
   // Merged enemy by enemy with what other editors saved since (ART-9).
-  const r = await saveEnemiesEditor(saver);
+  const drawings = drawingsInUse();
+  const latest = Object.keys(drawings).length ? await loadData().catch(() => null) : null;
+  const sentSnapshot = draftStore ? draftStore.beginSave(data) : null; // what this save sends; edits during the flight stay unsaved (V3-PER-1)
+  const r = latest ? await saveEnemiesWithCopies(saver, drawings, latest.sprites) : await saveEnemiesEditor(saver);
   etrack('save', { auto: !!isAuto, ok: !!r.ok, errors: (r.errors || []).length, first: r.ok ? undefined : String((r.errors || [])[0] || '').slice(0, 120) });
   showResult(r, isAuto ? 'Auto-saved into the game.' : 'Saved into the game. Place it in rooms with the Room editor.');
-  if (r.ok) { setDirty(edits !== mark); renderList(); if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto) toast('Saved.'); }
+  if (r.ok) {
+    if (latest) for (const n of Object.keys(drawings)) delete unsavedDrawings[n];
+    if (draftStore) draftStore.markSavedTo(saver.base, sentSnapshot);
+    if (edits === mark && draftStore) { draftStore.clear(); draftGlyph = null; }
+    // V5-coverage-5: "Saved." must not replace the duplicate-name Heads up this save raised;
+    // the two arrive together (the warning gets its full showing, with the confirmation).
+    // V2-COV-10: the empty-name notice rides in the same toast (its age counts to when the
+    // save started, so a slow reply cannot lose it). V7-persistence-2: fresh server warnings
+    // ride along too, marked shown only when this toast actually shows. V7-content-4: a clean
+    // landing absorbs the pending auto-save it makes pointless.
+    setDirty(edits !== mark); renderList();
+    if (edits === mark && auto) auto.absorb();
+    const emptyText = emptyNameAt && startedAt - emptyNameAt < 8000 ? 'A name can’t be empty, so this enemy is called “Enemy” — type a new name.' : '';
+    const main = r.conflictText ? r.conflictText
+      : !isAuto ? [`Saved.${dupText ? ` ${dupText}` : ''}`, emptyText].filter(Boolean).join('\n')
+      : [dupShownNow ? dupText : '', emptyText].filter(Boolean).join('\n');
+    if (main || r.freshWarnings) toastSaveText(r, main, r.conflictText ? 9000 : 7000);
+  }
   else { const s = $('#state'); if (s) s.innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>'; }
   return r.ok;
 }
+// Manual and auto saves share one queue (V7-persistence-4): never two flights at once.
+function save(isAuto) { return queueSave(() => saveNow(isAuto)); }
 function help() {
-  const rows = [['Ctrl+S', 'save into the game'], ['New enemy', 'make one (numbers 1–9)'], ['Enemy number', 'the key used to place it in the Room editor']];
+  const rows = [['Ctrl+S', 'save into the game'], ['New enemy', 'make one (paint keys 1-9, then spare letters)'], ['Paint key', 'the number or letter that paints it in the Room editor'], ['Click / ← → in preview', 'move the hero, to feel how it behaves']];
   const dlg = $('#dlg');
   dlg.replaceChildren(h('h3', {}, 'Enemy editor'),
     h('table', { class: 'help' }, rows.map(([a, b]) => h('tr', {}, h('td', {}, h('span', { class: 'kbd' }, a)), h('td', {}, b)))),
-    h('p', { class: 'hint', style: 'max-width:540px' }, 'Pick a drawing, pick how it moves as a picture card, then set its name, health, speed and damage. The preview in the middle uses the game’s own movement code, with the hero standing nearby. Save puts it into the game; place it in a room with the Room editor (Your enemies), using its number. Drawings are made in the Art editor. An enemy placed in a room cannot be deleted or renumbered here until you erase it there.'),
+    h('p', { class: 'hint', style: 'max-width:540px' }, 'Pick a drawing, pick how it moves as a picture card, then set its name, health, speed and damage. The preview in the middle uses the game’s own movement code, with the hero beside it (click the preview or use the arrow keys to move the hero). A boss fight plan runs here too. Save puts it into the game; place it in a room with the Room editor (Your enemies), using its paint key. Drawings are made in the Art editor. An enemy placed in a room cannot be deleted or renumbered here until you erase it there.'),
     h('div', { class: 'row' }, h('button', { onclick: () => dlg.close() }, 'Close')));
   dlg.showModal();
 }
@@ -476,11 +712,31 @@ async function boot() {
   [data, GAME] = await Promise.all([loadData(), loadGameSprites()]);
   GAME = { ...GAME };
   saver = enemiesSaver(() => data);
+  draftStore = createDraftStore('jump-editor:draft:enemies', { sections: DRAFT_SECTIONS, onFail: () => toast('Unsaved work could not be kept in this browser (storage full or blocked): with auto-save off, a reload would lose it.', 7000) });
+  draftStore.init(data);
+  draftStore.guardUnload(() => dirty, draftPayload);
   pvCtx = $('#preview').getContext('2d');
+  // Move the preview hero (ENT-12): click the preview to step there, or use ←/→. A shooter,
+  // drifter or charger only shows its interesting behaviour against a hero who moves.
+  $('#preview').addEventListener('click', ev => {
+    if (!pvWorld) return;
+    const r = ev.currentTarget.getBoundingClientRect();
+    const x = (ev.clientX - r.left) * (PREV_W / r.width);
+    pvWorld.player.x = Math.max(PREV_TILE, Math.min(PREV_W - PREV_TILE - pvWorld.player.w, x - pvWorld.player.w / 2));
+    drawPreview();
+  });
+  addEventListener('keydown', ev => {
+    if (!pvWorld || !['ArrowLeft', 'ArrowRight'].includes(ev.key)) return;
+    if (ev.target && ev.target.closest && ev.target.closest('input, select, textarea')) return;
+    ev.preventDefault();
+    pvWorld.player.x = Math.max(PREV_TILE, Math.min(PREV_W - PREV_TILE - pvWorld.player.w, pvWorld.player.x + (ev.key === 'ArrowLeft' ? -24 : 24)));
+    drawPreview();
+  });
   $('#new').onclick = () => newEnemy();
   $('#save').onclick = () => save();
   $('#help').onclick = help;
   addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } });
+  addEventListener('keydown', e => { if (foeTrash.key(e)) e.preventDefault(); }); // Ctrl+Z brings back a just-deleted enemy
   const up = await serverUp();
   const srv = $('#server');
   if (srv) srv.innerHTML = up ? '<span style="color:var(--green)">dev server: saving on</span>' : '<span style="color:var(--red)">dev server not found: Export only</span>';
@@ -489,15 +745,37 @@ async function boot() {
   setDirty(false);
   if (up) auto = autoSaver(() => save(true));
   addEventListener('focus', refreshDrawings);
-  const want = /enemy=([1-9])/.exec(location.hash);
-  const first = want && data.foes[want[1]] ? want[1] : Object.keys(data.foes).sort()[0] || null;
+  const wantGlyph = () => { const m = /enemy=([^&]+)/.exec(location.hash); if (!m) return null; try { return decodeURIComponent(m[1]); } catch { return m[1]; } };
+  const want = wantGlyph();
+  const first = want && data.foes[want] ? want : Object.keys(data.foes).sort()[0] || null;
   glyph = first;
+  const adoptedDraft = draftStore.adopt();
+  let adoptedGlyph = null; // boot-local only: the module draftGlyph is the capture-once edit tracker below
+  if (adoptedDraft) {
+    if (adoptedDraft.sections.foes) data.foes = adoptedDraft.sections.foes;
+    for (const [n, s] of Object.entries((adoptedDraft.extra && adoptedDraft.extra.drawings) || {})) {
+      if (!Object.hasOwn(data.sprites, n)) data.sprites[n] = unsavedDrawings[n] = s;
+    }
+    const dg = adoptedDraft.extra && adoptedDraft.extra.glyph;
+    if (dg && data.foes[dg]) adoptedGlyph = dg;
+    glyph = foeSelection({ hashGlyph: want, draftGlyph: adoptedGlyph, glyphs: Object.keys(data.foes).sort() }); // V3-coverage-4: resumed draft wins, hash names it below
+    if (adoptedGlyph && glyph === adoptedGlyph) { try { history.replaceState(null, '', `#enemy=${encodeURIComponent(adoptedGlyph)}`); } catch { /* private mode */ } }
+    // The delete trash survives the reload with the draft (V3-content-6): Ctrl+Z still
+    // brings the foe back, so the delete toast's promise stays true. canRestore still
+    // refuses honestly if the key was taken meanwhile.
+    const dtrash = adoptedDraft.extra && adoptedDraft.extra.trash;
+    if (dtrash && typeof dtrash.glyph === 'string' && dtrash.foe && typeof dtrash.foe === 'object') foeTrash.restorePending(dtrash);
+    setDirty(true);
+    draftGlyph = null; // the adopted draft's own capture is consumed; the next edit re-captures (V4-PER-2)
+    toast('Restored your unsaved enemy work from before the reload (it was kept only in this browser). Save to keep it in the game.', 8000);
+  }
   renderList(); renderSettings(); spawnPreview();
   askedFor(location.hash);
+  markBooted(); // #new is bound above: a queued Studio press may land now (BEG-1)
   addEventListener('hashchange', () => {
     if (/copy=/.test(location.hash)) { askedFor(location.hash); return; }
-    const w = /enemy=([1-9])/.exec(location.hash);
-    if (w && w[1] !== glyph && data.foes[w[1]]) select(w[1]);
+    const w = wantGlyph();
+    if (w && w !== glyph && data.foes[w]) select(w);
   });
   requestAnimationFrame(previewLoop);
   drawPreview();

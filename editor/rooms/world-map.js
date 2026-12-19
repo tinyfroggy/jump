@@ -6,6 +6,9 @@
 //   env.rooms()                 [{ id, rects, isNew, name }]   env.selected()  current room id
 //   env.placing()               placement in progress, or null
 //   env.canPlace(x, y, w, h)    can a new room go there
+//   env.neighboursAt(x, y, w, h) optional: rooms a rect there would share a wall with (placement preview)
+//   env.placeDoors(x, y, w, h) optional: { linked, refused } — the doors the build would accept
+//                                  for a new room there (the same gate placement applies, V1-6)
 //   env.whyNotHere(id, x, y)    why room id cannot move there (null = it can)
 //   env.shiftedRects(rects, x, y)
 //   env.onOpen(id)              a plain click on a room
@@ -17,7 +20,7 @@
 //
 // The view maths is pure (editor/rooms/map-view.js). A plain click still opens a room: a drag only
 // counts once the cursor moves a few pixels.
-import { fitView, zoomView, panView, toWorld, toScreen, cellAt, clampScale, MIN_CELL, MAX_CELL } from './map-view.js';
+import { fitView, zoomView, panView, toWorld, toScreen, cellAt, clampScale, gripUnder, MIN_CELL, MAX_CELL } from './map-view.js';
 import { toast } from '../shared/common.js';
 
 const DRAG_PX = 5; // pixels the cursor must move before a press becomes a drag (not a click)
@@ -37,6 +40,10 @@ export function attachWorldMap(canvas, env) {
 
   const fitBtn = document.getElementById('mapFit');
   if (fitBtn) fitBtn.addEventListener('click', () => { fit(); draw(); });
+  // Zoom buttons beside Fit (BEG-5): zoom around the canvas centre, like the wheel at its middle.
+  const zoomByBtn = (id, f) => { const b = document.getElementById(id); if (b) b.addEventListener('click', () => { ensureView(); view = zoomView(view, f, canvas.width / 2, canvas.height / 2); draw(); }); };
+  zoomByBtn('mapZoomIn', 1.35);
+  zoomByBtn('mapZoomOut', 1 / 1.35);
 
   function box(room) {
     const rs = room.rects;
@@ -53,17 +60,38 @@ export function attachWorldMap(canvas, env) {
   const roomAt = cell => cell && env.rooms().find(r => r.rects.some(([x, y, w, h]) => cell[0] >= x && cell[0] < x + w && cell[1] >= y && cell[1] < y + h)) || null;
   const byId = id => env.rooms().find(r => r.id === id) || null;
 
-  // Which handle of `room` is under pixel (px, py): 'r', 'b', 'rb' (the corner) or null.
-  function edgeOf(room, px, py) {
-    if (!room.isNew) return null;
-    const b = box(room), tol = Math.max(7, view.s * 0.45);
-    const [x0, y0] = toScreen(view, b.x, b.y), [x1, y1] = toScreen(view, b.x + b.w, b.y + b.h);
-    const onR = Math.abs(px - x1) <= tol && py >= y0 - tol * 0.5 && py <= y1 + tol * 0.5;
-    const onB = Math.abs(py - y1) <= tol && px >= x0 - tol * 0.5 && px <= x1 + tol * 0.5;
-    return onR && onB ? 'rb' : onR ? 'r' : onB ? 'b' : null;
+  // The resize grip under pixel (px, py), if any (editor/rooms/map-view.js).
+  const edgeRoomAt = (px, py) => gripUnder(view, env.rooms(), px, py);
+  // The room and grip under the pointer: what hovering shows is what pressing does.
+  function point(px, py) {
+    const grip = edgeRoomAt(px, py);
+    hoverRoom = grip ? grip.room : roomAt(hoverCell);
+    hoverEdge = grip ? grip.edge : null;
   }
-  const edgeRoomAt = (px, py) => { for (const room of env.rooms()) { const e = edgeOf(room, px, py); if (e) return { room, edge: e }; } return null; };
   const resizeHit = (id, w, h) => env.rooms().find(o => o.id !== id && o.rects.some(r => overlap([box(byId(id)).x, box(byId(id)).y, w, h], r))) || null;
+  // What placing at (x, y) would do, in one line for the ghost label and the tooltip.
+  function placeLabel(x, y) {
+    const p = env.placing();
+    if (!p) return null;
+    if (p.move) {
+      const near = env.neighboursAt ? env.neighboursAt(x, y, p.w, p.h).filter(id => id !== p.move) : [];
+      const why = env.whyNotHere(p.move, x, y);
+      return why || `Move ${p.move} here${near.length ? ` — next to ${near.join(', ')}` : ''}`;
+    }
+    if (p.duplicateFrom) return `Copy of ${p.duplicateFrom} here — starts with no doors`;
+    if (!env.canPlace(x, y, p.w, p.h)) return 'Too close: overlaps a room';
+    // Promise only the doors the build will accept (V1-rooms-world-6): env.placeDoors runs the
+    // same candidate check placement applies, so thick rock says so here, not after the click.
+    if (env.placeDoors) {
+      const { linked, refused } = env.placeDoors(x, y, p.w, p.h);
+      const bits = [];
+      if (linked.length) bits.push(`door${linked.length === 1 ? '' : 's'} to ${linked.join(', ')}`);
+      if (refused.length) bits.push(`no door to ${refused.join(', ')} (rock behind the wall is too thick)`);
+      return `New room here${bits.length ? ` — ${bits.join('; ')}` : ' — no door (not next to a room)'}`;
+    }
+    const near = env.neighboursAt ? env.neighboursAt(x, y, p.w, p.h) : [];
+    return near.length ? `New room here — door${near.length === 1 ? '' : 's'} to ${near.join(', ')}` : 'New room here — no door (not next to a room)';
+  }
 
   function draw() {
     ensureView();
@@ -101,6 +129,9 @@ export function attachWorldMap(canvas, env) {
       if (shown.isNew && !(drag && drag.kind === 'room')) {
         g.strokeStyle = '#f2c46daa'; g.lineWidth = 3; g.beginPath();
         g.moveTo(x1, y0); g.lineTo(x1, y1); g.moveTo(x0, y1); g.lineTo(x1, y1); g.stroke();
+        // Visible grip squares on the resize edges (BEG-3): right-mid, bottom-mid, corner.
+        const grip = (gx, gy) => { g.fillStyle = '#ffca42'; g.strokeStyle = '#171931'; g.lineWidth = 2; g.fillRect(gx - 5, gy - 5, 10, 10); g.strokeRect(gx - 5 + 1, gy - 5 + 1, 8, 8); };
+        grip(x1, (y0 + y1) / 2); grip((x0 + x1) / 2, y1); grip(x1, y1);
       }
     }
     // Ghosts: the dragged room or size, green where it fits, red where it does not.
@@ -121,8 +152,21 @@ export function attachWorldMap(canvas, env) {
         g.fillStyle = env.whyNotHere(p.move, hoverCell[0], hoverCell[1]) ? '#e0614b88' : '#7fcf8f88';
         for (const [x, y, w, h] of env.shiftedRects(room.rects, hoverCell[0], hoverCell[1])) g.fillRect(x * s + view.x, y * s + view.y, w * s, h * s);
       } else {
-        g.fillStyle = env.canPlace(hoverCell[0], hoverCell[1], p.w, p.h) ? '#7fcf8f88' : '#e0614b88';
+        const fits = env.canPlace(hoverCell[0], hoverCell[1], p.w, p.h);
+        g.fillStyle = fits ? '#7fcf8f88' : '#e0614b88';
         g.fillRect(hoverCell[0] * s + view.x, hoverCell[1] * s + view.y, p.w * s, p.h * s);
+        // Placement preview (BEG-4): say, before the click, what will happen here — a copy
+        // starts doorless; a new room gets a door to each room it touches.
+        const label = placeLabel(hoverCell[0], hoverCell[1]);
+        if (label) {
+          g.font = 'bold 11px monospace'; g.textAlign = 'left'; g.textBaseline = 'bottom';
+          const tw = g.measureText(label).width;
+          const lx = Math.max(4, Math.min(hoverCell[0] * s + view.x, W - tw - 10));
+          const ly = Math.max(16, hoverCell[1] * s + view.y - 4);
+          g.fillStyle = 'rgba(8,7,12,.88)'; g.fillRect(lx - 4, ly - 15, tw + 8, 18);
+          g.fillStyle = fits ? '#b8e6c3' : '#ffb0a0';
+          g.fillText(label, lx, ly);
+        }
       }
     }
   }
@@ -151,7 +195,7 @@ export function attachWorldMap(canvas, env) {
       if (drag.kind === 'shipped') return `${drag.id} is a shipped room, so it stays put.\nOnly your new rooms can be dragged.`;
       return null;
     }
-    if (env.placing()) return null;
+    if (env.placing()) return hoverCell ? placeLabel(hoverCell[0], hoverCell[1]) : null;
     if (hoverEdge && hoverRoom) return `${hoverRoom.id}\nDrag to resize it (${box(hoverRoom).w} x ${box(hoverRoom).h} screens now, 1 to 6).`;
     if (!hoverRoom) return null;
     const b = box(hoverRoom);
@@ -185,9 +229,7 @@ export function attachWorldMap(canvas, env) {
     const [px, py] = pos(e);
     lastClient = [e.clientX, e.clientY];
     hoverCell = cellAt(view, px, py);
-    hoverRoom = roomAt(hoverCell);
-    hoverEdge = hoverRoom ? edgeOf(hoverRoom, px, py) : null;
-    if (!hoverEdge && !drag) { const er = edgeRoomAt(px, py); if (er) { hoverRoom = er.room; hoverEdge = er.edge; } }
+    point(px, py);
     if (drag) {
       const dist = Math.hypot(px - drag.startPx[0], py - drag.startPx[1]);
       if (dist > DRAG_PX) drag.moved = true;
@@ -209,8 +251,7 @@ export function attachWorldMap(canvas, env) {
     else if (d.kind === 'resize') { if (d.moved) env.onResize(d.id, d.newW, d.newH); else env.onOpen(d.id); }
     else if (d.kind === 'shipped') { if (!d.moved) env.onOpen(d.id); }
     // Re-read the room under the cursor after the drop: a resize just changed its size.
-    hoverRoom = roomAt(hoverCell); hoverEdge = hoverRoom ? edgeOf(hoverRoom, px, py) : null;
-    if (!hoverRoom) { const er = edgeRoomAt(px, py); if (er) { hoverRoom = er.room; hoverEdge = er.edge; } }
+    point(px, py);
     cursor(); showTip(tipText()); draw();
   });
 
@@ -223,7 +264,7 @@ export function attachWorldMap(canvas, env) {
     const dy = Math.max(-120, Math.min(120, e.deltaMode ? e.deltaY * 40 : e.deltaY));
     view = zoomView(view, Math.exp(-dy * 0.0012), px, py);
     // Keep the label-size clamp in draw(): nothing else to do at the zoom limits but stay put.
-    if (view.s >= MIN_CELL && view.s <= MAX_CELL) { hoverCell = cellAt(view, px, py); hoverRoom = roomAt(hoverCell); hoverEdge = hoverRoom ? edgeOf(hoverRoom, px, py) : null; }
+    if (view.s >= MIN_CELL && view.s <= MAX_CELL) { hoverCell = cellAt(view, px, py); point(px, py); }
     cursor(); showTip(tipText()); draw();
   }, { passive: false });
 

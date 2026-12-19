@@ -7,8 +7,12 @@ export const CHARS = PALETTE_CHARS;
 export const MAX_COLOURS = CHARS.length; // 62, plus '.' transparent
 
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
+import { ANIM_STATES } from '../../js/works/custom/art-anim.js';
+import { AIR_BASES } from '../../js/works/custom/custom.js';
+export { ANIM_STATES };
 import { stripPersonal } from '../shared/share.js';
 import { drawingKeyErrors, PALETTE_CHARS, isHexColour, isWhiteColour } from '../../js/works/custom/drawing-check.js';
+import { foeToSave as foeCoreToSave, foeHpCap, isFoeGlyph, allMaps as foeAllMaps, roomsUsingGlyph as foeRoomsUsingGlyph } from '../shared/foe-core.js';
 
 // The game's art direction (js/works/b3/README.md): the ink outline, the accents, and ramps around
 // them. A new drawing starts with these.
@@ -26,6 +30,15 @@ export function b3Palette() {
   B3_PALETTE.forEach((c, i) => { pal[CHARS[i]] = c; });
   return pal;
 }
+// Plain names for the game's colours (BEG-9), keyed by hex: a palette swatch can say "gold"
+// instead of only its letter key. A colour with no name here shows its hex.
+const B3_NAMES = ['ink', 'night blue (dark)', 'night blue', 'night blue (light)', 'milk', 'milk (dark)', 'milk grey',
+  'gold', 'gold (dark)', 'gold brown', 'fire', 'fire (dark)', 'fire (deep)', 'ice', 'ice (dark)', 'ice (deep)', 'moss', 'moss (dark)'];
+export const COLOUR_NAMES = Object.fromEntries(B3_PALETTE.map((c, i) => [c, B3_NAMES[i] || c]));
+export const colourName = hex => COLOUR_NAMES[String(hex || '').toLowerCase()] || hex;
+// Everything the game reads from a drawing, in the order art-anim.js documents it. One list for
+// copying a game sprite, drawing a hero pose and the js/sprites*.js export (ART-13).
+export const SPRITE_FIELDS = ['palette', 'frames', 'fps', 'facesLeft', 'kind', 'tags', 'durations'];
 
 // --- frames ------------------------------------------------------------------------------------
 export const blank = (w, h) => Array.from({ length: h }, () => '.'.repeat(w));
@@ -393,8 +406,11 @@ export function tagsAfterSwap(tags, i, j) {
   }
   return out;
 }
-export const durationsAfterDelete = (d, i) => { if (!Array.isArray(d)) return d; const out = d.slice(); out.splice(i, 1); return out.some(x => x != null) ? out : undefined; };
-export const durationsAfterInsert = (d, i) => { if (!Array.isArray(d)) return d; const out = d.slice(); out.splice(i, 0, null); return out; };
+// Sparse holes become explicit nulls ("use fps"), so the in-memory list is exactly what a save
+// (JSON round-trip) would hold: [100, <hole>] in memory must not become [100, null] only on save.
+const fillHoles = d => { for (let k = 0; k < d.length; k++) if (!(k in d)) d[k] = null; return d; };
+export const durationsAfterDelete = (d, i) => { if (!Array.isArray(d)) return d; const out = d.slice(); out.splice(i, 1); fillHoles(out); return out.some(x => x != null) ? out : undefined; };
+export const durationsAfterInsert = (d, i) => { if (!Array.isArray(d)) return d; const out = d.slice(); out.splice(i, 0, null); return fillHoles(out); };
 // n: the number of frames; a swap with a frame that does not exist changes nothing (ART-13), so
 // the list never grows past the frames. Within the frames, a swap past a short list extends it
 // with nulls (the default time), and the list keeps its length and trailing nulls exactly: the
@@ -404,7 +420,7 @@ export const durationsAfterSwap = (d, i, j, n = Infinity) => {
   const ok = k => Number.isInteger(k) && k >= 0 && k < n;
   if (!ok(i) || !ok(j)) return d;
   const out = d.slice(); [out[i], out[j]] = [out[j] ?? null, out[i] ?? null];
-  return out;
+  return fillHoles(out);
 };
 // A frame button (art.js frameOp) on a drawing, without changing it: returns
 //   { sprite, frame, noop, crossed, split }
@@ -440,6 +456,68 @@ export function applyFrameOp(sprite, frame, op, targets = [frame]) {
 }
 // The tags a frame belongs to.
 export const tagsOfFrame = (tags, i) => Object.entries(tags || {}).filter(([, run]) => validRun(run) && i >= run[0] && i <= run[1]).map(([k]) => k);
+// Frames in more than one run (ART-10): legal (each state plays its own range, and a shared
+// transition frame can be intended), but the editor names it so a beginner is not surprised:
+// [{ frame, states }], frame-ordered.
+export function overlappingTags(tags) {
+  const out = [];
+  if (!tags || typeof tags !== 'object') return out;
+  const byFrame = new Map();
+  for (const [k, run] of Object.entries(tags)) {
+    if (!validRun(run)) continue;
+    for (let i = run[0]; i <= run[1]; i++) {
+      if (!byFrame.has(i)) byFrame.set(i, []);
+      byFrame.get(i).push(k);
+    }
+  }
+  for (const frame of [...byFrame.keys()].sort((a, b) => a - b)) {
+    const states = byFrame.get(frame);
+    if (states.length > 1) out.push({ frame, states });
+  }
+  return out;
+}
+// The timing a drawing itself names (V1-ARTANIM-2): an fps the artist set (a valid number on
+// the sprite) and/or frame times that say something. A copied game sprite names neither, so it
+// plays at the game's speeds; a drawing saved from this editor with an fps in its box has one.
+export function ownTiming(sprite) {
+  const f = Number(sprite && sprite.fps);
+  const fps = Number.isFinite(f) && f > 0 ? Math.max(1, Math.min(30, f)) : null;
+  const durations = !!(sprite && Array.isArray(sprite.durations) && sprite.durations.some(d => Number.isFinite(d) && d > 0));
+  return { fps, durations };
+}
+// Which timing plays for this drawing, in plain words for the hero kit / Replace section.
+export function timingNote(sprite) {
+  const { fps, durations } = ownTiming(sprite);
+  if (fps != null && durations) return `Your timing plays: fps ${fps} and your frame times.`;
+  if (fps != null) return `Your fps (${fps}) plays for this drawing.`;
+  if (durations) return 'Your frame times play; frames without one use the game\'s speed.';
+  return 'No timing of its own: the game\'s speeds play (hero idle 2.5 fps, run grows with speed).';
+}
+// The distinct frame times in frames a..b (V1-ARTANIM-4): the whole picked run, interior
+// frames included -- endpoints alone can look uniform while a middle frame differs.
+export function runDurationValues(sprite, a, b) {
+  const out = [], d = sprite && Array.isArray(sprite.durations) ? sprite.durations : [];
+  const lo = Math.max(0, Math.min(a | 0, b | 0)), hi = Math.min(Math.max(a | 0, b | 0), d.length - 1);
+  for (let i = lo; i <= hi; i++) if (d[i] != null && !out.includes(d[i])) out.push(d[i]);
+  return out;
+}
+export const isMixedRun = (sprite, a, b) => runDurationValues(sprite, a, b).length > 1;
+// What the fps box should store (ART-9): clearing it keeps the drawing's current speed ('kept'),
+// a wild number clamps with a 'clamped' note for the editor to say out loud, never a silent 1.
+export function fpsFromInput(value, previous) {
+  // The kept value is a whole fps too (wave 3): clamped into 1..30 even if a caller hands a
+  // fractional or wild previous speed, so the box can never show a speed the game would clamp.
+  const prevN = Number(previous);
+  const prev = Number.isFinite(prevN) && prevN > 0 ? Math.max(1, Math.min(30, Math.trunc(prevN))) : 6;
+  const text = String(value ?? '').trim();
+  if (!text) return { fps: prev, note: 'kept' };
+  const n = Number(text);
+  if (!Number.isFinite(n)) return { fps: prev, note: 'kept' };
+  const fps = Math.trunc(n);
+  if (fps < 1) return { fps: 1, note: 'clamped' };
+  if (fps > 30) return { fps: 30, note: 'clamped' };
+  return { fps, note: '' };
+}
 
 // --- the body (hit box) of an enemy ---------------------------------------------------------------
 // js/chapter/enemies.js: each behaviour's body, multiplied by the enemy's size.
@@ -485,12 +563,15 @@ const RESKIN_TARGET_RE = /^[a-z][a-z0-9_]*$/;
 const foeRangeBad = f => !FOE_BASES.includes(f.base)
   || (f.name != null && typeof f.name !== 'string')
   || (f.size != null && !(Number.isInteger(f.size) && f.size >= 1 && f.size <= 4))
-  || (f.hp != null && !(Number.isFinite(f.hp) && f.hp >= 1 && f.hp <= 999))
+  || (f.hp != null && !(Number.isFinite(f.hp) && f.hp >= 1 && f.hp <= foeHpCap(f)))
   || (f.speed != null && !(Number.isFinite(f.speed) && f.speed >= 0.5 && f.speed <= 2))
-  || (f.damage != null && !(Number.isInteger(f.damage) && f.damage >= 1 && f.damage <= 3));
+  || (f.damage != null && !(Number.isInteger(f.damage) && f.damage >= 1 && f.damage <= 3))
+  || (f.hpDormant != null && !(Number.isInteger(f.hpDormant) && f.hpDormant >= 1 && f.hpDormant <= 999))
+  || (f.reward != null && f.reward !== 'vessel');
 const fightBad = f => {
   if (f.fight == null) return false;
-  if (!f.boss) return true;
+  // A fight plan on an enemy/mini-boss is dormant, not broken (ENT-2): kept, unused by the game,
+  // and only its shape is judged — exactly as the author gate now judges it.
   const ph = f.fight && f.fight.phases;
   if (!isObj(f.fight) || !Array.isArray(ph) || ph.length < 1 || ph.length > BOSS_FIGHT_LIMITS.maxPhases) return true;
   let prev = Infinity;
@@ -515,7 +596,6 @@ const fightBad = f => {
 // A drawing the game and this editor can both paint: frames are non-empty grids of one size
 // (E3-3: a zero-width row made createImageData throw every frame), palette colours are hex or
 // transparent, and fps is a usable number when named (E3-12).
-const ANIM_STATES = ['idle', 'move', 'windup', 'attack', 'hurt'];
 const animOk = s => {
   const n = Array.isArray(s.frames) ? s.frames.length : 0;
   if (s.tags != null) {
@@ -638,7 +718,7 @@ export function importArtSections(current, incoming) {
       reskins[k] = art;
     }
     for (const [gl, f] of Object.entries(isObj(d.foes) ? d.foes : {})) {
-      if (!/^[1-9]$/.test(gl) || !isObj(f)) { notes.push(`enemy ${gl} was left out: it is broken`); continue; }
+      if (!isFoeGlyph(gl) || !isObj(f)) { notes.push(`enemy ${gl} was left out: it is broken`); continue; }
       if (Object.hasOwn(foes, gl)) { notes.push(`enemy ${gl} (${f.name || 'theirs'}) was left out: you already have an enemy in slot ${gl}`); continue; }
       if (foeRangeBad(f)) { notes.push(`enemy ${gl} (${f.name || 'theirs'}) was left out: its behaviour, health, size, speed or damage would not pass the checks`); continue; }
       if (fightBad(f)) { notes.push(`enemy ${gl} (${f.name || 'theirs'}) was left out: its boss fight plan would not pass the checks`); continue; }
@@ -656,29 +736,80 @@ export function importArtSections(current, incoming) {
   return { sprites, foes, blocks, reskins, imported, notes, rename: Object.fromEntries(rename) };
 }
 
-// The foe the Art editor's Edit-foe dialog saves (E4-1): the dialog's fields over the old foe,
-// so fields it does not offer (speed/damage, and a boss's fight plan) survive the edit. A fight
-// plan belongs to a boss only: unticking Boss drops it, exactly as foeToSave does (E4-2).
+// The foe the Art editor's Edit-foe dialog saves: the dialog's fields over the old foe, through
+// the one foe contract (ENT-9, editor/shared/foe-core.js), so fields it does not offer
+// (speed/damage, a fight plan) survive the edit — dormant if the tier is no longer boss.
 export function buildArtFoe(keep, fields) {
-  const out = { ...(isObj(keep) ? keep : {}), ...(fields || {}) };
-  if (out.boss) out.boss = true;
-  else { delete out.boss; delete out.fight; }
-  return out;
+  return foeCoreToSave(isObj(keep) ? keep : {}, { ...(isObj(keep) ? keep : {}), ...(fields || {}) });
 }
 
 // Rooms (new, repainted and shipped) whose map places a foe digit (E5-5): the same check
 // the Enemies editor makes before a number changes, so the Art editor cannot renumber a
 // placed enemy into a state no save can pass.
-export function allMaps(data, shipped) {
-  const out = { ...(shipped || {}) };
-  for (const [id, r] of Object.entries((data && data.rooms) || {})) if (r && r.map) out[id] = r.map;
-  for (const [id, o] of Object.entries((data && data.overrides) || {})) if (o && o.map) out[id] = o.map;
+export const allMaps = foeAllMaps;
+export const roomsUsingGlyph = foeRoomsUsingGlyph;
+
+// What deleting drawing `n` also removes (ART-12), for the confirm text: blocks under other
+// names whose art it is, every game sprite it redraws, and whether the same-name block goes too.
+export function drawingDeleteCollateral(data, n) {
+  const blocks = blocksUsingArt(data, n);
+  const same = isObj(data && data.blocks) && Object.hasOwn(data.blocks, n) && isObj(data.blocks[n]) && data.blocks[n].art === n;
+  return {
+    blocks: blocks.filter(b => b !== n),
+    reskins: Object.keys((data && isObj(data.reskins)) ? data.reskins : {}).filter(k => data.reskins[k] === n),
+    sameNameBlock: same,
+  };
+}
+
+// The foe uses of a drawing (ART-6 complete): editor-made foes (by glyph) and game foe kinds it
+// redraws (reskins), each with the base behaviour and air/ground standing the preview needs.
+// RESKIN_FOE_BASE/AIR mirror js/works/foes/roles.js (BASE_OF / AIR_FOES) for the shipped kinds;
+// a test pins the six base kinds against roles so the table cannot drift from the game.
+export const RESKIN_FOE_INFO = {
+  wk_salvager: { base: 'crawler', air: false }, wk_eye: { base: 'sentry', air: true },
+  wk_carrier: { base: 'pod', air: true }, wk_piston: { base: 'charger', air: false },
+  wk_tracker: { base: 'drifter', air: true }, wk_choir: { base: 'bulwark', air: false },
+  wk_hanged: { base: 'pod', air: true }, wk_flayer: { base: 'drifter', air: true },
+  wk_crier: { base: 'crier', air: false }, wk_veil: { base: 'drifter', air: true },
+  wk_hound: { base: 'crawler', air: false }, wk_cantor: { base: 'sentry', air: false },
+  wk_mimic: { base: 'bulwark', air: false }, wk_censer: { base: 'bulwark', air: false },
+  wk_spindle: { base: 'drifter', air: true }, wk_reaver: { base: 'bulwark', air: false },
+  wk_moth: { base: 'drifter', air: true }, wk_kiln: { base: 'bulwark', air: false },
+  wk_lantern: { base: 'drifter', air: true },
+};
+export function drawingFoeUses(data, n) {
+  const out = [];
+  const foes = (data && isObj(data.foes)) ? data.foes : {};
+  for (const gl of Object.keys(foes).sort()) {
+    const f = foes[gl];
+    if (isObj(f) && f.sprite === n) out.push({
+      key: `foe:${gl}`, glyph: gl, foe: f, name: f.name || 'Enemy', base: f.base,
+      air: f.air ?? AIR_BASES.has(f.base), size: Math.max(1, Math.min(4, Math.round(f.size) || 1)),
+    });
+  }
+  const reskins = (data && isObj(data.reskins)) ? data.reskins : {};
+  // Table order (the FOE_KINDS order the Replace list uses), not alphabetical.
+  for (const kind of Object.keys(RESKIN_FOE_INFO)) {
+    const info = RESKIN_FOE_INFO[kind];
+    if (reskins[kind] === n) out.push({ key: `reskin:${kind}`, kind, name: kind, base: info.base, air: info.air, size: 1 });
+  }
   return out;
 }
-export function roomsUsingGlyph(maps, glyph) {
-  return Object.entries(maps || {})
-    .filter(([, rows]) => Array.isArray(rows) && rows.some(r => String(r).includes(glyph)))
-    .map(([id]) => id).sort();
+
+// Enemy names for a list of paint keys, shortened sensibly (V4-coverage-2): one name, two
+// names joined with "and", or the first two "and N more" -- so a guard toast reads
+// "Salvager, Cogling and 5 more" instead of a raw glyph list ("1, 2, E, D, I"). An unnamed
+// foe falls back to its paint key (the only name it has); missing data degrades the same way.
+export function foeNamesText(data, glyphs) {
+  const names = (glyphs || []).map(g => {
+    const f = data && isObj(data.foes) ? data.foes[g] : null;
+    const n = f && typeof f.name === 'string' ? f.name.trim() : '';
+    return n || g;
+  });
+  if (!names.length) return '';
+  if (names.length === 1) return names[0];
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  return `${names[0]}, ${names[1]} and ${names.length - 2} more`;
 }
 
 // Blocks whose picture is the drawing `n` (E4-10): any block, whatever it is called, whose art
@@ -790,11 +921,19 @@ export function applyDrawingRename(data, oldName, newName) {
   return data;
 }
 
-// A game sprite as a drawing of your own: a deep copy (palette, frames, fps). A game enemy's last
-// frame is its white hit flash, and drawings of your own blink when hit instead, so a last frame
-// that is all white is dropped (`flash` says so).
+// A game sprite as a drawing of your own: a deep copy of every field the game reads
+// (SPRITE_FIELDS: palette, frames, fps, facing, kind, animation runs and frame times, ART-13).
+// A game enemy's last frame is its white hit flash, and drawings of your own blink when hit
+// instead, so a last frame that is all white is dropped (`flash` says so) -- with its run and
+// its frame time dropped or clamped to match, never left pointing past the new last frame.
 export function copyForEditing(src, { allowGameFlash = false } = {}) {
-  const sprite = JSON.parse(JSON.stringify({ palette: src.palette, frames: src.frames, fps: src.fps || 6 }));
+  const picked = {};
+  for (const f of SPRITE_FIELDS) if (src && src[f] !== undefined) picked[f] = src[f];
+  // No fps is invented for a source that names none (V1-ARTANIM-2): a copied game sprite then
+  // plays at the game's speeds unless the artist sets a timing in the editor, where the fps
+  // box shows the effective 6 and any change is saved explicitly.
+  const sprite = JSON.parse(JSON.stringify({ palette: {}, frames: [], ...picked }));
+  if (!Array.isArray(sprite.frames) || !sprite.frames.length) return { sprite, flash: false };
   const last = sprite.frames[sprite.frames.length - 1];
   // The flash is a white opaque frame: at least one pixel, and every pixel a palette colour that
   // is white (ART-5). A transparent '.' or a character with no colour is not white, so an
@@ -805,7 +944,24 @@ export function copyForEditing(src, { allowGameFlash = false } = {}) {
   const cells = last.join('').split(''), opaque = cells.filter(c => c !== '.');
   const white = c => c !== '.' && Object.hasOwn(sprite.palette, c) && isWhiteColour(sprite.palette[c]);
   const flash = sprite.frames.length > 1 && opaque.length > 0 && opaque.every(white) && (allowGameFlash ? true : opaque.length === cells.length);
-  if (flash) sprite.frames.pop();
+  if (flash) {
+    sprite.frames.pop();
+    const n = sprite.frames.length;
+    if (Array.isArray(sprite.durations)) {
+      sprite.durations = sprite.durations.slice(0, n);
+      if (!sprite.durations.length) delete sprite.durations;
+    }
+    if (sprite.tags && typeof sprite.tags === 'object') {
+      const tags = {};
+      for (const [k, run] of Object.entries(sprite.tags)) {
+        if (!Array.isArray(run) || run.length !== 2 || !Number.isInteger(run[0])) continue;
+        if (run[0] >= n) continue; // the run was only the flash frame
+        tags[k] = [Math.max(0, run[0]), Math.min(n - 1, run[1] | 0)];
+        if (tags[k][1] < tags[k][0]) delete tags[k];
+      }
+      if (Object.keys(tags).length) sprite.tags = tags; else delete sprite.tags;
+    }
+  }
   return { sprite, flash };
 }
 
@@ -831,8 +987,7 @@ export function pngFramePlan(width, height, answer, maxPx = 512) {
 export const frameCountsFor = width => Array.from({ length: 16 }, (_, i) => i + 1).filter(n => n <= width && width % n === 0);
 
 // --- the js/sprites*.js export and its import (ART-11) ------------------------------------------
-// Everything the game reads from a drawing, in the order art-anim.js documents it.
-const SPRITE_FIELDS = ['palette', 'frames', 'fps', 'facesLeft', 'kind', 'tags', 'durations'];
+// Everything the game reads from a drawing (SPRITE_FIELDS, above), in the order art-anim.js documents it.
 // A game sprite file: Object.assign(window.SPRITES, {...}) whose object is plain JSON (one row
 // per line), so it both runs as a classic script and reads back with parseSpriteSnippet.
 export function spriteSnippet(n, s) {

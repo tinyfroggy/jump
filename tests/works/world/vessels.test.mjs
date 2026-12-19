@@ -3,21 +3,37 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { worksSim, works } from '../../support/works-kit.mjs';
-import { MAPS } from '../../../js/works/room-maps.js';
+import { MAPS, DOOR_TABLE } from '../../../js/works/room-maps.js';
+import { ROOMS } from '../../../js/works/rooms.js';
 import { HEALTH, heartPieces, PIECES_PER_HEART } from '../../../js/works/run.js';
+import { CUSTOM } from '../../../js/works/custom/custom.js';
 import { VESSELS } from '../../../tools/works/secrets.mjs';
+import { hiddenHearts, sealedHearts } from '../../../tools/works/custom-apply.mjs';
 
-test('vessels: the maps hold exactly the Vessels listed in secrets.mjs, each behind a cracked face', () => {
+const openVessels = () => {
   const found = [];
   for (const [id, m] of Object.entries(MAPS)) m.forEach((l, r) => [...l].forEach((ch, c) => { if (ch === 'o') found.push([id, c, r]); }));
-  assert.deepEqual(found.map(([id]) => id).sort(), VESSELS.map(v => v.room).sort(), 'one Vessel per listed room');
-  assert.ok(found.length >= 7, 'no Vessel was lost (lower this only when one is removed on purpose)');
-  for (const [id, c, r] of found) {
-    const m = MAPS[id];
-    // the Vessel's cell is enclosed: no open air path along its row without a cracked tile first
-    const side = d => { for (let k = 1; k < 5; k++) { const ch = m[r][c + d * k]; if (ch === 'X') return 'X'; if (ch !== '.') return ch; } return '.'; };
-    assert.ok(side(1) === 'X' || side(-1) === 'X', `${id} ${c},${r}: a cracked face beside it`);
-    assert.ok(side(1) !== '.' && side(-1) !== '.', `${id} ${c},${r}: not open on either side`);
+  return found;
+};
+
+// The listed Vessels are the game's hidden secrets (secrets.mjs stamps them into shipped rooms).
+// A person may paint heart pieces openly into rooms of their own, on either map, and into rooms
+// they repaint: those are rewards, not secrets, so only rooms nobody repainted are pinned exactly.
+test('vessels: shipped rooms hold the Vessels listed in secrets.mjs, each behind a cracked face', () => {
+  const found = openVessels(), repainted = id => Object.hasOwn(CUSTOM.overrides || {}, id);
+  const untouched = found.filter(([id]) => !ROOMS[id].custom && !repainted(id));
+  assert.deepEqual(untouched.map(([id]) => id).sort(), VESSELS.map(v => v.room).filter(id => !repainted(id)).sort(), 'one Vessel per listed room, none elsewhere');
+  assert.ok(VESSELS.length >= 7, 'no Vessel was lost (lower this only when one is removed on purpose)');
+  for (const id of new Set(VESSELS.map(v => v.room))) {
+    const listed = VESSELS.filter(v => v.room === id).length;
+    assert.ok(hiddenHearts(MAPS[id]) >= listed, `${id}: its Vessel is there, with a cracked face beside it and not open on either side`);
+  }
+  for (const [id, c, r] of untouched) assert.equal(hiddenHearts([MAPS[id][r]]), MAPS[id][r].split('o').length - 1, `${id} ${c},${r}: behind a cracked face`);
+});
+
+test('vessels: no heart piece in any room, shipped or editor-made, is sealed where nobody can reach it', () => {
+  for (const id of new Set(openVessels().map(([room]) => room))) {
+    assert.deepEqual(sealedHearts(MAPS[id], DOOR_TABLE[id]), [], `${id}: every heart piece can be reached from a door or the start`);
   }
 });
 

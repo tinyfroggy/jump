@@ -2,7 +2,7 @@
 import { TILE } from '../../config.js';
 import { RoomLevel } from '../../chapter/room-level.js';
 import { ROOMS, DOOR_TABLE } from '../rooms.js';
-import { roomBox } from '../world/layout.js';
+import { roomBox, SOLID_TILE_SET, wakeSpawn } from '../world/layout.js';
 import { FOE_OF, AIR_FOES, AIR_CENTRED } from '../foes/roles.js';
 import { MODULE_IDS } from '../abilities/modules.js';
 
@@ -14,7 +14,10 @@ export const MODULE_SET = new Set(MODULE_IDS);
 // Doors come from the author tool (DOOR_TABLE): per room { to, side, wall, a, b }. `wall` is the
 // local column (L/R) or row (T/B) of the opening tiles; a..b the span along it. Walls can be inside
 // an L-shaped room's bounding box, so doors are crossed by position, not by leaving the bounds.
-export const SOLIDS = new Set(['#', '%', 'X', 'Y', 'A', 'G', 'H']);
+// The shared solid-tile list (js/works/world/layout.js): the editor's door tunnels and the
+// author tool's carving use the same set, so no gate accepts a door onto a tile the game
+// then collides with (RDA-4).
+export const SOLIDS = SOLID_TILE_SET;
 // Floor a saved rest may stand on forever: stone, cracked stone, an anchor block, a closed
 // shutter (liveMap has already turned 'H' into '#' or '.') or a plank. '%' crumbles away
 // 0.45 s after it is stood on (js/chapter/room-level.js CRUMBLE) and 'G' gates open —
@@ -29,15 +32,15 @@ export function parseRoom(id) {
   const map = def.map, rows = map.length, cols = map[0].length;
   const ents = [], counters = {};
   const nth = ch => { counters[ch] = (counters[ch] || 0) + 1; return counters[ch] - 1; };
+  const foeNth = ch => { const k = 'foe:' + ch; counters[k] = (counters[k] || 0) + 1; return counters[k] - 1; }; // ENT-7 per-placement index
   const param = ch => { const list = def.params && def.params[ch]; return list ? list[nth(ch)] : undefined; };
-  let spawn = null;
+  const spawn = wakeSpawn(map); // the last P in reading order — the one helper the door judge shares (V9-COV-1)
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
     const ch = map[r][c], x = c * TILE + TILE / 2, bottom = (r + 1) * TILE, cy = r * TILE + TILE / 2, at = `${id}:${c},${r}`;
-    if (ch === 'P') spawn = { x, bottom };
     // The Hanged (h) is centred on its glyph tile (bottom = cy + 8, half its 16 px body), so its
     // box top is flush under the ceiling tile above the glyph instead of 3 px inside it. Its
     // chain art probes up to that ceiling (art/actors/claude/hanged.js), so it still reaches.
-    else if (FOE_OF[ch]) ents.push({ type: 'enemy', spawn: { kind: FOE_OF[ch], x, bottom: AIR_CENTRED[ch] ? cy + AIR_CENTRED[ch] : ch === 'h' ? cy + 8 : AIR_FOES.has(ch) ? cy + 5 : bottom } });
+    if (FOE_OF[ch]) { const fp = def.foeParams && def.foeParams[ch]; const spawn = { kind: FOE_OF[ch], x, bottom: AIR_CENTRED[ch] ? cy + AIR_CENTRED[ch] : ch === 'h' ? cy + 8 : AIR_FOES.has(ch) ? cy + 5 : bottom }; if (fp) { const prm = fp[foeNth(ch)]; if (prm && typeof prm === 'object') spawn.foeParam = prm; } ents.push({ type: 'enemy', spawn }); } // ENT-7
     else if (ch === 'r') ents.push({ type: 'rest', id: `rest:${id}`, x, bottom });
     // A glyph whose params entry is missing (or, for guns/modules, names nothing real)
     // produces no entity at all: kept, a gun/module would be a silent dud that collect()
@@ -53,7 +56,7 @@ export function parseRoom(id) {
     else if (ch === 'u') { const to = (param('u') || {}).to; if (to) ents.push({ type: 'hatch', to, x, bottom }); }
     else if (ch === 'i') { const v = param('i'); if (v !== undefined) ents.push({ type: 'lore', lore: v, x, bottom }); }
     else if (ch === 'F') ents.push({ type: 'goal', x, bottom }); // the finish of a separate map (never in the Works)
-    else if (ch === 'S') { const s = param('S'); const text = s && (s.text || s); if (text) ents.push({ type: 'sign', text, x, bottom }); }
+    else if (ch === 'S') { const s = param('S'); const text = s && (s.text || s); if (text && String(text).trim()) ents.push({ type: 'sign', text, x, bottom }); }
     else if (ch === 'K') ents.push({ type: 'boss', x, y: cy });
   }
   const doors = (DOOR_TABLE[id] || []).map(d => ({ ...d }));
@@ -84,19 +87,49 @@ export class WorksLevel extends RoomLevel {
   }
 }
 
+// The door in `dst` that pairs with the door `srcDoor` crossed in `src`: two rooms may share
+// more than one door (in different screens along their wall), and the entry landing must be
+// worked out from the door actually crossed, not whichever door to that room happens to be
+// last in the table (RDA-6). Matched by world span along the wall; falls back to the first
+// door to `src` (the old links lookup) when none matches.
+export function matchingDoor(dst, src, srcDoor) {
+  if (!dst || !srcDoor) return null;
+  const vert = srcDoor.side === 'L' || srcDoor.side === 'R';
+  const span = (info, d) => {
+    const o = info.box.ox, oo = info.box.oy;
+    return { a: (vert ? oo : o) + d.a, b: (vert ? oo : o) + d.b };
+  };
+  const want = span(src, srcDoor);
+  const found = (dst.doors || []).find(d => {
+    if (d.to !== src.id) return false;
+    const s = span(dst, d);
+    return s.a === want.a && s.b === want.b;
+  });
+  return found || (dst.links && dst.links[src.id]) || null;
+}
+
+// A side door's floor can be a tile higher in this room than in the one left behind: the
+// arriving player, kept at the same height, is stood on it instead of left inside it.
+export function standOnDoorFloor(level, p) {
+  if (!level.rectHitsSolid(p.x, p.y, p.w, p.h)) return;
+  const up = Math.floor((p.y + p.h - 0.01) / TILE) * TILE - p.h;
+  if (!level.rectHitsSolid(p.x, up, p.w, p.h)) { p.y = up; p.vy = Math.min(p.vy, 0); }
+}
+
 // Where a player who came through the door from room `from` stands safely: explicit
 // def.entries[from] = [col, row] (the feet cell), else the first floor just inside the opening.
-export function entrySpawn(info, from) {
-  const ex = info.def.entries && info.def.entries[from];
-  // A saved entry is [col, row] of whole tiles inside the room; anything else (hand-saved
-  // data the gates did not see) falls through to the door's own landing instead of
-  // spawning the player outside the room or at NaN (E4-5).
-  if (Array.isArray(ex) && ex.length >= 2 && Number.isInteger(ex[0]) && Number.isInteger(ex[1])
-    && ex[0] >= 0 && ex[1] >= 0 && ex[0] < info.cols && ex[1] < info.rows)
-    return { x: ex[0] * TILE + TILE / 2, bottom: (ex[1] + 1) * TILE };
-  const d = info.links[from], map = info.def.map;
-  if (!d) return null;
-  const solid = (c, r) => r < 0 || c < 0 || r >= info.rows || c >= info.cols || SOLIDS.has(map[r][c]) || '^v<>~'.includes(map[r][c]);
+// `door` is the destination-side door actually crossed (matchingDoor); without it, the links
+// lookup (last door to `from`) is used, as before.
+export function entrySpawn(info, from, door = null) {
+  const d = door || info.links[from], map = info.def.map;
+  // Gates are OPEN on entry (enterRoom calls setGates(true) before any placement), and the
+  // real door crossing keeps the hero's world position and falls through — so a 'G' tile is
+  // air to an arriving hero, never a floor to stand on (V7-content-1: a flat gate painted
+  // across a ceiling/floor doorway, the placement the checklist teaches). The landing scan
+  // therefore passes through gate tiles to the real floor below or beside the hole the hero
+  // actually lands on; every judge (reach, entry fairness, Share) reads this one spot.
+  const solid = (c, r) => r < 0 || c < 0 || r >= info.rows || c >= info.cols
+    || (SOLIDS.has(map[r][c]) && map[r][c] !== 'G') || '^v<>~'.includes(map[r][c]);
   const floorBelow = (c, r0) => {
     for (let r = Math.max(0, r0); r < info.rows - 1; r++) {
       if (solid(c, r)) return null;
@@ -104,6 +137,19 @@ export function entrySpawn(info, from) {
     }
     return null;
   };
+  const ex = info.def.entries && info.def.entries[from];
+  // A saved entry is [col, row] of whole tiles inside the room; anything else (hand-saved
+  // data the gates did not see) falls through to the door's own landing instead of
+  // spawning the player outside the room or at NaN (E4-5). An entry standing on an open
+  // gate falls through it to the landing below, exactly as the placed hero does.
+  if (Array.isArray(ex) && ex.length >= 2 && Number.isInteger(ex[0]) && Number.isInteger(ex[1])
+    && ex[0] >= 0 && ex[1] >= 0 && ex[0] < info.cols && ex[1] < info.rows) {
+    if (map[ex[1]][ex[0]] === 'G' || map[ex[1] + 1]?.[ex[0]] === 'G') {
+      const r = floorBelow(ex[0], ex[1]);
+      if (r !== null) return { x: ex[0] * TILE + TILE / 2, bottom: (r + 1) * TILE };
+    } else return { x: ex[0] * TILE + TILE / 2, bottom: (ex[1] + 1) * TILE };
+  }
+  if (!d) return null;
   if (d.side === 'L' || d.side === 'R') {
     const dir = d.side === 'L' ? 1 : -1;
     for (let k = 1; k <= 5; k++) {
