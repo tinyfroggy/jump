@@ -15,8 +15,8 @@ const isCanvas = v => !!v && typeof v === 'object' && Number.isFinite(v.width) &
 // object/array/Map/Set holding canvases (room bake state). Every reachable canvas is counted
 // exactly once (the seen set dedupes aliases and cycles), including a second canvas stored
 // beside a .canvas and canvases held in a Map/Set, which Object.values() cannot see (R6-2).
-// The one deliberate blind spot is a plane helper's frame/context refs: district plane helpers
-// (js/works/art/districts/common.js) carry their canvas plus `f` (the frame, which references
+// The one deliberate blind spot is a plane helper's frame/context refs: a plane helper (the
+// shape the old district painters used) carries its canvas plus `f` (the frame, which references
 // the whole world) and `g` (its 2d context, which points back at the same canvas), so those two
 // keys are never walked into. Their canvas is still counted through the .canvas entry.
 // Used to cap plate caches by bytes rather than by entry count.

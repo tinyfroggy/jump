@@ -50,7 +50,7 @@ works/
   custom/            custom.js (read the editors' data), art.js (their drawings in the game), art-anim.js,
                      drawing-check.js (palette keys and pixels: one rule for every gate)
   playdata/          analytics.js (local logs), observe.js (what the player does, per frame)
-  art/               the Astra art: actors, districts, rooms (art/README.md, art/BIBLE.md)
+  art/               the Astra art: actors, astra (room painter), rooms (art/README.md, art/BIBLE.md)
   audio/             the Works audio engine, score, instruments, ambience (audio/index.js is the way in)
   b3/                the B3 "Lower Jaw" art direction used by view/look.js (b3/README.md)
 ```
