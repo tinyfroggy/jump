@@ -136,7 +136,7 @@ const sections = [];
     const art = shot ? null : bossCastPicture(k);
     const p = shot || art ? null : picture(b.sprite, 170);
     const p2 = shot || art ? null : (b.parts && b.parts[1] ? picture(b.parts[1]) : null);
-    const sub = `${b.mini ? 'Mini boss · ' : 'Boss · '}${b.hp} health · ${b.phases} phases · its room ${b.room} · id ${k}`
+    const sub = `${b.mini ? 'Mini boss · ' : 'Boss · '}${b.hp} health · ${b.phases} phases · ${b.room ? `its room ${b.room}` : 'no hall of its own yet'} · id ${k}`
       + (art ? ` · ${art.w}×${art.h}px cast art` : (!shot ? ' · editor icon — real art is drawn live' : ''));
     return card({
       big: true, title: b.name || k, sub,

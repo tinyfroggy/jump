@@ -112,20 +112,24 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
   const size = k => { const f = has(k) && game[k].frames && game[k].frames[0]; return f && f.length ? `${f[0].length} x ${f.length}` : ''; };
   const redrawnAs = k => (D.reskins[k] && Object.hasOwn(D.sprites, D.reskins[k]) ? D.reskins[k] : null);
   const art = (key, from = 'game') => ({ key: key || null, from });
+  // A code-drawn boss or enemy (no sprite sheet): its picture is drawn by the game's art
+  // (editor/shared/live-pictures.js), keyed 'boss:<id>' or 'foe:<kind>'.
+  const live = key => ({ key, from: 'live' });
   const push = e => { out.push({ usedIn: [], usedBy: [], stats: [], actions: [], mine: false, words: '', ...e }); };
   const cover = (...keys) => keys.forEach(k => k && covered.add(k));
   const ownFoes = Object.keys(D.foes); // existing own foes win their paint digit (shortcut-table rank 4)
   const redrawnStat = k => (redrawnAs(k) ? [['Redrawn as', redrawnAs(k)]] : []);
 
-  // Enemies: the game's thirteen, then yours.
+  // Enemies: every game enemy (js/works/foes/glyphs.js), then yours. The Foe Lab's three have no
+  // sprite sheet (drawn by code), so they offer no redraw.
   for (const [ch, g] of Object.entries(GAME_ENEMIES)) {
     cover(g.sprite);
-    push({ id: `enemy:${ch}`, cat: 'enemies', label: g.name, sub: `${g.hp} health · ${paintKeyText(ch, '', { ownFoes })}`, blurb: g.blurb, art: art(redrawnAs(g.sprite) || g.sprite, redrawnAs(g.sprite) ? 'mine' : 'game'),
+    push({ id: `enemy:${ch}`, cat: 'enemies', label: g.name, sub: `${g.hp} health · ${paintKeyText(ch, '', { ownFoes })}`, blurb: g.blurb, art: has(g.sprite) || redrawnAs(g.sprite) ? art(redrawnAs(g.sprite) || g.sprite, redrawnAs(g.sprite) ? 'mine' : 'game') : live(`foe:${g.sprite}`),
       stats: [['Health', g.hp], ['Paint key', ch], ['Moves', floatsText(g.air)], ...(size(g.sprite) ? [['Picture size', size(g.sprite)]] : []), ...redrawnStat(g.sprite)],
       usedIn: roomsWithGlyph(M, ch),
       actions: [place(ch, 'it'), act('copy', 'Make my own', 'plus', 'enemies', `copy=${ch}`, g.own
         ? `A new enemy of yours from the ${g.name}: its look and health, moving like a ${g.base} one (the ${g.name}'s own moves are its alone), ready to change.`
-        : `A new enemy of yours from the ${g.name}: its look, movement and health, ready to change.`), redraw(g.sprite)],
+        : `A new enemy of yours from the ${g.name}: its look, movement and health, ready to change.`), ...(has(g.sprite) ? [redraw(g.sprite)] : [])],
       words: `${g.name} enemy foe monster ${g.base} ${g.sprite}` });
   }
   for (const [gl, f] of Object.entries(D.foes).sort(([a], [b]) => a.localeCompare(b))) {
@@ -142,15 +146,15 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
       words: `${f.name || ''} ${f.base || ''} ${f.sprite || ''} mine yours ${tier}` });
   }
 
-  // Bosses: the game's seven (the story bosses and the four mini bosses).
+  // Bosses: every game boss and mini boss (one without a hall of its own shows no room).
   for (const k of GAME_BOSSES) {
     const b = GAME_BOSS_INFO[k];
     cover(...b.parts);
     const where = roomsWithBoss(META, k);
-    push({ id: `boss:${k}`, cat: 'bosses', label: b.name, sub: `${b.mini ? 'Mini boss · ' : ''}${b.hp} health · ${b.phases} phases · ${b.room}`, blurb: b.blurb, art: art(redrawnAs(b.sprite) || b.sprite, redrawnAs(b.sprite) ? 'mine' : 'game'),
-      stats: [['Health', b.hp], ['Phases', b.phases], ['Its room', b.room], ['Kind', b.mini ? 'Mini boss (optional, keeps a heart piece)' : 'Boss'], ...redrawnStat(b.sprite)],
+    push({ id: `boss:${k}`, cat: 'bosses', label: b.name, sub: `${b.mini ? 'Mini boss · ' : ''}${b.hp} health · ${b.phases} phases · ${b.room || 'no hall of its own yet'}`, blurb: b.blurb, art: b.sprite ? art(redrawnAs(b.sprite) || b.sprite, redrawnAs(b.sprite) ? 'mine' : 'game') : live(`boss:${k}`),
+      stats: [['Health', b.hp], ['Phases', b.phases], ['Its room', b.room || 'none yet'], ['Kind', b.mini ? 'Mini boss (optional, keeps a heart piece)' : 'Boss'], ...redrawnStat(b.sprite)],
       usedIn: where,
-      actions: [act('place', 'Put in my room', 'tiles', 'rooms', `boss=${k}`, 'It fights in the room of yours you have open in the Room editor. This is that room\'s Boss choice (Room › Boss) — the one way to put a game boss in a room, wherever you clicked it from.'), redraw(b.sprite), openRoom(b.room)],
+      actions: [act('place', 'Put in my room', 'tiles', 'rooms', `boss=${k}`, 'It fights in the room of yours you have open in the Room editor. This is that room\'s Boss choice (Room › Boss) — the one way to put a game boss in a room, wherever you clicked it from.'), ...(b.sprite ? [redraw(b.sprite)] : []), ...(b.room ? [openRoom(b.room)] : [])],
       words: `${b.name} boss fight ${k} ${b.parts.join(' ')}` });
   }
 

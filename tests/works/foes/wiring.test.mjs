@@ -8,10 +8,12 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FOE_OF, BASE_OF, AIR_FOES } from '../../../js/works/foes/roles.js';
+import { GAME_FOE_GLYPHS } from '../../../js/works/foes/glyphs.js';
 import { EXTRA } from '../../../js/works/foes/extra.js';
 import { enemyKindDef } from '../../../js/entities/enemy.js';
 import { FOE_KINDS, GLYPHS } from '../../../editor/shared/common.js';
-import { AIR_BODIES, GROUND_BODIES } from '../../../tools/works/custom-apply.mjs';
+import { AIR_BODIES, GROUND_BODIES, allowedGlyphs } from '../../../tools/works/custom-apply.mjs';
+const MAP_GLYPHS = allowedGlyphs();
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const read = f => readFileSync(join(ROOT, f), 'utf8');
@@ -28,10 +30,14 @@ const lineOf = (source, needle) => {
 };
 const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
 
-// The dev-preview foes live in the Foe Lab / Bestiary only under a glyph no real map uses
-// (js/works/foes/roles.js imports them for that). They have no room glyph, so the room-facing
-// registrations (FOE_OF/GLYPHS/BASE_GLYPHS/bodies/AUTHORED) do not apply to them.
-const PREVIEW_FOES = new Set(['wk_oculist', 'wk_crucible', 'wk_revenant']);
+// Dev-preview foes live in the Foe Lab / Bestiary only, under a glyph no real map uses, so the
+// room-facing registrations (FOE_OF/GLYPHS/BASE_GLYPHS/bodies/AUTHORED) do not apply to them.
+// None now: the Revenant, the Crucible Knight and the Oculist are room pieces (js/works/foes/glyphs.js).
+const PREVIEW_FOES = new Set([]);
+// The Foe Lab's foes are room pieces with a module of their own (js/works/foes/<stem>.js holds their
+// tuning and registers them), not "extra" foes built in roles.js: no EXTRA tuning, no EXTRA_KINDS, and
+// their look is drawn by their module, so they are not on the redraw list (FOE_KINDS).
+const OWN_MODULE_FOES = new Set(['wk_oculist', 'wk_crucible', 'wk_revenant']);
 
 const actorsDir = 'js/works/art/actors';
 const actorFiles = walk(actorsDir).filter(f => f.endsWith('.js') && f !== `${actorsDir}/index.js`);
@@ -54,7 +60,7 @@ const bossSource = new Map(bossFiles.map(f => [f, read(f)]));
 
 // All the kinds the repository knows about, from every table that should agree.
 const kinds = new Set();
-for (const [ch, kind] of Object.entries(FOE_OF)) if (/^[a-zA-Z]$/.test(ch)) kinds.add(kind);
+for (const [ch, kind] of Object.entries(FOE_OF)) if (!/^[0-9]$/.test(ch) && !kind.startsWith('wk_custom')) kinds.add(kind);
 for (const kind of Object.keys(FOE_KINDS)) kinds.add(kind);
 for (const kind of Object.keys(BASE_OF)) kinds.add(kind);
 for (const key of Object.keys(EXTRA)) kinds.add(`wk_${key}`);
@@ -103,7 +109,7 @@ function checkActorWiring(kind, problems) {
 const problems = [];
 for (const kind of [...kinds].sort()) {
   const stem = kind.replace(/^wk_/, '');
-  const entries = Object.entries(FOE_OF).filter(([ch, k]) => /^[a-zA-Z]$/.test(ch) && k === kind);
+  const entries = Object.entries(FOE_OF).filter(([ch, k]) => GAME_FOE_GLYPHS.includes(ch) && k === kind);
   const glyph = entries.length === 1 ? entries[0][0] : null;
 
   checkActorWiring(kind, problems);
@@ -113,7 +119,7 @@ for (const kind of [...kinds].sort()) {
     problems.push(`${kind}: roles: FOE_OF has more than one glyph (${entries.map(([ch]) => ch).join(', ')}) in js/works/foes/glyphs.js:${lineOf(glyphsSource, 'export const FOE_OF')}`);
   }
 
-  const extra = !has(BASE_OF, kind);
+  const extra = !has(BASE_OF, kind) && !OWN_MODULE_FOES.has(kind);
   if (extra) {
     if (!has(EXTRA, stem)) {
       problems.push(`${kind}: tuning: add \`${stem}: { w, h, hp, ... }\` to EXTRA in js/chapter/extra-tuning.js:${lineOf(extraTuningSource, 'export const EXTRA')}`);
@@ -124,7 +130,7 @@ for (const kind of [...kinds].sort()) {
     }
   }
 
-  if (!has(FOE_KINDS, kind)) {
+  if (!has(FOE_KINDS, kind) && !OWN_MODULE_FOES.has(kind)) {
     problems.push(`${kind}: editor list: add \`${kind}: '<Display Name>'\` to FOE_KINDS in editor/shared/common.js:${lineOf(commonSource, 'export const FOE_KINDS')}`);
   }
   if (!glyph) continue;
@@ -143,8 +149,8 @@ for (const kind of [...kinds].sort()) {
     }
   }
 
-  const baseGlyphs = /const BASE_GLYPHS = '([^']*)'/.exec(customApplySource)?.[1] ?? '';
-  if (!baseGlyphs.includes(glyph)) {
+  // BASE_GLYPHS takes every game enemy glyph from js/works/foes/glyphs.js; the gate's own set is read.
+  if (!MAP_GLYPHS.has(glyph)) {
     problems.push(`${kind}: custom-apply: add '${glyph}' to BASE_GLYPHS in tools/works/custom-apply.mjs:${lineOf(customApplySource, 'const BASE_GLYPHS')}`);
   }
   const def = enemyKindDef(kind);

@@ -16,21 +16,23 @@ import { EFFECTS } from '../../js/works/art/astra/library.js';
 import { animErrors } from '../../js/works/custom/art-anim.js';
 import { drawingKeyErrors, isHexColour } from '../../js/works/custom/drawing-check.js';
 import { FIT_MODES, REPEAT_MAX, itemLost, itemShownPx } from '../../js/works/view/layer-fit.js';
-import { FOE_OF, AIR_FOES, FOE_NAMES } from '../../js/works/foes/glyphs.js';
+import { FOE_OF, AIR_FOES, FOE_NAMES, GAME_FOE_GLYPHS } from '../../js/works/foes/glyphs.js';
 
 // Malformed editor data (a section of the wrong type, a room that is not an object) is a
 // named error here, never a stack trace: every consumer below guards its section first.
 const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
 
 // Glyphs an editor may place: collision tiles, entities and the editors' own foes (digits).
-const BASE_GLYPHS = '#.%X=^v<>~AGHY:rnoSlgmkjuicpeatqhfwzdbyxsRMBLKPF';
+// The pieces and terrain; every game enemy's glyph comes from js/works/foes/glyphs.js, so a new
+// enemy given a glyph there is allowed on every map without touching this file.
+const BASE_GLYPHS = '#.%X=^v<>~AGHY:rnoSlgmkjuiKPF' + GAME_FOE_GLYPHS;
 export const allowedGlyphs = () => new Set([...BASE_GLYPHS, ...customFoes().map(f => f.glyph)]);
 
 // Aerial foes with a body bigger than one tile: glyph -> [width, height] in pixels. Such a body is
 // centred on its tile's middle (AIR_CENTRED in js/works/foes/glyphs.js, which run.js parseRoom uses: the foe's
 // bottom is the tile's middle plus half the height), so the whole box must be open air: every tile it
 // touches must exist and not be solid.
-export const AIR_BODIES = { z: [22, 32], s: [24, 32], M: [26, 26], L: [26, 34] }; // z: wk_veil; s: wk_spindle; M: wk_moth (Ink Nautilus); L: wk_lantern (Spine Lantern)
+export const AIR_BODIES = { z: [22, 32], s: [24, 32], M: [26, 26], L: [26, 34], '\u2609': [28, 28] }; // z: wk_veil; s: wk_spindle; M: wk_moth (Ink Nautilus); L: wk_lantern (Spine Lantern); \u2609 wk_oculist
 const BODY_SOLID = new Set(['#', '%', 'X', 'Y', 'A', 'G', 'H']);
 const TILE = 16;
 export function checkAirBodies(R, errors) {
@@ -53,7 +55,7 @@ export function checkAirBodies(R, errors) {
 // the floor of its glyph's row: centred on the tile's middle, its bottom on the tile's bottom edge
 // (parseRoom in js/works/run.js: bottom = (row + 1) * 16). Its whole box must be open air, and the
 // tile row just under it must hold something to stand on beneath the body's centre tile.
-export const GROUND_BODIES = { d: [30, 22], b: [24, 40], y: [32, 32], x: [26, 38], R: [26, 38], B: [28, 34], q: [14, 17], w: [16, 26] }; // d: wk_hound; b: wk_cantor; y: wk_mimic; x: wk_censer; R: wk_reaver; B: wk_kiln (Tithe-Bearer); q: wk_choir; w: wk_crier
+export const GROUND_BODIES = { d: [30, 22], b: [24, 40], y: [32, 32], x: [26, 38], R: [26, 38], B: [28, 34], '\u2699': [14, 30], '\u2694': [22, 36], q: [14, 17], w: [16, 26] }; // d: wk_hound; b: wk_cantor; y: wk_mimic; x: wk_censer; R: wk_reaver; B: wk_kiln (Tithe-Bearer); q: wk_choir; w: wk_crier; \u2699 wk_revenant; \u2694 wk_crucible
 const FLOOR_UNDER = new Set(['#', '%', 'X', 'Y', 'A', 'G', 'H', '=']);
 export function checkGroundBodies(R, errors) {
   for (const [id, g] of Object.entries(R)) for (let r = 0; r < g.h; r++) for (let c = 0; c < g.w; c++) {

@@ -43,6 +43,7 @@ import { isPaintTool, toolOnRoomChange, doorPressGrabsDoor } from './tool-state.
 import { normalizeDoor, checkDoor, alongToCell, doorWorldSpan, doorHitRects, drawDoorFrames, drawDoorGhost, maxOff, defaultOff, DEFAULT_SIZE, doorSpotText, doorRefusalText } from './door-drag.js';
 import { createLiveChecks } from './live-checks.js';
 import { createPlayPanel } from './play-inside.js';
+import { loadLivePictures, livePicture } from '../shared/live-pictures.js'; // code-drawn bosses and enemies
 import { markBooted } from '../shared/embed.js'; // Studio presses (#new, #historyBtn) wait for boot (BEG-1)
 import { DEPTH_CHOICES, depthName, sideName } from '../shared/words.js'; // plain depth/brush/door words (BEG-6)
 import { TOOL_KEYS, resolveTilesKey, advertisedBrushKey } from '../shared/shortcut-table.js'; // single-sourced keys (V2-beginner-3)
@@ -260,7 +261,8 @@ function icon(g, ch, x, y) {
   // the letter circle below stays for glyphs that have no sprite.
   const sprName = glyphSpriteName(ch, foe && foe.sprite);
   const spr = sprName && ((Object.hasOwn(data.sprites, sprName) && data.sprites[sprName]) || (Object.hasOwn(SPR, sprName) && SPR[sprName]));
-  const img = spr && cachedFrame(spr, thumbFrameIndex(spr));
+  let img = spr && cachedFrame(spr, thumbFrameIndex(spr));
+  if (!spr && !foe && G.group === 'foe' && sprName) img = livePicture(`foe:${sprName}`); // drawn by code (the Foe Lab's)
   if (img && !(img.width === 1 && img.height === 1)) {
     const s = Math.min(1, 15 / Math.max(img.width, img.height));
     const w = Math.max(1, Math.round(img.width * s)), hh = Math.max(1, Math.round(img.height * s));
@@ -327,8 +329,9 @@ function brushSwatch(ch) {
 // pixels stay hard-edged.
 // A game boss's picture (its card sprite, GAME_BOSS_INFO), or null before the sprites load.
 function bossPicture(k) {
-  const b = GAME_BOSS_INFO[k], spr = b && Object.hasOwn(SPR, b.sprite) && SPR[b.sprite];
-  const img = spr && cachedFrame(spr, thumbFrameIndex(spr));
+  const b = GAME_BOSS_INFO[k], spr = b && b.sprite && Object.hasOwn(SPR, b.sprite) && SPR[b.sprite];
+  if (!spr) return livePicture(`boss:${k}`); // drawn by code (the Vesper Regent), or a boss with no card yet
+  const img = cachedFrame(spr, thumbFrameIndex(spr));
   return img && !(img.width === 1 && img.height === 1) ? img : null;
 }
 function brushTileCanvas(ch) {
@@ -341,6 +344,7 @@ function brushTileCanvas(ch) {
     const foe = data.foes[ch], sprName = glyphSpriteName(ch, foe && foe.sprite);
     const spr = sprName && ((Object.hasOwn(data.sprites, sprName) && data.sprites[sprName]) || (Object.hasOwn(SPR, sprName) && SPR[sprName]));
     img = spr && cachedFrame(spr, thumbFrameIndex(spr));
+    if (!spr && !foe && (GLYPHS[ch] || {}).group === 'foe' && sprName) img = livePicture(`foe:${sprName}`);
     if (img && img.width === 1 && img.height === 1) img = null;
   }
   if (img) {
@@ -1128,7 +1132,7 @@ function setBrush(ch) {
 // clear the search, show it, and switch to painting tiles. False if there is no such brush here.
 function brushGroupOf(ch) {
   if (ch.startsWith('blk:')) return 'blocks';
-  if (ch.startsWith('boss:')) return bossOfBrush(ch, GAME_BOSSES) ? 'boss' : null;
+  if (ch.startsWith('boss:')) { const k = bossOfBrush(ch, GAME_BOSSES); return k ? (GAME_BOSS_INFO[k].mini ? 'mini' : 'boss') : null; }
   if (data.foes[ch]) return 'custom';
   return GLYPHS[ch] ? GLYPHS[ch].group : null;
 }
@@ -1317,8 +1321,8 @@ function toggleBrushGroup(id) {
 // While searching, every group with a match is shown open; the remembered open/closed state
 // (localStorage, COLLAPSED_GROUPS_KEY) applies again when the search is cleared.
 function buildBrushes() {
-  const defs = [['terrain', 'Terrain'], ['blocks', 'Your blocks'], ['hazard', 'Hazards'], ['foe', 'Enemies'], ['custom', 'Your enemies'], ['boss', 'Bosses and mini bosses'], ['item', 'Items'], ['special', cur && cur.isNew ? 'Game pieces' : 'Shipped-room pieces']];
-  const GI = { terrain: 'tiles', blocks: 'star', hazard: 'warn', foe: 'skull', custom: 'crown', boss: 'skull', item: 'gem', special: 'room' };
+  const defs = [['terrain', 'Terrain'], ['blocks', 'Your blocks'], ['hazard', 'Hazards'], ['foe', 'Enemies'], ['custom', 'Your enemies'], ['mini', 'Mini bosses'], ['boss', 'Bosses'], ['item', 'Items'], ['special', cur && cur.isNew ? 'Game pieces' : 'Shipped-room pieces']];
+  const GI = { terrain: 'tiles', blocks: 'star', hazard: 'warn', foe: 'skull', custom: 'crown', mini: 'skull', boss: 'crown', item: 'gem', special: 'room' };
   const groups = [];
   for (const [grp, title] of defs) {
     if (grp === 'blocks') {
@@ -1328,8 +1332,8 @@ function buildBrushes() {
         emptyHint: names.length ? null : () => ['None yet. Draw a 16 x 16 block in the ', h('a', { href: '../art/' }, 'Art editor'), ' and choose "Make it a block".'] });
       continue;
     }
-    if (grp === 'boss') { // every game boss and mini boss, painted where it should stand (its Boss anchor)
-      groups.push({ id: grp, title, gi: GI[grp], items: bossBrushItems(GAME_BOSSES, GAME_BOSS_INFO) });
+    if (grp === 'boss' || grp === 'mini') { // every game boss and mini boss, painted where it should stand (its Boss anchor)
+      groups.push({ id: grp, title, gi: GI[grp], items: bossBrushItems(GAME_BOSSES, GAME_BOSS_INFO, grp === 'mini') });
       continue;
     }
     let list = grp === 'custom' ? customFoeBrushGlyphs(data) : Object.keys(GLYPHS).filter(ch => GLYPHS[ch].group === grp); // every own foe, every tier (V2-beginner-2)
@@ -1554,7 +1558,7 @@ function renderProps() {
       h('span', { class: 'hint' }, `${b.cols} x ${b.rows} tiles`)));
     out.push(h('div', { class: 'row' }, h('label', {}, 'Boss fight in this room'),
       h('select', { id: 'roomBoss', 'aria-label': 'Boss fight in this room', title: 'One of the game\'s bosses fights in this room. Your own bosses are not chosen here — they fight where you paint their glyph.', onchange: e => setRoomBoss(e.target.value) },
-        h('option', { value: '' }, 'none'), ...GAME_BOSSES.map(k => h('option', { value: k, selected: r.boss === k }, `${bossLabel(k)} (from ${GAME_BOSS_INFO[k].room})`))),
+        h('option', { value: '' }, 'none'), ...GAME_BOSSES.map(k => h('option', { value: k, selected: r.boss === k }, GAME_BOSS_INFO[k].room ? `${bossLabel(k)} (from ${GAME_BOSS_INFO[k].room})` : bossLabel(k)))),
       infoTip('The boss fights here as in its own room: the Boss gates (G) close while it runs and it hangs at the Boss anchor (K). Beating it here never counts as beating the original, and the Registrar here does not end the game.')));
     { // V2-beginner-7: say plainly where YOUR bosses fight, naming any painted here.
       const ownBosses = [...new Set((cur.grid || []).flatMap(row => [...row].filter(ch => data.foes[ch] && data.foes[ch].tier && data.foes[ch].tier !== 'enemy')))]
@@ -3538,6 +3542,9 @@ async function boot() {
   startIcons();
   startTracking('rooms', () => ({ room: cur && cur.id, mode }));
   [data, SPR] = await Promise.all([loadData(), loadGameSprites()]);
+  // The code-drawn bosses and enemies (the Vesper Regent, the Foe Lab's) get their pictures once
+  // the game's art has loaded: the brushes and the room are drawn again then.
+  loadLivePictures().then(ok => { if (!ok) return; buildBrushes(); if (cur) repaintLayer(); draw(); });
   saver = roomSaver(() => data);
   savedSnapshot = roomSnapshot();
   const adoptedDraft = adoptDraft(); // unsaved work kept across a reload (RUX-7), when still current

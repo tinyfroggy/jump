@@ -24,7 +24,7 @@ import { sanitizeFight, createFightState, stepFight } from '../bosses/fight.js';
 import { foeDrawFrame } from '../custom/art-anim.js';
 import { installSmartFoes } from './smart.js';
 import { installSmartFoes2 } from './smart2.js';
-import './revenant.js'; // the Revenant Engine: a dev-preview foe (Foe Lab and Bestiary only)
+import './revenant.js'; // the Revenant Engine (first seen in the Foe Lab; a room piece, glyphs.js)
 import './oculist.js';
 import './crucible.js';
 import { trackFoe, ANIM_TIMING, foeDeathFrame } from '../custom/art-anim.js';

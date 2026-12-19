@@ -8,6 +8,7 @@ import { enemiesSaver, saveEnemiesEditor, saveEnemiesWithCopies, saveCopiedDrawi
 import { createDraftStore } from '../shared/draft.js'; // reload draft (V2-coverage-1)
 import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
+import { loadLivePictures, livePictureFit } from '../shared/live-pictures.js';
 import { GAME_ENEMIES } from '../shared/game-things.js';
 import { markBooted } from '../shared/embed.js'; // Studio presses (#new) wait for boot (BEG-1)
 import { humanSpriteName } from '../shared/words.js'; // plain drawing words (BEG-6, V2-coverage-7)
@@ -141,7 +142,7 @@ function renderList() {
     ...Object.entries(GAME_ENEMIES).map(([gl, g]) => {
       const s = GAME[g.sprite];
       return h('div', { class: 'item game', role: 'button', tabindex: '0', title: `${g.name}: ${g.blurb} Click to make your own copy (${copyLine(g)}).`, onclick: () => copyFromGame(gl), onkeydown: e => { if (e.key === 'Enter') copyFromGame(gl); } },
-        s ? thumb(frameCanvas(s, 0), 40) : h('span', {}, '?'),
+        s ? thumb(frameCanvas(s, 0), 40) : livePictureFit(`foe:${g.sprite}`, 40) || h('span', {}, '?'), // code-drawn ones: the game's art
         h('span', {}, h('b', {}, g.name), h('div', { class: 'sub' }, `${g.hp} health · ${copyLine(g)}`), h('div', { class: 'sub' }, `make my own`)));
     })];
   const mineHead = h('h2', { class: 'list-head', 'data-icon': 'star' }, 'Yours');
@@ -710,6 +711,7 @@ async function boot() {
   startIcons();
   startTracking('enemies', () => ({ enemy: glyph }));
   [data, GAME] = await Promise.all([loadData(), loadGameSprites()]);
+  loadLivePictures().then(ok => { if (ok) renderList(); }); // pictures of the code-drawn enemies (the Foe Lab's)
   GAME = { ...GAME };
   saver = enemiesSaver(() => data);
   draftStore = createDraftStore('jump-editor:draft:enemies', { sections: DRAFT_SECTIONS, onFail: () => toast('Unsaved work could not be kept in this browser (storage full or blocked): with auto-save off, a reload would lose it.', 7000) });

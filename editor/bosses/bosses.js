@@ -8,6 +8,7 @@ import { bossesSaver, saveBossesEditor, saveFoeEraseFromRooms, adoptSavedFoeSect
 import { createDraftStore } from '../shared/draft.js'; // reload draft (V2-coverage-1)
 import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
+import { loadLivePictures, livePicture } from '../shared/live-pictures.js';
 import { GAME_BOSSES, GAME_BOSS_INFO } from '../shared/game-things.js';
 import { openView, markBooted } from '../shared/embed.js'; // markBooted: Studio presses (#new) wait for boot (BEG-1)
 import { paintKeyText } from '../shared/shortcut-table.js'; // honest press-this-key claims (V2-beginner-3)
@@ -147,14 +148,14 @@ function renderGameBosses() {
   box.replaceChildren(...GAME_BOSSES.map(k => {
     const b = GAME_BOSS_INFO[k], s = GAME[b.sprite];
     const cv = document.createElement('canvas'); cv.width = 56; cv.height = 40;
-    const img = s && frameCanvas(s, 0);
+    const img = (s && frameCanvas(s, 0)) || livePicture(`boss:${k}`); // code-drawn (the Vesper Regent): the game's art
     if (img) { const g = cv.getContext('2d'); g.imageSmoothingEnabled = false; const z = Math.min(cv.width / img.width, cv.height / img.height); g.drawImage(img, (cv.width - img.width * z) / 2, (cv.height - img.height * z) / 2, img.width * z, img.height * z); }
     return h('div', { class: 'item game-boss', title: b.blurb }, cv,
-      h('span', {}, h('b', {}, b.name), h('div', { class: 'sub' }, `${b.mini ? 'Mini boss · ' : ''}${b.hp} health · ${b.phases} phases · in ${b.room}`), h('div', { class: 'sub' }, b.blurb),
+      h('span', {}, h('b', {}, b.name), h('div', { class: 'sub' }, `${b.mini ? 'Mini boss · ' : ''}${b.hp} health · ${b.phases} phases · ${b.room ? `in ${b.room}` : 'no hall of its own yet'}`), h('div', { class: 'sub' }, b.blurb),
         h('div', { class: 'acts' },
           h('button', { 'data-icon': 'tiles', title: 'Make it fight in the room you have open in the Room editor (one of yours). This sets the same Boss choice as Room editor › Room › Boss — one way, reached from here too.', onclick: () => openView('rooms', { inner: `boss=${k}` }) }, 'Put in my room'),
-          h('button', { 'data-icon': 'pencil', title: 'Draw over its picture: yours replaces it in the game', onclick: () => openView('art', { inner: `redraw=${b.sprite}` }) }, 'Redraw'),
-          h('button', { 'data-icon': 'eye', title: `Open ${b.room}, its room`, onclick: () => openView('rooms', { inner: `room=${b.room}` }) }, `Open ${b.room}`))));
+          b.sprite ? h('button', { 'data-icon': 'pencil', title: 'Draw over its picture: yours replaces it in the game', onclick: () => openView('art', { inner: `redraw=${b.sprite}` }) }, 'Redraw') : '',
+          b.room ? h('button', { 'data-icon': 'eye', title: `Open ${b.room}, its room`, onclick: () => openView('rooms', { inner: `room=${b.room}` }) }, `Open ${b.room}`) : '')));
   }));
 }
 function selectBoss(gl) {
@@ -780,6 +781,7 @@ async function boot() {
   startIcons();
   startTracking('bosses', () => ({ boss: selGlyph }));
   [data, GAME] = await Promise.all([loadData(), loadGameSprites().catch(() => ({}))]);
+  loadLivePictures().then(ok => { if (ok) renderGameBosses(); }); // the code-drawn bosses' pictures
   GAME = GAME || {};
   saver = bossesSaver(() => data);
   draftStore = createDraftStore('jump-editor:draft:bosses', { sections: DRAFT_SECTIONS, onFail: () => toast('Unsaved work could not be kept in this browser (storage full or blocked): with auto-save off, a reload would lose it.', 7000) });
