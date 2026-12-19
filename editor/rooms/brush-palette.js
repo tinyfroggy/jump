@@ -5,9 +5,11 @@
 //   glyphSpriteName(ch, customSprite) -> the game/custom sprite a glyph is drawn with, or null
 //   shortBrushLabel(name)             -> the short word shown under a brush tile
 //   parseCollapsedGroups(text) / serializeCollapsedGroups(set)
+//   bossBrushItems(ids, info)          -> the Bosses group: one brush per game boss and mini boss
+//   bossOfBrush(ch, ids)               -> the boss a boss:<id> brush places, or null
 //
-// A brush item is { ch, glyph, name, label, key }: ch is the value setBrush() takes (a glyph or
-// blk:<block>), name the full text searched and shown in the tooltip, label the short tile text.
+// A brush item is { ch, glyph, name, label, key }: ch is the value setBrush() takes (a glyph,
+// blk:<block> or boss:<boss>), name the full text searched and shown in the tooltip, label the short tile text.
 
 import { GLYPHS } from '../shared/common.js';
 
@@ -85,4 +87,20 @@ export function parseCollapsedGroups(text) {
 }
 export function serializeCollapsedGroups(set) {
   return JSON.stringify([...(set || [])].sort());
+}
+
+// The Bosses group (every game boss and mini boss, GAME_BOSSES with GAME_BOSS_INFO): a brush per
+// boss, painted where it should stand. Built from the list itself, so a boss added to the game's
+// list is a brush here with no other registration.
+export const BOSS_BRUSH = 'boss:';
+export function bossBrushItems(ids, info) {
+  return ids.filter(k => info[k]).map(k => {
+    const b = info[k];
+    return { ch: BOSS_BRUSH + k, glyph: 'K', name: b.name, label: b.name.replace(/^The /, ''), key: '',
+      title: `${b.name} · ${b.mini ? 'mini boss' : 'boss'} · ${b.hp} hp — click where it should fight, in a room of your own. ${b.blurb || ''}`.trim() };
+  });
+}
+export function bossOfBrush(ch, ids) {
+  const k = typeof ch === 'string' && ch.startsWith(BOSS_BRUSH) ? ch.slice(BOSS_BRUSH.length) : null;
+  return k && ids.includes(k) ? k : null;
 }
