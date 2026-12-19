@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="play-data.css">
   <link rel="stylesheet" href="../shared/history.css">
   <link rel="stylesheet" href="sound-picker.css">
+  <link rel="stylesheet" href="layout.css">
 </head>
 <body>
   <header>
@@ -35,31 +36,32 @@
     <select id="from" title="Play-test: arrive through this door" aria-label="Play-test: arrive through this door"></select>
     <button id="play" data-icon="play" title="Save, then play this room here in the editor (P). Shift+P plays in a new tab">Play <span class="kbd">P</span></button>
     <span class="grow"></span>
-    <button id="export" class="ic" data-icon="download" title="Export: download all editor data as a .json file">Export</button>
-    <button id="share" class="ic" data-icon="swap" title="Share my work: download one .jump-map.json file to send to a friend">Share my work</button>
-    <button id="import" class="ic" data-icon="upload" title="Import: load editor data from a .json file">Import</button>
-    <button id="historyBtn" data-icon="history" title="History: every save kept in this browser; look at, download or put back an old copy">History</button>
-    <a href="../art/" data-icon="image" title="Draw characters, enemies, blocks, backgrounds">Art editor</a>
-    <a href="../enemies/" data-icon="skull" title="Make enemies: how they move, health, speed and damage">Enemy editor</a>
-    <a href="../texts/" data-icon="text" title="All signs, lore plates and NPC lines: read, search and edit them">Text editor</a>
-    <a href="../bosses/" data-icon="crown" title="Design boss fights: phases and moves">Boss editor</a>
-    <a href="../progress/" data-icon="target" title="Which rooms can be reached with which items, and can the game be finished?">Progress</a>
     <button id="help" class="ic" data-icon="help" title="Help and keys">Help</button>
-  </header>
-  <main style="grid-template-columns:252px 1fr 340px">
-    <aside>
-      <div id="tileSide">
-        <h2 data-icon="pencil">Tools</h2>
-        <div class="tools" id="tools"></div>
-        <div class="row" style="margin-top:6px"><label class="ic" data-icon="dot" title="Brush size in tiles" style="min-width:0;color:var(--dim)">Brush</label><select id="size" title="Brush size in tiles" aria-label="Brush size in tiles"><option>1</option><option>2</option><option>3</option></select>
-          <label class="tog ic" data-icon="grid" title="Show the tile grid"><input type="checkbox" id="grid" checked>grid</label>
-          <label class="tog ic" data-icon="door" title="Lock doors: gold doors cannot be dragged or added while this is on"><input type="checkbox" id="lockDoors">lock doors</label></div>
-        <h2 data-icon="copy">Pieces</h2>
-        <div id="pieces"></div>
-        <div class="brush-search"><input id="brushSearch" type="search" placeholder="Search brushes…" aria-label="Search brushes" title="Filter the brushes below by name (Esc clears)"></div>
-        <div id="brushes"></div>
+    <details class="more" id="moreMenu">
+      <summary data-icon="down" title="Export, share, import, history and the other editors">More</summary>
+      <div class="more-pop">
+        <button id="share" data-icon="swap" title="Share my work: download one .jump-map.json file to send to a friend">Share my work</button>
+        <button id="export" data-icon="download" title="Export: download all editor data as a .json file">Export</button>
+        <button id="import" data-icon="upload" title="Import: load editor data from a .json file">Import</button>
+        <button id="historyBtn" data-icon="history" title="History: every save kept in this browser; look at, download or put back an old copy">History</button>
+        <hr>
+        <a href="../art/" data-icon="image" title="Draw characters, enemies, blocks, backgrounds">Art editor</a>
+        <a href="../enemies/" data-icon="skull" title="Make enemies: how they move, health, speed and damage">Enemy editor</a>
+        <a href="../bosses/" data-icon="crown" title="Design boss fights: phases and moves">Boss editor</a>
+        <a href="../texts/" data-icon="text" title="All signs, lore plates and NPC lines: read, search and edit them">Text editor</a>
+        <a href="../progress/" data-icon="target" title="Which rooms can be reached with which items, and can the game be finished?">Progress</a>
       </div>
-      <div id="artSide" hidden>
+    </details>
+  </header>
+  <main class="rooms-main">
+    <aside class="left">
+      <div id="tileSide" data-mode="tiles">
+        <div class="brush-search"><input id="brushSearch" type="search" placeholder="Search everything you can place…" aria-label="Search brushes" title="Filter the brushes below by name (Esc clears)"></div>
+        <div class="brush-cats" id="brushCats" role="tablist" aria-label="Kinds of brushes"></div>
+        <div id="brushes"></div>
+        <div id="piecesBox"><h2 data-icon="copy">Pieces</h2><div id="pieces"></div></div>
+      </div>
+      <div id="artSide" data-mode="art" hidden>
         <h2 data-icon="eye">Show</h2>
         <div class="row"><label class="tog ic" data-icon="eye" title="Show the game's own art (walls, rock)"><input type="checkbox" id="vGame" checked>game art</label>
           <label class="tog ic" data-icon="tiles" title="Show the tile map on top"><input type="checkbox" id="vTiles">tile map</label>
@@ -85,40 +87,55 @@
       </div>
     </aside>
     <div class="stage" id="stage"><canvas id="view"></canvas><div id="playDataCard" class="pd-card" hidden></div>
-    <div class="viewbar"><button id="playDataBtn" data-icon="skull" title="Show play data on this room: deaths and time spent (D)">Play data</button><button id="jumpGuide" data-icon="up" title="Show where the hero can jump from the tile under the mouse (J)">Jump guide</button><button id="gameCam" data-icon="eye" title="Art layers: show the actual game screen under the mouse, with depth and repeats exactly as in play (Esc leaves)">Game camera</button><button id="zout" class="ic" data-icon="minus" title="Zoom out (-)">Zoom out</button><button id="zin" class="ic" data-icon="plus" title="Zoom in (+)">Zoom in</button><button id="fitv" data-icon="fit" title="Centre (0): fits the room if it fits; very wide rooms stay at a paintable size and pan instead">Centre</button></div>
+    <div class="toolrail" id="toolrail" data-mode="tiles"><div class="tools" id="tools"></div><span class="toolrail-sep"></span><select id="size" title="Brush size in tiles" aria-label="Brush size in tiles"><option>1</option><option>2</option><option>3</option></select></div>
+    <div class="viewbar"><label class="tog ic" data-icon="grid" data-mode="tiles" title="Show the tile grid"><input type="checkbox" id="grid" checked>Grid</label><label class="tog ic" data-icon="eye" data-mode="tiles" title="Real look: draw the room with the game's own art while you paint (off: plain coloured tiles)"><input type="checkbox" id="realLook" checked>Real look</label><label class="tog ic" data-icon="door" data-mode="tiles" title="Lock doors: gold doors cannot be dragged or added while this is on"><input type="checkbox" id="lockDoors">Lock doors</label><button id="playDataBtn" data-icon="skull" title="Show play data on this room: deaths and time spent (D)">Play data</button><button id="jumpGuide" data-icon="up" title="Show where the hero can jump from the tile under the mouse (J)">Jump guide</button><button id="gameCam" data-icon="eye" title="Art layers: show the actual game screen under the mouse, with depth and repeats exactly as in play (Esc leaves)">Game camera</button><button id="zout" class="ic" data-icon="minus" title="Zoom out (-)">Zoom out</button><button id="zin" class="ic" data-icon="plus" title="Zoom in (+)">Zoom in</button><button id="mapToggle" data-icon="map" title="Show or hide the world map" aria-expanded="true">Map</button><button id="fitv" data-icon="fit" title="Centre (0): fits the room if it fits; very wide rooms stay at a paintable size and pan instead">Centre</button></div>
+    <div class="mapfloat" id="mapFloat">
+      <div class="mapfloat-head"><select id="world" title="Which map you are building: the game's own, or a separate map of yours that starts from one room" aria-label="Which map you are building"></select><button id="mapFit" class="ic" data-icon="fit" title="Fit the whole world map">Fit map</button><button id="mapZoomOut" class="ic" data-icon="minus" title="Zoom the world map out">Zoom out</button><button id="mapZoomIn" class="ic" data-icon="plus" title="Zoom the world map in">Zoom in</button></div>
+      <div class="mapfloat-body"><canvas id="map" width="320" height="340" title="The world map: click a room to open it. Drag your new rooms to move them; drag a right or bottom edge (the gold grips) to resize."></canvas>
+      <div class="hint" id="maphint">Drag your new rooms to move them. Drag a right or bottom edge (the gold grips) to resize. Click a room to open it.</div></div>
+    </div>
     </div>
     <aside class="right">
-      <div id="levelGuideBox" hidden>
-        <h2 data-icon="target" class="lg-head">Make a level <span class="hint" id="levelGuideCount"></span><button id="levelGuideClose" class="ic lg-close" data-icon="x" title="Close this guide (Show guide brings it back)" aria-label="Close the level guide">Close</button></h2>
-        <div class="hint" id="levelGuideNext" role="status"></div>
-        <div id="levelGuide" class="level-guide"></div>
+      <div class="rtabs" id="rtabs" role="tablist" aria-label="Panels">
+        <button role="tab" data-tab="sel" data-icon="target">Selected</button><button role="tab" data-tab="room" data-icon="room">Room</button><button role="tab" data-tab="doors" data-icon="door">Doors</button><button role="tab" data-tab="checks" data-icon="check">Checks</button>
       </div>
-      <button id="levelGuideShow" data-icon="target" hidden title="Show the Make a level checklist again">Show guide</button>
-      <div id="artRight" hidden>
-        <h2 data-icon="palette">Room look</h2>
-        <div id="look"></div>
-        <h2 data-icon="target">Selected</h2>
-        <div id="itemProps"></div>
-        <h2 data-icon="layers">Art in this room</h2>
-        <div class="list" id="items"></div>
-      </div>
-      <h2 data-icon="map">World map</h2>
-      <div class="row"><select id="world" title="Which map you are building: the game's own, or a separate map of yours that starts from one room" aria-label="Which map you are building" style="width:100%"></select></div>
-      <canvas id="map" width="320" height="340" style="width:320px;height:340px;image-rendering:pixelated;cursor:grab;background:#08070c;border:1px solid var(--line)"></canvas>
-      <div class="row"><button id="mapFit" data-icon="fit" title="Fit the whole world map on screen">Fit map</button><button id="mapZoomOut" class="ic" data-icon="minus" title="Zoom the world map out">Zoom out</button><button id="mapZoomIn" class="ic" data-icon="plus" title="Zoom the world map in">Zoom in</button></div>
-      <div class="hint" id="mapSel"></div>
-      <div class="hint" id="maphint">Drag your new rooms to move them. Drag a right or bottom edge (the gold grips) to resize. Click a room to open it.</div>
-      <div class="hint" style="margin-top:2px"><a href="../progress/" id="progressChip">Progress: checking…</a></div>
-      <h2 data-icon="room">Room</h2>
-      <div id="props"></div>
-      <div id="tileRight">
-        <h2 data-icon="door">Doors</h2>
-        <div id="doors"></div>
-        <h2 data-icon="text">Texts and parameters</h2>
-        <div id="params"></div>
-      </div>
-      <h2 data-icon="check">Checks</h2>
-      <div class="msg" id="msg"><span class="hint">Validate runs the same checks as the game build.</span></div>
+      <section class="rpane" data-pane="sel">
+        <div id="brushCard" data-mode="tiles"></div>
+        <div id="artSel" data-mode="art" hidden>
+          <h2 data-icon="target">Selected</h2>
+          <div id="itemProps"></div>
+          <h2 data-icon="layers">Art in this room</h2>
+          <div class="list" id="items"></div>
+        </div>
+      </section>
+      <section class="rpane" data-pane="room">
+        <h2 data-icon="room">Room</h2>
+        <div id="props"></div>
+        <div class="hint" id="mapSel"></div>
+        <div class="hint" style="margin-top:2px"><a href="../progress/" id="progressChip">Progress: checking…</a></div>
+        <div id="artLook" data-mode="art" hidden>
+          <h2 data-icon="palette">Room look</h2>
+          <div id="look"></div>
+        </div>
+        <div data-mode="tiles">
+          <h2 data-icon="text">Texts and parameters</h2>
+          <div id="params"></div>
+        </div>
+      </section>
+      <section class="rpane" data-pane="doors">
+        <div data-mode="tiles"><h2 data-icon="door">Doors</h2><div id="doors"></div></div>
+        <div data-mode="art" class="hint" hidden>Doors are moved and added in Tiles mode (Tab).</div>
+      </section>
+      <section class="rpane" data-pane="checks">
+        <div id="levelGuideBox" hidden>
+          <h2 data-icon="target" class="lg-head">Make a level <span class="hint" id="levelGuideCount"></span><button id="levelGuideClose" class="ic lg-close" data-icon="x" title="Close this guide (Show guide brings it back)" aria-label="Close the level guide">Close</button></h2>
+          <div class="hint" id="levelGuideNext" role="status"></div>
+          <div id="levelGuide" class="level-guide"></div>
+        </div>
+        <button id="levelGuideShow" data-icon="target" hidden title="Show the Make a level checklist again">Show guide</button>
+        <h2 data-icon="check">Checks</h2>
+        <div class="msg" id="msg"><span class="hint">Validate runs the same checks as the game build.</span></div>
+      </section>
     </aside>
   </main>
   <footer>

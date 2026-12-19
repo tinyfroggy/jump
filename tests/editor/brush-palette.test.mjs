@@ -111,3 +111,26 @@ test('brush palette: the Mini bosses and Bosses groups split the game bosses, th
   assert.deepEqual([...mini, ...big].sort(), GAME_BOSSES.map(k => `boss:${k}`).sort());
   assert.ok(mini.includes('boss:matron') && big.includes('boss:vesper') && big.includes('boss:counterweight'));
 });
+
+test('the kind chips: every brush group the Room editor builds sits under exactly one chip', async () => {
+  const { BRUSH_CATS, groupsInCat, catOfGroup, countByCat, brushCatOk } = await import('../../editor/rooms/brush-palette.js');
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../../editor/rooms/rooms.js', import.meta.url), 'utf8');
+  const defs = /const defs = \[(.*)\];/.exec(src);
+  assert.ok(defs, 'buildBrushes still lists its groups in one defs line');
+  const ids = [...defs[1].matchAll(/\['([a-z]+)'/g)].map(m => m[1]);
+  assert.ok(ids.length >= 9, 'the groups are read');
+  for (const id of ids) {
+    const homes = BRUSH_CATS.filter(c => c.groups && c.groups.includes(id));
+    assert.equal(homes.length, 1, `group ${id} has one chip`);
+    assert.equal(catOfGroup(id), homes[0].id);
+  }
+  const groups = ids.map((id, i) => ({ id, items: Array.from({ length: i + 1 }, (_, k) => ({ ch: `${id}${k}` })) }));
+  assert.deepEqual(groupsInCat(groups, 'all'), groups, 'All shows every group');
+  assert.deepEqual(groupsInCat(groups, 'yours').map(g => g.id), ['blocks', 'custom'], 'Yours: your blocks and your enemies');
+  assert.deepEqual(groupsInCat(groups, 'pieces'), [], 'Pieces shows the saved pieces, no brushes');
+  const n = countByCat(groups);
+  assert.equal(n.all, groups.reduce((s, g) => s + g.items.length, 0));
+  assert.equal(n.boss, groups.find(g => g.id === 'boss').items.length);
+  assert.ok(brushCatOk('mini') && !brushCatOk('nope'));
+});
