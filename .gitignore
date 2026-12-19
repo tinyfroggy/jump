@@ -44,3 +44,6 @@ js/works/.custom-data-deletions.json
 # The generated enemy/boss/trap picture page (tools/works/enemy-trap-catalog.mjs regenerates it).
 enemies-traps.html
 boss-shots/
+
+# The audio review dashboard (tools/audio/review.mjs regenerates it; local, never committed).
+audio-review/

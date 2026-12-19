@@ -411,6 +411,44 @@ export const SFX = {
   reg_die: { r: r => slap(cat(4.12, [choir(r, 3.84, [38, 50, 57, 62], 'a', 'm', 0.16)], [explosion(r, 1.45), 0.87], [paper(r, 1.68), 0.61, 0.52], [fallAway(r, 2.34), 0.55, 1.72]), 0.14, 0.37), g: -9, n: 1, pitch: 0, lim: 1, gap: 1 },
 };
 
+// --- voices of their own (the Strudel overhaul) ----------------------------------------------------
+// The newer foes and bosses borrowed other creatures' sounds. Each now has its own names; the
+// game plays their Strudel files (./pack.js). Until a file exists, a name keeps the mix settings
+// and the procedural recipe of the sound it borrowed before (`from`), so nothing goes silent.
+//   foe families: <foe>_tele (windup), _fire (its shot), _hurt, _death, _slash (melee), _guard (a
+//   blocked hit); bosses: <boss>_wake, _tele (shaped to the windup), _clang (a blocked hit), _crush,
+//   _burst, _hurt, _phase, _die, plus the Clerk's Registrar moves and the Vesper Regent's slash.
+const FOE_OWN = {
+  cantor: { tele: 'crier_tele', hurt: 'crier_hurt', death: 'crier_death' },
+  veil: { tele: 'flayer_tele', hurt: 'flayer_hurt', death: 'flayer_death' },
+  hound: { tele: 'piston_tele', fire: 'piston_charge', hurt: 'piston_hurt', death: 'piston_death' },
+  mimic: { tele: 'eye_tele', hurt: 'choir_hurt', death: 'choir_death', guard: 'choir_guard' },
+  crucible: { tele: 'eye_tele', fire: 'eye_fire', hurt: 'salvager_hurt', death: 'salvager_death', slash: 'sword_swing', guard: 'deflect' },
+  revenant: { tele: 'eye_tele', fire: 'eye_fire', hurt: 'salvager_hurt', death: 'salvager_death', slash: 'sword_swing' },
+  oculist: { tele: 'eye_tele', fire: 'eye_fire', hurt: 'eye_hurt', death: 'eye_death', guard: 'deflect' },
+  spindle: { tele: 'eye_tele', fire: 'rpg_fire', hurt: 'salvager_hurt', death: 'salvager_death' },
+  reaver: { tele: 'eye_tele', fire: 'rpg_fire', hurt: 'salvager_hurt', death: 'salvager_death' },
+  moth: { tele: 'eye_tele', fire: 'rpg_fire', hurt: 'salvager_hurt', death: 'salvager_death' },
+  lantern: { tele: 'eye_tele', fire: 'rpg_fire', hurt: 'salvager_hurt', death: 'salvager_death' },
+  kiln: { tele: 'eye_tele', fire: 'rpg_fire', hurt: 'salvager_hurt', death: 'blast' },
+  censer: { tele: 'eye_tele', fire: 'rpg_fire', hurt: 'salvager_hurt', death: 'blast' },
+};
+const CW_SET = { wake: 'cw_wake', tele: 'cw_tele', clang: 'cw_clang', crush: 'cw_crush', burst: 'boss_burst', hurt: 'cw_hurt', phase: 'cw_phase', die: 'cw_die' };
+export const BOSS_OWN = {
+  weigh: CW_SET, matron: CW_SET, abbess: CW_SET, scriv: CW_SET,
+  clerk: { wake: 'reg_wake', tele: 'reg_tele', curtain: 'reg_curtain', scan: 'reg_scan', face: 'reg_face', tier: 'reg_tier', open: 'reg_open', clang: 'reg_clang', burst: 'boss_burst', hurt: 'reg_hurt', phase: 'reg_phase', die: 'reg_die' },
+  vesper: { wake: 'cw_wake', tele: 'cw_tele', slash: 'cw_sweep', hurt: 'cw_hurt', phase: 'cw_phase', die: 'cw_die' },
+};
+// The boss names of the simulation (run.boss.name) -> their sound prefix.
+export const BOSS_PREFIX = { counterweight: 'cw', registrar: 'reg', clerk: 'clerk', weighmaster: 'weigh', matron: 'matron', abbess: 'abbess', vesper: 'vesper', scrivener: 'scriv' };
+export const FOE_FAMILIES = Object.keys(FOE_OWN);
+for (const [pre, set] of [...Object.entries(FOE_OWN), ...Object.entries(BOSS_OWN)]) {
+  for (const [act, from] of Object.entries(set)) {
+    const base = SFX[from];
+    SFX[`${pre}_${act}`] = { ...base, from, pos: base.pos ?? (pre in FOE_OWN ? true : undefined), ...(pre === 'vesper' && act === 'tele' ? { n: 1 } : {}) };
+  }
+}
+
 // --- rendering ------------------------------------------------------------------------------------
 // Render every variant of one sound. Deterministic: seed comes from the name and variant only.
 export function renderSfx(name, variant = 0) {

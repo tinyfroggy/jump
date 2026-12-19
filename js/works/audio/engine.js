@@ -1,14 +1,19 @@
 // The Unending Works audio: the Web Audio engine. It realises the plans of ./sched.js on an
 // AudioContext: voices (AudioBufferSource -> Gain -> StereoPanner -> bus), score notes (looped
 // sampler zones under per-segment / per-stem gains, sent to a ConvolverNode per hall), the room
-// bed and its spot sounds. Buffers come from the bank, rendered at load time in a module Worker
-// (main-thread idle chunks without one) and kept in an LRU within a memory budget.
+// bed and its spot sounds. Buffers come from the Strudel-rendered files (./pack.js, audio/game/),
+// fetched and decoded at load time; a key with no file falls back to the bank's procedural render
+// in a module Worker (main-thread idle chunks without one). Kept in an LRU within a memory budget.
 //
 // Never touches the simulation: it receives Works events (./events.js, ./observer.js) and the
 // observer's snapshot, and owns nothing but audio nodes. No Math.random anywhere.
 import { SR } from './dsp.js';
-import { renderKey, sfxKeys, roomKeys, cueKeys } from './bank.js';
-import { busOf } from './sfx.js';
+import { renderKey, roomKeys, cueKeys, sfxKeys } from './bank.js';
+import { busOf, SFX } from './sfx.js';
+import { PACK } from './pack.js';
+import { ROOMS } from './ambience.js';
+import { compileCue, CUES } from './score.js';
+import { compileClip, clipKeys, hasClipCue } from './clips.js';
 import { createDirector } from './director.js';
 import { createVoices, createTransport, createAmbience, hallKey } from './sched.js';
 import { MIX, BUS_OF, BUSES, CEILING_DB, LOOKAHEAD, PAUSE, STEM_PAN, NOTE_ATTACK, Curve } from './mix.js';
@@ -17,26 +22,77 @@ import { DOORS } from '../room-maps.js';
 import { isMusicTrack } from '../world/room-sound.js';
 import { workerAllowed, workerOptions } from '../../core/inline-worker.js';
 
-const BUDGET = 64 * 1024 * 1024;     // bytes of bed / spot / zone buffers kept (SFX and halls stay)
+const MUSIC_RATE = 32000;            // Hz: decoded music (see the loader)
+const BUDGET = 112 * 1024 * 1024;    // bytes of bed / spot / zone / music buffers kept (SFX and halls stay)
 const MAX_NOTES = 72;                 // score notes sounding at once
 const CUE_WAIT = 5;                   // s a cue may wait for its samples before starting anyway
 const STING_WAIT = 1.2;
 const STINGS = ['death', 'return', 'discovery', 'rest'];
+const BOSS_FIRST = { counterweight: 'cw1', registrar: 'reg1', clerk: 'clerk1', weighmaster: 'weigh1', matron: 'matron1', abbess: 'abbess1', vesper: 'vesper1', scrivener: 'scriv1' };
 // Safety (MV-04 play-test): every frame keeps the output open for WATCH_HOLD s. If the page stops
 // calling frame() (a crash, a hang, a long stall), everything fades to silence over WATCH_FADE s
 // instead of a loop (the wall slide, a bed, a held note) sounding on forever.
 const WATCH_HOLD = 0.5, WATCH_FADE = 0.3, WATCH_BACK = 0.08;
 const LATE_NOTE = 0.08;               // s: a score note this late (after a stall) is skipped, not crammed in
 const LATE_SPOT = 0.25;
+// --- the files ----------------------------------------------------------------------------------
+// Where a bank key's sound lives: { file, gain, loop, lp } or null (no file: the procedural render).
+const db = x => Math.pow(10, x / 20);
+const bedOf = room => PACK.bed[room] || (ROOMS[room] && PACK.bed[Object.keys(PACK.bed).find(k => ROOMS[k] === ROOMS[room] || (ROOMS[k] && ROOMS[k].note === ROOMS[room].note))]) || null;
+export function fileOf(key) {
+  const [kind, a, b, c] = key.split(':');
+  if (kind === 'sfx') { const v = PACK.sfx[a] && PACK.sfx[a][Number(b)]; return v ? { file: v[0], gain: v[2], loop: !!(SFX[a] && SFX[a].loop) } : null; }
+  if (kind === 'bed') { const v = bedOf(a); return v ? { file: v[0], gain: 1, loop: true } : null; }
+  if (kind === 'spot') {
+    // A room's spot is its kind's file, at the room's level, softened by its distance.
+    const def = ROOMS[a], sp = def && def.spots[Number(b)];
+    const v = sp && PACK.spot[sp[0]] && PACK.spot[sp[0]][Number(c) % PACK.spot[sp[0]].length];
+    return v ? { file: v[0], gain: v[2] * db(sp[2] + 3), loop: false, lp: 4300 - sp[3] * 2900 } : null;
+  }
+  if (kind === 'clip') return { file: key.slice(5), gain: 1, loop: false };
+  return null;
+}
+// The URL of a file (beside the page's audio/game/), or the one-file build's inline copy.
+const AUDIO_BASE = (() => { try { return new URL('../../../audio/game/', import.meta.url); } catch { return null; } })();
+async function fetchFile(file) {
+  const inline = globalThis.JUMP_AUDIO_INLINE && globalThis.JUMP_AUDIO_INLINE[file];
+  if (inline) {
+    const bin = atob(inline), u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return u.buffer;
+  }
+  const r = await fetch(new URL(file, AUDIO_BASE));
+  if (!r.ok) throw new Error(`${file}: ${r.status}`);
+  return r.arrayBuffer();
+}
+// One-pole low-pass in place (a spot's distance), the same on every browser.
+function lowpassIn(x, fc, sr) {
+  const k = 1 - Math.exp(-2 * Math.PI * fc / sr);
+  let y = 0;
+  for (let i = 0; i < x.length; i++) { y += k * (x[i] - y); x[i] = y; }
+}
+// The number of variants a sound has: its files, else the recipe's.
+export const variantsOf = name => (PACK.sfx[name] ? PACK.sfx[name].length : (SFX[name] && SFX[name].n) || 1);
+export const sfxKeysOf = () => Object.keys(SFX).flatMap(n => Array.from({ length: variantsOf(n) }, (_, v) => `sfx:${n}:${v}`));
+export const cueKeysOf = name => (hasClipCue(name) ? clipKeys(name) : cueKeys(name));
+export const compileAny = name => (hasClipCue(name) ? compileClip(name) : compileCue(name));
+// Files need a decoder and fetch (every browser); without them (Node, an old browser) the engine
+// plays the procedural bank exactly as before.
+export const canPlayFiles = () => !!(globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext) && typeof fetch === 'function';
+const FILE_WAYS = { variants: variantsOf, sfxKeys: sfxKeysOf, cueKeys: cueKeysOf, compile: compileAny, hasCue: hasClipCue };
+const BANK_WAYS = { variants: n => (SFX[n] && SFX[n].n) || 1, sfxKeys, cueKeys, compile: compileCue, hasCue: n => !!CUES[n] };
+
 const NEIGHBOURS = {};
 for (const [a, b] of DOORS) { (NEIGHBOURS[a] ||= []).push(b); (NEIGHBOURS[b] ||= []).push(a); }
 
 // The bank on the page: raw renders arrive (worker or idle), become AudioBuffers once a context
 // exists. Priorities: lower first.
-function createLoader({ workerUrl, onReady }) {
-  const raw = new Map(), queue = new Map(), inflight = new Set();
+function createLoader({ workerUrl, onReady, files }) {
+  const raw = new Map(), queue = new Map(), inflight = new Set(), failed = new Set();
+  // A key's file, unless files are off or this one failed (then the bank renders it, if it can).
+  const fileFor = k => (files && !failed.has(k) ? fileOf(k) : null);
   let workers = [], seq = 0, idleBusy = false;
-  const stats = { rendered: 0, renderMs: 0, firstAt: 0, worker: false, errors: 0 };
+  const stats = { rendered: 0, renderMs: 0, firstAt: 0, worker: false, errors: 0, files: 0, fileErrors: 0 };
   try {
     if (workerUrl && workerAllowed(workerUrl)) {
       const n = Math.max(1, Math.min(2, (navigator.hardwareConcurrency || 2) - 1));
@@ -51,6 +107,39 @@ function createLoader({ workerUrl, onReady }) {
     }
   } catch { workers = []; }
 
+  // Files: fetched and decoded (an OfflineAudioContext decodes before the page has sound).
+  // Music decodes at 32 kHz (a decoded stereo minute is 15 MB instead of 23; the Opus files carry
+  // little above 16 kHz at their bitrate), everything else at 48 kHz.
+  const decoders = {};
+  let filesBusy = 0;
+  const FILES_AT_ONCE = 6;
+  const decodeCtx = rate => {
+    if (!(rate in decoders)) { const O = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext; decoders[rate] = O ? new O(1, 1, rate) : null; }
+    return decoders[rate];
+  };
+  function loadFile(key, f) {
+    filesBusy++;
+    inflight.add(key);
+    const t = performance.now();
+    fetchFile(f.file)
+      .then(data => new Promise((res, rej) => { const d = decodeCtx(key.startsWith('clip:') ? MUSIC_RATE : 48000); if (!d) throw new Error('no decoder'); const p = d.decodeAudioData(data, res, rej); if (p && p.catch) p.catch(rej); }))
+      .then(buf => {
+        for (let c = 0; c < buf.numberOfChannels; c++) {
+          const x = buf.getChannelData(c);
+          if (f.lp) lowpassIn(x, f.lp, buf.sampleRate);
+          if (f.gain !== 1) for (let i = 0; i < x.length; i++) x[i] *= f.gain;
+        }
+        stats.files++;
+        stats.renderMs += performance.now() - t;
+        if (!stats.firstAt) stats.firstAt = performance.now();
+        inflight.delete(key);
+        raw.set(key, { buf, loop: f.loop });
+        onReady(key);
+      })
+      .catch(() => { inflight.delete(key); stats.errors++; stats.fileErrors++; failed.add(key); if (!key.startsWith('clip:')) queue.set(key, 0); })
+      .finally(() => { filesBusy--; pump(); });
+  }
+
   function got(m) {
     inflight.delete(m.key);
     if (m.error) { stats.errors++; return; }
@@ -62,11 +151,19 @@ function createLoader({ workerUrl, onReady }) {
   }
   function next() {
     let best = null, bp = Infinity;
-    for (const [k, p] of queue) if (p < bp) { bp = p; best = k; }
+    for (const [k, p] of queue) if (p < bp && !fileFor(k)) { bp = p; best = k; }
     if (best !== null) queue.delete(best);
     return best;
   }
   function pump() {
+    // Keys with a file go to the decoder (a few at a time), the rest to the renderers.
+    while (filesBusy < FILES_AT_ONCE) {
+      let best = null, bp = Infinity;
+      for (const [k, p] of queue) if (p < bp && fileFor(k)) { bp = p; best = k; }
+      if (best === null) break;
+      queue.delete(best);
+      loadFile(best, fileFor(best));
+    }
     for (const w of workers) {
       if (w.busy) continue;
       const key = next();
@@ -103,12 +200,14 @@ function createLoader({ workerUrl, onReady }) {
   };
 }
 
-export function createEngine({ workerUrl = null } = {}) {
+export function createEngine({ workerUrl = null, files = canPlayFiles() } = {}) {
+  const W = files ? FILE_WAYS : BANK_WAYS;
   let ac = null, nodes = null;
   const buffers = new Map();          // key -> { buf, loop, loopStart, loopEnd, sec, bytes, used, raw? }
   const director = createDirector();
-  const voices = createVoices({ info: k => (buffers.has(k) ? buffers.get(k) : null) });
-  const transport = createTransport();
+  const voices = createVoices({ info: k => (buffers.has(k) ? buffers.get(k) : null), variants: W.variants });
+  const transport = createTransport({ compile: W.compile });
+  const clips = new Set();            // sounding music clips { src } (stopped at a pause)
   const ambience = createAmbience({ info: k => buffers.has(k) });
   const live = new Map();             // voice id -> { src, gain, curve, end }
   const segs = new Map();             // seg id -> { gain, send, stems, curves }
@@ -118,21 +217,23 @@ export function createEngine({ workerUrl = null } = {}) {
   // Never evicted: the playing cue, the stings (death must not wait), the room's bed and spots.
   const protect = { cue: new Set(), sting: new Set(), room: new Set() };
   const isProtected = k => protect.cue.has(k) || protect.sting.has(k) || protect.room.has(k);
-  const evictable = k => k.startsWith('bed:') || k.startsWith('zone:') || k.startsWith('spot:');
+  const evictable = k => k.startsWith('bed:') || k.startsWith('zone:') || k.startsWith('spot:') || k.startsWith('clip:');
   const busCurve = {}, levels = { master: 1, music: 1, ambience: 1, effects: 1, ui: 1 };
   const ambCurve = new Curve(1);
   const stats = { notesDropped: 0, notesLate: 0, spotsLate: 0, voicesMissing: 0, lateMs: 0, watchTrips: 0 };
   let lastFrame = -1;
 
-  const loader = createLoader({ workerUrl, onReady: key => adopt(key) });
+  const loader = createLoader({ workerUrl, files, onReady: key => adopt(key) });
   const has = k => buffers.has(k);
 
   // A render arrives: keep it raw until there is a context, then make the AudioBuffer.
   function adopt(key) {
     const r = loader.take(key);
     if (!r) return;
-    const bytes = r.ch.reduce((n, c) => n + c.byteLength, 0);
-    const e = { loop: r.loop, loopStart: r.loopStart, loopEnd: r.loopEnd, sec: r.ch[0].length / SR, bytes, used: now(), raw: r.ch, buf: null };
+    const bytes = r.buf ? r.buf.length * r.buf.numberOfChannels * 4 : r.ch.reduce((n, c) => n + c.byteLength, 0);
+    const e = r.buf
+      ? { loop: r.loop, loopStart: 0, loopEnd: r.buf.duration * SR, sec: r.buf.duration, bytes, used: now(), raw: null, buf: r.buf, file: true }
+      : { loop: r.loop, loopStart: r.loopStart, loopEnd: r.loopEnd, sec: r.ch[0].length / SR, bytes, used: now(), raw: r.ch, buf: null };
     buffers.set(key, e);
     if (ac) realise(e);
     evict();
@@ -254,7 +355,7 @@ export function createEngine({ workerUrl = null } = {}) {
       gain.connect(nodes.bus.music);
       send.gain.value = op.wet;
       gain.connect(send);
-      const h = hallNode(op.hall);
+      const h = op.hall ? hallNode(op.hall) : null;
       if (h) send.connect(h);
       const stems = {}, curves = { gain: new Curve(1) };
       for (const st of op.stems) {
@@ -280,9 +381,10 @@ export function createEngine({ workerUrl = null } = {}) {
     if (!s) return;
     const e = buffers.get(n.key);
     if (!e || !e.buf) { stats.notesDropped++; loader.want([n.key], 1, has); return; }
+    if (n.clip) return startClip(n, s, e);
     if (notes >= MAX_NOTES) { stats.notesDropped++; return; }
     if (n.t < ac.currentTime - LATE_NOTE) { stats.notesLate++; return; }
-    if (!s.h) { const h = hallNode(s.hall); if (h) { s.send.connect(h); s.h = h; } }
+    if (!s.h && s.hall) { const h = hallNode(s.hall); if (h) { s.send.connect(h); s.h = h; } }
     e.used = now();
     const t = Math.max(n.t, ac.currentTime);
     if (n.t < ac.currentTime) stats.lateMs = Math.max(stats.lateMs, (ac.currentTime - n.t) * 1000);
@@ -302,6 +404,21 @@ export function createEngine({ workerUrl = null } = {}) {
     }
     notes++;
     src.onended = () => { notes--; try { g.disconnect(); } catch { /* gone */ } };
+  }
+
+  // A music clip: a whole section of one stem, sample-aligned with the others. No attack ramp (the
+  // files loop seamlessly into each other); a late one starts mid-file, in time.
+  function startClip(n, s, e) {
+    e.used = now();
+    const late = Math.max(0, ac.currentTime - n.t), off = n.offset + late;
+    if (off >= e.buf.duration) return;
+    const src = ac.createBufferSource();
+    src.buffer = e.buf;
+    src.connect(s.stems[n.stem] || s.gain);
+    src.start(n.t + late, off);
+    const rec = { src };
+    clips.add(rec);
+    src.onended = () => { clips.delete(rec); try { src.disconnect(); } catch { /* gone */ } };
   }
 
   // --- ambience ------------------------------------------------------------------------------------
@@ -352,7 +469,7 @@ export function createEngine({ workerUrl = null } = {}) {
   function apply(cmds, t) {
     for (const c of cmds) {
       if (c.type === 'cue' || c.type === 'sting') {
-        const keys = cueKeys(c.name);
+        const keys = W.cueKeys(c.name);
         loader.want(keys, c.type === 'sting' ? 0 : 1, has);
         if (c.type === 'cue') protect.cue = new Set(keys);
         if (!keys.every(has)) { deferred.push({ c, t, until: t + (c.type === 'sting' ? STING_WAIT : CUE_WAIT), keys }); continue; }
@@ -369,6 +486,7 @@ export function createEngine({ workerUrl = null } = {}) {
       if (c.type === 'pause') {
         for (const b of ['music', 'ambience', 'effects']) automate(nodes.hold[b].gain, busCurve[b], t, c.on ? 0 : 1, c.on ? PAUSE.out : PAUSE.in);
         if (c.on) for (const s of voices.stopAll(t + PAUSE.out, 0.02).stop) stopVoice(s);
+        if (c.on) for (const k of clips) { try { k.src.stop(t + PAUSE.out + 0.01); } catch { /* gone */ } }
       }
     }
   }
@@ -400,10 +518,10 @@ export function createEngine({ workerUrl = null } = {}) {
     // Start rendering before there is any sound: the title cue first, then the effects.
     preload(first = 'title') {
       // Interface sounds first (the title answers its very first key press), then the cue.
-      loader.want(sfxKeys().filter(k => busOf(k.split(':')[1]) === 'ui'), 0, has);
-      loader.want(cueKeys(first), 1, has);
-      loader.want(sfxKeys(), 2, has);
-      for (const s of STINGS) { const keys = cueKeys(s); loader.want(keys, 3, has); for (const k of keys) protect.sting.add(k); }
+      loader.want(W.sfxKeys().filter(k => busOf(k.split(':')[1]) === 'ui'), 0, has);
+      loader.want(W.cueKeys(first), 1, has);
+      loader.want(W.sfxKeys(), 2, has);
+      for (const s of STINGS) { const keys = W.cueKeys(s); loader.want(keys, 3, has); for (const k of keys) protect.sting.add(k); }
     },
     want(keys, p = 5) { loader.want(keys, p, has); },
     event(ev, cam) {
@@ -420,7 +538,7 @@ export function createEngine({ workerUrl = null } = {}) {
       if (lastFrame >= 0 && t - lastFrame > WATCH_HOLD) stats.watchTrips++;
       lastFrame = t;
       keepAlive(t);
-      if (snap.room && snap.room !== lastRoom) { lastRoom = snap.room; if (snap.boss || snap.room === 'B6' || snap.room === 'C8' || snap.room === 'C9') loader.want(cueKeys(snap.room === 'B6' ? 'cw1' : 'reg1'), 2, has); if (isMusicTrack(snap.music)) loader.want(cueKeys(snap.music), 2, has); }
+      if (snap.room && snap.room !== lastRoom) { lastRoom = snap.room; if (snap.boss || snap.room === 'B6' || snap.room === 'C8' || snap.room === 'C9') { const first = (snap.boss && BOSS_FIRST[snap.boss.name]) || (snap.room === 'B6' ? 'cw1' : 'reg1'); loader.want(W.cueKeys(first), 2, has); for (const n of [2, 3]) { const c = first.replace(/1$/, n); if (W.hasCue(c)) loader.want(W.cueKeys(c), 3, has); } } if (isMusicTrack(snap.music)) loader.want(W.cueKeys(snap.music), 2, has); }
       apply(director.update(snap, t), t);
       pump(t);
     },

@@ -19,7 +19,11 @@
 //   intensity rises at once and falls only after FALL seconds of calm.
 import { DISTRICT_MUSIC, isMusicTrack } from '../world/room-sound.js';
 const DISTRICT_CUE = DISTRICT_MUSIC;
-const BOSS_CUES = { counterweight: ['cw1', 'cw2'], registrar: ['reg1', 'reg2', 'reg3'], clerk: ['reg1', 'reg2'] };
+const BOSS_CUES = {
+  counterweight: ['cw1', 'cw2'], registrar: ['reg1', 'reg2', 'reg3'], clerk: ['clerk1', 'clerk2'],
+  weighmaster: ['weigh1', 'weigh2'], matron: ['matron1', 'matron2'], abbess: ['abbess1', 'abbess2'],
+  vesper: ['vesper1', 'vesper2', 'vesper3'], scrivener: ['scriv1', 'scriv2'],
+};
 export const HYST = 2.5;
 export const FALL = 4;
 const STING_GAP = 8;        // s between discovery stings
@@ -34,6 +38,7 @@ export function createDirector() {
   function target(s) {
     if (!s || s.mode === 'none') return { cue: null };
     if (s.mode === 'title') return { cue: 'title' };
+    if (s.mode === 'other') return { cue: 'training' };
     if (s.ending !== null && s.ending !== undefined) return { cue: `ending${s.ending}`, when: 'bar', fade: 3 };
     if (s.scene === 'registrar') return { cue: null, fade: 2.5 };
     const B = s.boss;
@@ -41,7 +46,7 @@ export function createDirector() {
       const list = BOSS_CUES[B.name] || [];
       const cue = list[Math.min(list.length, B.phase) - 1] || list[0];
       if (cue) return { cue, danger: true, fade: 0.35 };
-      // A boss without a cue of its own (the optional mini bosses) keeps the room's music.
+      // A boss without a cue of its own (an editor-made boss) keeps the room's music.
     }
     if (s.ui === 'rest') return { cue: 'rest', when: 'bar', fade: 2 };
     if (s.scene === 'awakening') return { cue: null };

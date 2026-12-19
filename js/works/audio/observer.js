@@ -8,6 +8,8 @@
 // memory in plain objects and WeakMaps keyed by the sim's objects.
 import { makeRng } from './rng.js';
 import { FOE } from './events.js';
+import { FOE_FAMILIES } from './sfx.js';
+const OWN_FOES = new Set(FOE_FAMILIES.map(f => `wk_${f}`));
 import { CUSTOM } from '../custom/custom.js';
 import { resolveMusic } from '../world/room-sound.js';
 
@@ -238,11 +240,11 @@ export function createObserver(seed = 0x5eed) {
   // What the music director needs to know (read-only summary of the run).
   function snapshot(world, ctx = {}) {
     const run = world && world.works;
-    if (!run) return { mode: ctx.title ? 'title' : 'none', paused: !!ctx.paused, t };
+    if (!run) return { mode: ctx.title ? 'title' : ctx.other ? 'other' : 'none', paused: !!ctx.paused, t };
     const p = world.player, pc = centre(p), B = run.boss;
     let near = 0, closest = Infinity;
     for (const e of world.enemies || []) {
-      if (e.dead || !FOE[e.kind]) continue;
+      if (e.dead || !(FOE[e.kind] || OWN_FOES.has(e.kind))) continue;
       const c = centre(e), d = Math.hypot(c.x - pc.x, c.y - pc.y);
       closest = Math.min(closest, d);
       if (d < 170) near++;
