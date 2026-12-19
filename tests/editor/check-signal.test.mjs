@@ -308,6 +308,7 @@ function tinyCheckRepo(base) {
   mkdirSync(join(repo, 'tools/works'), { recursive: true });
   mkdirSync(join(repo, 'tests'), { recursive: true });
   cpSync(join(ROOT, 'tools/test-reporter.mjs'), join(repo, 'tools/test-reporter.mjs'));
+  cpSync(join(ROOT, 'tools/run-tests.mjs'), join(repo, 'tools/run-tests.mjs')); // check runs the suite through it
   writeFileSync(join(repo, 'tools/works/door-audit.mjs'), '');
   writeFileSync(join(repo, 'tools/works/foes-plan.mjs'), 'process.exit(0);\n');
   writeFileSync(join(repo, 'tools/works/author-works.mjs'), 'process.exit(0);\n');

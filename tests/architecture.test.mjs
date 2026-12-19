@@ -51,9 +51,7 @@ test('index.html and every editor page load files that exist', () => {
 
 test('every sprite script in js/sprites/ is loaded by index.html', () => {
   const html = read('index.html');
-  // Not loaded by the game or anything else. Delete it, or load it: the owner decides.
-  const unused = new Set(['hero-explore.js']);
-  const notLoaded = entries('js/sprites').filter(f => !unused.has(f) && !html.includes(`js/sprites/${f}"`));
+  const notLoaded = entries('js/sprites').filter(f => !html.includes(`js/sprites/${f}"`));
   assert.deepEqual(notLoaded, [], 'add a <script> tag for it in index.html, in dependency order');
 });
 
