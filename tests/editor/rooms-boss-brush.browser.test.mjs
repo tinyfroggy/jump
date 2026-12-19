@@ -96,7 +96,7 @@ test('Room editor: every game boss is a brush; a click places it with its anchor
   // Every game enemy too, the Foe Lab's included, each with a picture drawn by the game's art.
   for (const ch of GAME_FOE_GLYPHS) assert.equal(await page.locator(`#brushes [data-ch="${ch}"]`).count(), 1, `${ch} is a brush`);
   await page.waitForFunction(() => { const c = document.querySelector('#brushes [data-ch="boss:vesper"] canvas'); if (!c) return false;
-    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return true; return false; }, null, { timeout: 15000 });
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return true; return false; }, null, { timeout: HTTP_TIMEOUT_MS });
 
   await page.locator('#brushes [data-ch="boss:matron"]').click();
   let p = await tilePoint(page, 10, 12);
