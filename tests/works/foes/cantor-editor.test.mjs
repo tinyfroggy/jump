@@ -135,9 +135,10 @@ test('an unregistered or warning-less FOES.wk_cantor does not break drawing', ()
   } finally { if (saved === undefined) delete FOES.wk_cantor; else FOES.wk_cantor = saved; }
 });
 
-test('the cantor chant sounds like the crier (crier_tele); other foes keep their charge cues', () => {
+test('the cantor chant is its own sound, made from the crier (crier_tele); other foes keep their charge cues', () => {
   assert.ok(SFX.crier_tele, 'the cue exists');
-  assert.equal(route('enemyCharge', { e: { kind: 'wk_cantor' }, dur: 0.8 })[0].name, 'crier_tele');
+  assert.equal(route('enemyCharge', { e: { kind: 'wk_cantor' }, dur: 0.8 })[0].name, 'cantor_tele');
+  assert.equal(SFX.cantor_tele.from, 'crier_tele', 'it falls back to the crier recipe');
   assert.equal(route('enemyCharge', { e: { kind: 'wk_eye' } })[0].name, 'eye_tele');
   assert.equal(route('enemyCharge', { e: { kind: 'wk_hanged' } })[0].name, 'hanged_tele');
 });
