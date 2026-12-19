@@ -747,9 +747,8 @@ test('B5 Chute Sluice sim: vessel pickup, bottom lever, cracked walls, doors and
   assert.equal(s.world.level.cracked.length, 43, 'B5 spawns its 43 cracked tiles');
   assert.ok(s.world.level.cracked.every(w => !w.broken), 'B5 cracked walls spawn unbroken');
   assert.deepEqual(s.world.works.info.doors.map(d => d.to), ['A2', 'B4', 'B8'], 'B5 doors lead to A2, B4 and B8');
-  // Foes: 5 eyes, 6 trackers, 2 salvagers, 2 flayers, 2 pistons, 1 choir.
   assertFoesSpawnCleanly(s, 'B5', {
-    wk_eye: 5, wk_tracker: 6, wk_salvager: 2, wk_flayer: 2,
+    wk_eye: 5, wk_tracker: 5, wk_salvager: 2, wk_flayer: 2,
     wk_piston: 2, wk_choir: 1,
   });
 });

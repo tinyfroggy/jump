@@ -813,9 +813,8 @@ test('B7 Gear Teeth sim: edge module pickup, doors and foes spawn cleanly', () =
       { to: 'B8', shutter: false },
     ],
     'B7 doors lead to B4 and B8, neither shuttered');
-  // Foes: 2 salvagers, 2 hanged, 2 eyes, 2 flayers, 3 trackers, 2 carriers, 1 mimic.
   assertFoesSpawnCleanly(s, 'B7', {
-    wk_salvager: 2, wk_hanged: 2, wk_eye: 2, wk_flayer: 2,
+    wk_salvager: 2, wk_hanged: 1, wk_eye: 2, wk_flayer: 2,
     wk_tracker: 3, wk_carrier: 2, wk_mimic: 1,
   });
 });

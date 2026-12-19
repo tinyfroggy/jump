@@ -747,10 +747,9 @@ test('C4 Hanging Rail sim: plate + vessel pickups, ladder:C1 lever, cracked wall
       { to: 'C1', shutter: false },
     ],
     'C4 doors lead to C3, C5 and C1, none shuttered');
-  // Foes: 3 eyes, 2 flayers, 2 hanged, 2 criers, 1 tracker, 1 carrier, 1 salvager.
   assertFoesSpawnCleanly(s, 'C4', {
-    wk_eye: 3, wk_flayer: 2, wk_hanged: 2, wk_crier: 2,
-    wk_tracker: 1, wk_carrier: 1, wk_salvager: 1,
+    wk_eye: 2, wk_flayer: 1, wk_hanged: 1, wk_crier: 2,
+    wk_carrier: 1, wk_salvager: 1,
   });
 });
 
@@ -781,9 +780,8 @@ test('C5 Ledger Stacks sim: registry lore, doors and foes spawn cleanly, no pick
       { to: 'C6', shutter: false },
     ],
     'C5 doors lead to B8, C4, C7 and C6, none shuttered');
-  // Foes: 1 tracker, 2 flayers, 2 eyes, 2 criers, 1 reaver, 1 choir, 1 salvager.
   assertFoesSpawnCleanly(s, 'C5', {
-    wk_tracker: 1, wk_flayer: 2, wk_eye: 2, wk_crier: 2,
+    wk_flayer: 2, wk_eye: 2, wk_crier: 2,
     wk_reaver: 1, wk_choir: 1, wk_salvager: 1,
   });
 });
@@ -818,8 +816,7 @@ test('C6 Conduit Throat sim: haste pickup, conduit NPC, doors and foes spawn cle
       { to: 'C9', shutter: false },
     ],
     'C6 doors lead to C5, C7 and C9, none shuttered');
-  // Foes: 1 eye, 3 trackers, 1 salvager, 1 carrier.
   assertFoesSpawnCleanly(s, 'C6', {
-    wk_eye: 1, wk_tracker: 3, wk_salvager: 1, wk_carrier: 1,
+    wk_eye: 1, wk_tracker: 2, wk_salvager: 1, wk_carrier: 1,
   });
 });

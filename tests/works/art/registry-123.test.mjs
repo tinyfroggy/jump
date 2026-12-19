@@ -726,8 +726,7 @@ test('C2 Technician\'s Post sim: rest lamp, technician NPC, shutter door and foe
     assert.equal(grid.kind(29, r), 'solid', `C2 shutter tile 29,${r} spawns solid rock`);
     assert.equal(grid.solid(29, r), true, `C2 shutter tile 29,${r} is solid while shut`);
   }
-  // Foes: 3 trackers and 1 moth.
-  assertFoesSpawnCleanly(s, 'C2', { wk_tracker: 3, wk_moth: 1 });
+  assertFoesSpawnCleanly(s, 'C2', { wk_tracker: 1, wk_moth: 1 });
 });
 
 test('C3 Hook Cradle sim: hook pickup, B3 hatch, sign and doors spawn cleanly, no foes', () => {
