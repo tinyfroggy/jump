@@ -46,6 +46,8 @@ import { initPanels, showTab, setMapFolded, tabChosen, tabBadge } from './panels
 import { renderInspector, spriteThumb } from '../shared/inspector.js';
 import { openView } from '../shared/embed.js';
 import { buildCatalog } from '../library/catalog.js';
+import { buildRoomFinder, findInRoomEditor, brushScore } from './room-commands.js';
+import { KIND_LABEL } from '../studio/search.js';
 import { createPlayPanel } from './play-inside.js';
 import { loadLivePictures, livePicture, livePictureFit } from '../shared/live-pictures.js'; // code-drawn bosses and enemies
 import { markBooted } from '../shared/embed.js'; // Studio presses (#new, #historyBtn) wait for boot (BEG-1)
@@ -1149,7 +1151,7 @@ function useBrush(ch) {
   if (grp === 'special' && cur.isNew && !NEW_ROOM_PIECES.includes(ch) && !(ch === 'P' && data.rooms[cur.id] && data.rooms[cur.id].start)) { toast(`${GLYPHS[ch].name} only goes in the game's own rooms.`, 4000); return false; }
   if (mode === 'art') setMode('tiles');
   collapsedGroups.delete(grp);
-  brushQuery = ''; if ($('#brushSearch')) $('#brushSearch').value = '';
+  brushQuery = ''; if ($('#brushSearch')) $('#brushSearch').value = ''; renderFound();
   if (brushCat !== 'all' && !groupsInCat([{ id: grp }], brushCat).length) brushCat = catOfGroup(grp);
   buildBrushes();
   setBrush(ch);
@@ -1271,6 +1273,7 @@ addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); if (e.shiftKey) undoRoom(true); else undoRoom(false); return; }
   if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); undoRoom(true); return; }
   if ((e.ctrlKey || e.metaKey) && k === 's') { e.preventDefault(); save(); return; }
+  if ((e.ctrlKey || e.metaKey) && k === 'f' && !e.shiftKey) { e.preventDefault(); $('#brushSearch').focus(); $('#brushSearch').select(); return; } // find or do anything
   if ((e.ctrlKey || e.metaKey) && mode === 'tiles' && cp.copyKey(k)) { e.preventDefault(); return; } // Ctrl+C / X / V
   if (e.key === 'Tab') { e.preventDefault(); setMode(mode === 'art' ? 'tiles' : 'art'); return; }
   if (k === ' ') { spaceDown = true; e.preventDefault(); return; }
@@ -1370,7 +1373,14 @@ function buildBrushes() {
       onclick: () => setBrushCat(c.id) }, c.label, n !== null ? h('span', { class: 'n' }, String(n)) : '');
   }));
   $('#piecesBox').hidden = searching || !(brushCat === 'all' || brushCat === 'pieces');
+  $('#brushCats').hidden = searching && !matched.some(g => g.items.length); // nothing to paint: no row of empty kinds
   const visible = searching ? matched : groupsInCat(matched, brushCat);
+  // The brush Enter would paint with: the best name match (found beside the things to do).
+  bestBrush = null;
+  if (searching) for (const g of visible) for (const it of g.items) {
+    const sc = brushScore(it, brushQuery);
+    if (sc > 0 && (!bestBrush || sc > bestBrush.score)) bestBrush = { ch: it.ch, score: sc };
+  }
   const one = !searching && brushCat !== 'all'; // one kind shown: no group headings to fold
   const out = [];
   for (const g of visible) {
@@ -1387,13 +1397,86 @@ function buildBrushes() {
       const on = it.ch.startsWith('boss:') ? it.ch.slice(5) === brushBoss : it.ch.startsWith('blk:') ? it.ch.slice(4) === brushBlock : it.ch === brush && !brushBlock && !brushBoss;
       return h('div', { class: 'brush brush-tile' + (on ? ' on' : ''), 'data-ch': it.ch, title: it.title, tabindex: '0', role: 'button', 'aria-pressed': on ? 'true' : 'false',
         onclick: () => { setBrush(it.ch); showTab('sel'); },
-        onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); setBrush(it.ch); } } },
+        onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); if (brushQuery.trim()) { clearSearch(); showTab('sel'); } setBrush(it.ch); } else if (brushQuery.trim()) foundKeys(e); } },
         brushTileCanvas(it.ch), h('span', { class: 'brush-name' }, it.label), h('span', { class: 'brush-key' }, it.key));
     })));
   }
   if (searching && !visible.some(g => g.items.length)) out.push(h('div', { class: 'hint brush-none' }, `No brushes match "${brushQuery.trim()}".`));
+  if (searching && visible.some(g => g.items.length)) out.unshift(h('div', { class: 'found-head' }, h('span', {}, 'Paint with')));
   $('#brushes').replaceChildren(...out);
+  markEnter();
   renderBrushCard();
+}
+// The search box finds everything (room-commands.js): above the brushes, the things to do (New map,
+// New room, Save, Play, Share, the switches and tabs), the rooms and maps to open, and the rest of
+// the Studio (drawings, enemies, bosses, the other editors). Enter does whichever matches best: the
+// top thing to do, or the best brush.
+let found = [], bestBrush = null;
+const FOUND_ICON = { view: 'right', room: 'room', drawing: 'image', enemy: 'skull', boss: 'crown', block: 'star' };
+function finderIndex() {
+  const names = Object.fromEntries(Object.keys(RECTS).map(id => [id, (ROOMS[id] && ROOMS[id].name) || '']));
+  const here = curWorld();
+  const maps = [{ id: MAIN, name: 'The Unending Works (the game)' }, ...editorMaps().map(m => ({ id: m.id, name: m.name }))].filter(m => m.id !== here);
+  return buildRoomFinder(data, names, maps);
+}
+function enterTarget() {
+  if (found.length && (!bestBrush || found[0].score >= bestBrush.score)) return 'found';
+  return bestBrush ? 'brush' : null;
+}
+function renderFound() {
+  const box = $('#found');
+  if (!box) return;
+  const q = brushQuery.trim();
+  found = q && data ? findInRoomEditor(finderIndex(), q, 8) : [];
+  box.hidden = !q;
+  if (!q) { box.replaceChildren(); return; }
+  const rows = found.map(({ entry: e }) => {
+    const pic = e.sprite && Object.hasOwn(data.sprites, e.sprite) ? spriteThumb(data.sprites[e.sprite], 26, frameCanvas) : null;
+    return h('button', { type: 'button', class: 'found-row', role: 'option', 'data-id': e.id, 'data-kind': e.kind, title: e.sub || e.label,
+      onclick: () => runFound(e), onkeydown: foundKeys },
+      h('span', { class: 'found-pic' }, pic || uiIcon(e.icon || FOUND_ICON[e.kind] || 'bolt')),
+      h('span', { class: 'found-text' }, h('span', { class: 'found-label' }, e.label), e.sub ? h('span', { class: 'found-sub' }, e.sub) : ''),
+      h('span', { class: 'found-kind' }, e.kind === 'action' ? 'Do' : KIND_LABEL[e.kind] || e.kind));
+  });
+  box.replaceChildren(h('div', { class: 'found-head' }, h('span', {}, 'Do or open')),
+    ...(rows.length ? rows : [h('div', { class: 'found-none' }, `Nothing to do called “${q}”.`)]));
+  markEnter();
+}
+// Marks what Enter would do: the top thing to do, or the best brush.
+function markEnter() {
+  const t = enterTarget();
+  document.querySelectorAll('#found .found-row').forEach((r, i) => r.classList.toggle('enter', t === 'found' && i === 0));
+  document.querySelectorAll('#brushes .brush-tile').forEach(b => b.classList.toggle('enter', t === 'brush' && b.dataset.ch === bestBrush.ch));
+}
+function clearSearch() {
+  const el = $('#brushSearch');
+  if (el) el.value = '';
+  brushQuery = '';
+  buildBrushes(); renderFound();
+}
+function runFound(e) {
+  etrack('room_find', { kind: e.kind, id: e.id });
+  clearSearch();
+  $('#brushSearch').blur();
+  const r = e.run;
+  if (r) {
+    if (r.mode && r.mode !== mode) setMode(r.mode);
+    if (r.tab) showTab(r.tab);
+    if (r.fn === 'newMap') return newMapDialog();
+    if (r.world) return pickWorld(r.world);
+    if (r.click) { const el = $(r.click); if (el) { el.click(); if (el.matches('input[type=checkbox]')) toast(`${e.label.replace(/ on or off$/, '')}: ${el.checked ? 'on' : 'off'}`, 1800); } }
+    return;
+  }
+  if (e.kind === 'room') return openRoom(e.id);
+  if (e.view) openView(e.view, { inner: e.inner || '', press: e.click || '' });
+}
+// The arrows walk from the search box through the things to do and on into the brushes.
+function foundKeys(e) {
+  const rows = [...document.querySelectorAll('#found .found-row, #brushes .brush-tile')];
+  const i = rows.indexOf(e.currentTarget);
+  if (e.key === 'ArrowDown') { e.preventDefault(); rows[Math.min(rows.length - 1, i + 1)]?.focus(); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); if (i <= 0) $('#brushSearch').focus(); else rows[i - 1].focus(); }
+  else if (e.key === 'Escape') { e.preventDefault(); clearSearch(); $('#brushSearch').focus(); }
 }
 // The Selected tab in Tiles mode: the brush you paint with, as the Library shows it (picture,
 // what it is, its numbers, the rooms that use it, and Redraw / Make my own / Open in …).
@@ -2639,7 +2722,7 @@ async function replaceWork(d) {
 function help() {
   const rows = [['Left drag', 'paint with the brush'], ['Right drag', 'erase (air)'], ['Alt + click', 'pick the tile under the cursor'], ['Wheel', 'zoom'], ['Space + drag, middle drag', 'pan'],
     ['B S R O L F I H', 'pencil, select, filled rect, box, line, bucket, pick, pan'], ['1-7, E', 'rock, plank, crumble, cracked, anchor, spikes, slag; E = air (a number one of your enemies has picks your enemy)'], ['G, 0, + -', 'grid, fit, zoom'], ['J', 'jump guide on/off: hover a floor tile to see the jumps from there'],
-    ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+S', 'save'], ['Ctrl+O', 'browse rooms as pictures'], ['P', 'play this room here in the editor (saves first; also works after using a dropdown)'], ['Shift+P', 'play this room in a new tab'], ['Esc Esc', 'in the game: back to editing (or use the panel button)'], ['D', 'play data on/off'], ['Tab', 'Tiles / Art layers'],
+    ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+S', 'save'], ['Ctrl+O', 'browse rooms as pictures'], ['Ctrl+F', 'search or do anything: new map, new room, save, a room, a brush'], ['P', 'play this room here in the editor (saves first; also works after using a dropdown)'], ['Shift+P', 'play this room in a new tab'], ['Esc Esc', 'in the game: back to editing (or use the panel button)'], ['D', 'play data on/off'], ['Tab', 'Tiles / Art layers'],
     ['Doors: drag a gold door', 'move it along its wall (snaps to tiles) — with a paint tool, drag its gold wall tile; painting the tile just inside the door paints that tile'], ['Doors: drag its ends', 'make it wider or narrower'], ['Doors: click a shared wall', 'add a door to the room on the other side'], ['Delete (door selected)', 'remove the selected door (or click its ×)'],
     ['World map', 'drag a new room to move it; drag its right or bottom edge to resize (1-6 screens); drag empty space to pan, wheel to zoom, Fit map resets'],
     ['S drag', 'select a rectangle of tiles (gold marching ants)'], ['Shift + drag', 'add another selected area; Copy/Cut/Delete then act on all of them'], ['Ctrl+C / Ctrl+X', 'copy / cut the selection'], ['Ctrl+V', 'paste: the piece follows the mouse, click to drop it'], ['H / V while pasting', 'flip the piece sideways / up and down'], ['Delete', 'clear the selection to air (or remove a selected door)'], ['Esc', 'drop the selection, cancel a paste, or cancel a drag in progress'], ['Pieces panel', 'Save as piece… keeps a favourite rectangle; click a piece to paste it (saved in this browser; Export / Import pieces share them as a file)'],
@@ -3653,9 +3736,18 @@ async function boot() {
   // back, so G/J/B work again straight away (RUX-3).
   const brushSearch = $('#brushSearch');
   if (brushSearch) {
-    brushSearch.oninput = e => { brushQuery = e.target.value; buildBrushes(); };
+    brushSearch.oninput = e => { brushQuery = e.target.value; buildBrushes(); renderFound(); };
     brushSearch.onkeydown = e => {
-      if (e.key === 'Escape') { brushSearch.value = ''; brushQuery = ''; buildBrushes(); brushSearch.blur(); }
+      if (e.key === 'Escape') { e.preventDefault(); clearSearch(); brushSearch.blur(); }
+      else if (e.key === 'Enter') {
+        e.preventDefault();
+        const t = enterTarget();
+        if (t === 'found') runFound(found[0].entry);
+        else if (t === 'brush') { const ch = bestBrush.ch; clearSearch(); brushSearch.blur(); setBrush(ch); showTab('sel'); }
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        document.querySelector('#found .found-row, #brushes .brush-tile')?.focus();
+      }
     };
   }
   // Layer locks (sky/back/front pictures, and doors): ticked means "hands off on the canvas".

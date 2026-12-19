@@ -1,7 +1,7 @@
 /* JUMP Room editor layout (editor/rooms/panels.js): the library on the left, the room in the
    middle with its tools floating over it, four tabs on the right. */
 main.rooms-main { grid-template-columns: 300px 1fr 330px; }
-[data-mode][hidden], .rpane[hidden], #piecesBox[hidden] { display: none !important; }
+[data-mode][hidden], .rpane[hidden], #piecesBox[hidden], #brushCats[hidden] { display: none !important; }
 
 /* header: the More menu */
 .more { position: relative; }
@@ -15,7 +15,24 @@ main.rooms-main { grid-template-columns: 300px 1fr 330px; }
 
 /* left: the library of brushes */
 aside.left { padding: 10px 10px 16px; }
-#tileSide .brush-search { margin: 0 0 8px; }
+aside.left .brush-search { margin: 0 0 8px; }
+/* the search box's "do or open" list: actions, rooms, maps, the rest of the Studio */
+#found { display: flex; flex-direction: column; gap: 2px; margin: 0 0 10px; padding: 0 0 8px; border-bottom: 1px solid var(--line); }
+#found[hidden] { display: none !important; }
+#found .found-head, #tileSide .found-head { display: flex; justify-content: space-between; align-items: baseline; margin: 2px 2px 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
+#found .found-row { display: grid; grid-template-columns: 26px 1fr auto; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; text-align: left; border: 1px solid transparent; background: transparent; border-radius: var(--r); }
+#found .found-row:hover, #found .found-row:focus-visible { background: var(--panel3); border-color: var(--line2); }
+#found .found-row.enter { border-color: var(--gold); background: var(--sel); }
+#found .found-pic { display: grid; place-items: center; width: 26px; height: 26px; }
+#found .found-pic svg { width: 16px; height: 16px; }
+#found .found-pic canvas { max-width: 26px; max-height: 26px; image-rendering: pixelated; }
+#found .found-text { display: flex; flex-direction: column; min-width: 0; }
+#found .found-label { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#found .found-sub { font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#found .found-kind { font-size: 10px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line2); color: var(--dim); }
+#found .found-row.enter .found-kind::after, #brushes .brush-tile.enter::after { content: ' ⏎'; }
+#brushes .brush-tile.enter { border-color: var(--gold); }
+#found .found-none { font-size: 12px; color: var(--dim); padding: 2px 4px; }
 .brush-cats { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
 .brush-cats .kind { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 12px; background: transparent; }
 .brush-cats .kind .n { color: var(--dim); font-size: 10.5px; font-family: var(--mono); }
